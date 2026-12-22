@@ -1,0 +1,22 @@
+import Foundation
+
+/// App-wide constants. Window margins mirror the Worker's src/tripMath.ts; fixtures/trip-math.json keeps them in step.
+enum Config {
+    static let appGroup = "group.com.callum.kettle"
+    static let timeZone = TimeZone(identifier: "Europe/London")!
+    static let maxDestinationNameLength = 30
+
+    /// How an arrival window is built around a central ETA: `early = floorMin(eta - earlyLead)`,
+    /// `late = ceilMin(eta + max(minLateMargin, lateShare × remaining travel))`.
+    struct WindowRule: Sendable, Equatable {
+        let earlyLead: TimeInterval
+        let minLateMargin: TimeInterval
+        let lateShare: Double
+    }
+
+    static let drive = WindowRule(earlyLead: 2 * 60, minLateMargin: 3 * 60, lateShare: 0.10)
+    static let walk = WindowRule(earlyLead: 1 * 60, minLateMargin: 2 * 60, lateShare: 0)
+    static let transit = WindowRule(earlyLead: 2 * 60, minLateMargin: 5 * 60, lateShare: 0.15)
+    /// For trains the share is of the last leg (station → destination), not the whole journey.
+    static let train = WindowRule(earlyLead: 1 * 60, minLateMargin: 3 * 60, lateShare: 0.20)
+}

@@ -2,7 +2,7 @@
 
 Personal tool for one household (examples use two people, **Alex** and **Sam**; the real ids are the `travellers` in `config.local.json`). Whoever is travelling opens the **Kettle web app** (a Home Screen icon) once and taps a destination and mode. The other person sees the arrival window (e.g. `Sam · Home 18:40–18:55`) on a **Lock Screen widget**, and it **updates by itself** during the journey. Nobody touches a phone while driving. National Rail trips follow the live train.
 
-This file covers the current version: no native app. The native iOS app is next: its plan is `NATIVE_APP_SPEC.md`, whose **v2 decisions** section takes priority over everything else in it. Four parts:
+This file covers the current version: no native app. The native iOS app is under way in `Kettle/` (M0 done): its plan is `NATIVE_APP_SPEC.md`, whose **v2 decisions** section takes priority over everything else in it. It's built by Codemagic, not local Xcode: see `docs/ios-build.md`. Change the iOS project only through `Kettle/project.yml`. Keep `src/tripMath.ts` and `Kettle/Shared/TripMath.swift` in step through `fixtures/trip-math.json`. Four parts:
 
 1. **Cloudflare Worker** (this repo): stores trips, recomputes ETAs as location reports arrive, follows live trains. Claude Code builds and tests it.
 2. **OwnTracks** (free App Store app) on both phones, in HTTP mode: posts the phone's location to the Worker in the background. This is what makes the ETA update by itself.

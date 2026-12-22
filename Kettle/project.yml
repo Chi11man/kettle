@@ -1,0 +1,97 @@
+# XcodeGen spec: the source of truth for the Xcode project. Never edit Kettle.xcodeproj by hand
+# (it's generated, and gitignored). Generate with: cd Kettle && xcodegen generate
+name: Kettle
+
+options:
+  minimumXcodeGenVersion: "2.49.1"
+  xcodeVersion: "27.2"
+  deploymentTarget:
+    iOS: "18.0"
+  bundleIdPrefix: com.callum
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: A5BDLJ24M8
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    # CI sets the build number with agvtool, which needs these two.
+    CURRENT_PROJECT_VERSION: "1"
+    VERSIONING_SYSTEM: apple-generic
+
+targets:
+  Kettle:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    dependencies:
+      - target: KettleWidgets # embedded in the app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.callum.kettle
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # iPhone only. Set per target: XcodeGen's iOS target defaults ("1,2") override project settings,
+        # and an iPad build with portrait only is rejected on upload.
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Kettle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+    entitlements:
+      path: App/Kettle.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.callum.kettle
+    scheme:
+      testTargets:
+        - KettleTests
+
+  KettleWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.callum.kettle.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Kettle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/KettleWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.callum.kettle
+
+  # Logic tests: compile Shared directly, no host app, so they need no signing and run fast in the simulator.
+  KettleTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - Shared
+      - path: ../fixtures/trip-math.json
+        buildPhase: resources
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"

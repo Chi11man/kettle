@@ -1,0 +1,66 @@
+# Codemagic: build, test, sign and upload the iOS app to TestFlight on every push to main.
+# Docs: https://docs.codemagic.io/yaml-quick-start/building-a-native-ios-app/
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: kettle_asc # the App Store Connect API key integration in Codemagic
+    environment:
+      xcode: 27.2 # pinned, so an image update can't change the build unannounced
+      ios_signing:
+        # Fetches the App Store certificate and the profiles for com.callum.kettle and com.callum.kettle.*
+        # (the widgets extension) from Codemagic's code signing identities.
+        distribution_type: app_store
+        bundle_identifier: com.callum.kettle
+      vars:
+        XCODE_PROJECT: Kettle/Kettle.xcodeproj
+        XCODE_SCHEME: Kettle
+        TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+          xcodegen --version
+      - name: Generate the Xcode project
+        script: |
+          cd Kettle
+          xcodegen generate
+      - name: Run unit tests
+        script: |
+          set -o pipefail
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination "$TEST_DESTINATION" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Set up code signing
+        script: xcode-project use-profiles --project "$XCODE_PROJECT"
+      - name: Set the build number from Codemagic's
+        script: |
+          cd Kettle
+          agvtool new-version -all "$BUILD_NUMBER"
+      - name: Build the signed .ipa
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Uploading is enough for internal testers (people on the App Store Connect team) to get each build.
+        # true would also send it to Apple's beta review, which only external testers need.
+        submit_to_testflight: false

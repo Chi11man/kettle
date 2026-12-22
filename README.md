@@ -4,7 +4,7 @@
 
 Kettle is a small self-hosted tool for a household. Whoever is travelling taps a place and how they're going (drive, walk, transit or train) in a web app on their Home Screen. Everyone else sees an arrival window on their Lock Screen widget, and the window narrows and moves by itself as the journey goes on. Nobody touches a phone while driving. National Rail trips follow the live train, delays and cancellations included.
 
-It runs on a free Cloudflare Worker. There's no native app yet: the plan for one (Live Activity, Sign in with Apple, households) is in [NATIVE_APP_SPEC.md](NATIVE_APP_SPEC.md).
+It runs on a free Cloudflare Worker. A native iOS app is being built (plan: [NATIVE_APP_SPEC.md](NATIVE_APP_SPEC.md); Live Activity, Sign in with Apple, households) in `Kettle/`, compiled in the cloud by Codemagic and installed with TestFlight: see [docs/ios-build.md](docs/ios-build.md).
 
 ## How it works
 

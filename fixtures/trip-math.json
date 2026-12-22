@@ -1,0 +1,115 @@
+{
+  "note": "Generated from src/tripMath.ts. Both the Worker tests and the Swift tests check these.",
+  "road": [
+    {
+      "name": "drive, short trip: 3 min floor",
+      "mode": "drive",
+      "eta": 1797791100,
+      "remaining": 1500,
+      "etaEarly": 1797790980,
+      "etaLate": 1797791280
+    },
+    {
+      "name": "drive, long trip: 10% margin",
+      "mode": "drive",
+      "eta": 1797795000,
+      "remaining": 5400,
+      "etaEarly": 1797794880,
+      "etaLate": 1797795540
+    },
+    {
+      "name": "drive, eta mid-minute",
+      "mode": "drive",
+      "eta": 1797791130,
+      "remaining": 1530,
+      "etaEarly": 1797790980,
+      "etaLate": 1797791340
+    },
+    {
+      "name": "drive, negative remaining clamps to 0",
+      "mode": "drive",
+      "eta": 1797790200,
+      "remaining": -300,
+      "etaEarly": 1797790080,
+      "etaLate": 1797790380
+    },
+    {
+      "name": "walk",
+      "mode": "walk",
+      "eta": 1797790830,
+      "remaining": 1230,
+      "etaEarly": 1797790740,
+      "etaLate": 1797790980
+    },
+    {
+      "name": "transit, short: 5 min floor",
+      "mode": "transit",
+      "eta": 1797790800,
+      "remaining": 1200,
+      "etaEarly": 1797790680,
+      "etaLate": 1797791100
+    },
+    {
+      "name": "transit, long: 15% margin",
+      "mode": "transit",
+      "eta": 1797793600,
+      "remaining": 4000,
+      "etaEarly": 1797793440,
+      "etaLate": 1797794220
+    }
+  ],
+  "train": [
+    {
+      "name": "train, short last leg: 3 min floor",
+      "expectedArrival": 1797792240,
+      "lastLeg": 600,
+      "cancelled": false,
+      "etaEarly": 1797792780,
+      "etaLate": 1797793020
+    },
+    {
+      "name": "train, long last leg: 20% margin",
+      "expectedArrival": 1797792240,
+      "lastLeg": 1800,
+      "cancelled": false,
+      "etaEarly": 1797793980,
+      "etaLate": 1797794400
+    },
+    {
+      "name": "train, cancelled: no window",
+      "expectedArrival": 1797792240,
+      "lastLeg": 600,
+      "cancelled": true,
+      "etaEarly": null,
+      "etaLate": null
+    },
+    {
+      "name": "train, negative last leg clamps to 0",
+      "expectedArrival": 1797792250,
+      "lastLeg": -60,
+      "cancelled": false,
+      "etaEarly": 1797792180,
+      "etaLate": 1797792480
+    }
+  ],
+  "format": [
+    {
+      "name": "winter (GMT)",
+      "etaEarly": 1797792000,
+      "etaLate": 1797792900,
+      "window": "18:40–18:55"
+    },
+    {
+      "name": "summer (BST)",
+      "etaEarly": 1782927600,
+      "etaLate": 1782928500,
+      "window": "18:40–18:55"
+    },
+    {
+      "name": "past midnight",
+      "etaEarly": 1797810900,
+      "etaLate": 1797811500,
+      "window": "23:55–00:05"
+    }
+  ]
+}
