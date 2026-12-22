@@ -22,11 +22,16 @@ Identifiers: app `com.callum.kettle`, extension `com.callum.kettle.widgets`, App
 
 **App Store Connect** (appstoreconnect.apple.com → Apps → **+** → New App): iOS, bundle ID `com.callum.kettle`, any SKU. The app record must exist before the first upload.
 
-**Codemagic** (Team settings → Code signing identities):
+**Signing is done by the Codemagic CLI in the build** (`codemagic.yaml`): `app-store-connect fetch-signing-files --type IOS_APP_STORE --create` fetches, or creates, the Apple Distribution certificate and an App Store profile for each bundle ID. It needs the **`appstore_credentials`** environment group in Codemagic (app settings → Environment variables), with each variable marked **Secret**:
 
-1. **iOS certificates** → **Generate certificate**: type *Apple Distribution*, using the `kettle_asc` key. Codemagic can only fetch certificates it generated.
-2. Back in the Apple Developer site, **Profiles → +** → *App Store Connect*: make one for `com.callum.kettle` and one for `com.callum.kettle.widgets`, both with that distribution certificate.
-3. **iOS provisioning profiles** → **Fetch profiles**: fetch both.
+| Variable | Value |
+|---|---|
+| `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID, from App Store Connect → Users and Access → Integrations → App Store Connect API |
+| `APP_STORE_CONNECT_KEY_IDENTIFIER` | the API key's Key ID (an *Admin* or *App Manager* key) |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | the whole `.p8` file, `-----BEGIN PRIVATE KEY-----` to `-----END PRIVATE KEY-----` |
+| `CERTIFICATE_PRIVATE_KEY` | an RSA key in PEM, the whole file. Make one with `ssh-keygen -t rsa -b 2048 -m PEM -f ~/Desktop/ios_distribution_private_key -q -N ""`. Keep it: every build needs the same key, or Codemagic makes a new certificate. |
+
+The profiles include whatever capabilities the App IDs have *when they're created*. Set up App Groups (and Push) on both App IDs first. If you change capabilities later, delete the old profiles on the Apple Developer site so the next build creates fresh ones.
 
 Then push to `main`, or start the `iOS → TestFlight` workflow by hand.
 

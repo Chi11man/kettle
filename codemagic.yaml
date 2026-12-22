@@ -5,15 +5,13 @@ workflows:
     name: iOS → TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 60
-    integrations:
-      app_store_connect: kettle_asc # the App Store Connect API key integration in Codemagic
     environment:
       xcode: 27.2 # pinned, so an image update can't change the build unannounced
-      ios_signing:
-        # Fetches the App Store certificate and the profiles for com.callum.kettle and com.callum.kettle.*
-        # (the widgets extension) from Codemagic's code signing identities.
-        distribution_type: app_store
-        bundle_identifier: com.callum.kettle
+      groups:
+        # Secret variables, set in Codemagic: APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER,
+        # APP_STORE_CONNECT_PRIVATE_KEY (the API key's .p8 contents) and CERTIFICATE_PRIVATE_KEY (the RSA key
+        # of the Apple Distribution certificate, in PEM). The CLI tools read them from the environment by name.
+        - appstore_credentials
       vars:
         XCODE_PROJECT: Kettle/Kettle.xcodeproj
         XCODE_SCHEME: Kettle
@@ -43,7 +41,24 @@ workflows:
             -scheme "$XCODE_SCHEME" \
             -destination "$TEST_DESTINATION" \
             CODE_SIGNING_ALLOWED=NO
-      - name: Set up code signing
+      # Automatic signing with the Codemagic CLI tools: creates the distribution certificate and the App Store
+      # profiles in the Apple Developer account if they don't exist yet, then installs them.
+      - name: Set up a keychain for code signing
+        script: keychain initialize
+      - name: Fetch or create the signing files for the app and the widgets extension
+        script: |
+          set -e
+          # --strict-match-identifier: each call handles exactly one bundle ID
+          # (by default com.callum.kettle would also match com.callum.kettle.widgets).
+          for BUNDLE_ID in com.callum.kettle com.callum.kettle.widgets; do
+            app-store-connect fetch-signing-files "$BUNDLE_ID" \
+              --type IOS_APP_STORE \
+              --strict-match-identifier \
+              --create
+          done
+      - name: Add the certificate to the keychain
+        script: keychain add-certificates
+      - name: Set up code signing settings on the Xcode project
         script: xcode-project use-profiles --project "$XCODE_PROJECT"
       - name: Set the build number from Codemagic's
         script: |
@@ -60,7 +75,10 @@ workflows:
       - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
     publishing:
       app_store_connect:
-        auth: integration
+        # The same API key as the signing steps, from the appstore_credentials group.
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
         # Uploading is enough for internal testers (people on the App Store Connect team) to get each build.
         # true would also send it to Apple's beta review, which only external testers need.
         submit_to_testflight: false

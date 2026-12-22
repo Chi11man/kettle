@@ -34,15 +34,20 @@ describe("iOS project (Kettle/project.yml)", () => {
 });
 
 describe("Codemagic (codemagic.yaml)", () => {
-  it("uses an Xcode 27 machine and the kettle_asc integration", () => {
+  it("uses an Xcode 27 machine and the appstore_credentials group, not the UI-based signing", () => {
     expect(codemagic).toMatch(/\n\s+xcode: 27\.\d+/);
-    expect(codemagic).toMatch(/app_store_connect: kettle_asc/);
-    expect(codemagic).toMatch(/distribution_type: app_store/);
-    expect(codemagic).toMatch(/bundle_identifier: com\.callum\.kettle\n/);
+    expect(codemagic).toMatch(/groups:\n(\s+#.*\n)*\s+- appstore_credentials\n/);
+    expect(codemagic).not.toMatch(/ios_signing:|integrations:/);
+  });
+
+  it("fetches or creates App Store signing files for the app and the extension, one bundle ID each", () => {
+    expect(codemagic).toMatch(/for BUNDLE_ID in com\.callum\.kettle com\.callum\.kettle\.widgets; do/);
+    expect(codemagic).toMatch(/fetch-signing-files "\$BUNDLE_ID" \\\n\s+--type IOS_APP_STORE \\\n\s+--strict-match-identifier \\\n\s+--create/);
   });
 
   it("generates, tests, signs, numbers and builds in that order", () => {
-    const order = ["brew install xcodegen", "xcodegen generate", "xcodebuild test", "use-profiles", 'agvtool new-version -all "$BUILD_NUMBER"', "build-ipa"];
+    const order = ["brew install xcodegen", "xcodegen generate", "xcodebuild test", "keychain initialize", "fetch-signing-files",
+      "keychain add-certificates", "use-profiles", 'agvtool new-version -all "$BUILD_NUMBER"', "build-ipa"];
     const positions = order.map((step) => codemagic.indexOf(step));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -51,6 +56,6 @@ describe("Codemagic (codemagic.yaml)", () => {
   it("runs on every push to main and uploads to App Store Connect", () => {
     expect(codemagic).toMatch(/events:\n\s+- push/);
     expect(codemagic).toMatch(/- pattern: main\n\s+include: true/);
-    expect(codemagic).toMatch(/publishing:\n\s+app_store_connect:\n\s+auth: integration/);
+    expect(codemagic).toMatch(/publishing:\n\s+app_store_connect:\n(\s+#.*\n)*\s+api_key: \$APP_STORE_CONNECT_PRIVATE_KEY\n\s+key_id: \$APP_STORE_CONNECT_KEY_IDENTIFIER\n\s+issuer_id: \$APP_STORE_CONNECT_ISSUER_ID/);
   });
 });
