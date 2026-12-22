@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+*.p8
+.DS_Store
+
+# Household-specific (see config.example.json and `npm run configure`)
+config.local.json
+wrangler.toml
+*.local.js

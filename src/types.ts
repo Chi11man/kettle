@@ -1,0 +1,85 @@
+/** A traveller id from the TRAVELLERS var, e.g. "alex" (see src/travellers.ts). */
+export type Traveller = string;
+
+export const MODES = ["drive", "walk", "transit", "train"] as const;
+export type Mode = (typeof MODES)[number];
+
+export type LastLegMode = "walk" | "drive";
+
+export type TripStatus = "enRoute" | "late" | "cancelled" | "arrived";
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+export interface TrainRef {
+  serviceId: string;
+  runDate: string;
+  fromCrs: string;
+  toCrs: string;
+}
+
+export interface TrainState {
+  /** waiting: not yet departed; onTrain; lastLeg: off the train, location reports drive the ETA. */
+  phase: "waiting" | "onTrain" | "lastLeg";
+  scheduledDeparture: number | null;
+  scheduledArrival: number;
+  /** Expected (or actual) arrival at the destination station. */
+  expectedArrival: number;
+  delayMin: number;
+  polledAt: number;
+}
+
+/** Stored in KV under `trip:<traveller>`. Never returned as-is: see publicTrip(). */
+export interface Trip {
+  traveller: Traveller;
+  destinationName: string;
+  /** Private. Deleted when the trip ends. */
+  destination?: LatLon;
+  mode: Mode;
+  /** The Shortcut's own estimate at the start, in seconds. */
+  travelSeconds: number;
+  train?: TrainRef;
+  lastLegMode?: LastLegMode;
+  leftAt: number;
+  etaEarly: number | null;
+  etaLate: number | null;
+  status: TripStatus;
+  updatedAt: number;
+  arrivedAt?: number;
+  /** Last time a location or train update arrived. */
+  lastLiveAt?: number;
+  /** When the ETA was last recomputed from a location (throttle). */
+  lastEtaAt?: number;
+  /** Train trips: station → destination estimate, seconds. */
+  lastLegSeconds?: number;
+  /** Train trips: latest live train data. */
+  trainState?: TrainState;
+  /** Private. The one stored point (the one the current ETA came from), overwritten, deleted when the trip ends. */
+  lastLocation?: { lat: number; lon: number; tst: number; acc?: number };
+}
+
+/** Minimal KV surface we use; matches Cloudflare's KVNamespace. */
+export interface KV {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface Env {
+  KETTLE: KV;
+  HOUSEHOLD_TOKEN?: string;
+  /** Comma-separated traveller ids, e.g. "alex,sam". Set from config.local.json. */
+  TRAVELLERS?: string;
+  STATUS_PUBLIC?: string;
+  STATUS_LIMITER?: RateLimiter;
+  RTT_TOKEN?: string;
+  APPLE_MAPS_KEY_P8?: string;
+  APPLE_MAPS_KEY_ID?: string;
+  APPLE_TEAM_ID?: string;
+}
