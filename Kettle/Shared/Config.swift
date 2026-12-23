@@ -6,7 +6,6 @@ enum Config {
     static let appName = "Two Sugars"
     static let appGroup = "group.com.callum.kettle"
     static let timeZone = TimeZone(identifier: "Europe/London")!
-    static let maxDestinationNameLength = 30
 
     /// How an arrival window is built around a central ETA: `early = floorMin(eta - earlyLead)`,
     /// `late = ceilMin(eta + max(minLateMargin, lateShare × remaining travel))`.

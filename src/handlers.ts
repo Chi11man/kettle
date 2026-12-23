@@ -208,7 +208,7 @@ export async function trains(request: Request, env: Env, deps: Deps): Promise<Re
 }
 
 // POST /trip/cancel
-export async function cancelTrip(request: Request, env: Env, deps: Deps): Promise<Response> {
+export async function cancelTrip(request: Request, env: Env): Promise<Response> {
   requireBearer(request, env);
   const traveller = parseTravellerBody(await readJson(request), travellers(env));
   await new TripStore(env.KETTLE).delete(traveller);
