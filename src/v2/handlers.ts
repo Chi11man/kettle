@@ -4,8 +4,10 @@ import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
+import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
+import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, trainTrip } from "./trains";
 import { forgetActivities, logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
-import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
+import { INVITE_TTL, MAX_MEMBERS, TRAIN_TTL, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
@@ -13,6 +15,7 @@ import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripVi
 // user record, never from the request body or URL, so no request can reach another household's data.
 
 const MAX_STATUS_TEXT = 40;
+const TOO_MANY_LOOKUPS = "Too many train look-ups. Wait a minute.";
 
 type V2Handler = (request: Request, env: Env, deps: Deps, store: V2Store) => Promise<Response>;
 
@@ -227,14 +230,28 @@ function parseTime(v: unknown, field: string): number {
 }
 
 // POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText? } → { trip }
-// Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places.
-export const putTrip: V2Handler = async (request, _env, deps, store) => {
+//   or, to follow a live train: { destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }
+// Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places. For a
+// train it sends no times either: the Worker works them out, now and every minute.
+export const putTrip: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
   const body = obj(await readJson(request), "body");
   const now = deps.now();
   const destinationName = parseName(body.destinationName, "destinationName");
   const mode = parseMode(body.mode);
+  if (mode === "train" && body.train != null) {
+    const train = parseTrainRef(obj(body.train, "train"));
+    const lastLeg = parseLastLegSeconds(body.lastLegSeconds);
+    if (await limited(env.TRAIN_LIMITER, `train:${user.id}`)) throw new HttpError(429, TOO_MANY_LOOKUPS);
+    const service = await fetchService(deps, train);
+    const existing = await store.trip(householdId, user.id);
+    const leftAt = existing?.status === "enRoute" && !isGone(existing, now) ? existing.leftAt : now;
+    const trip = trainTrip(user, householdId, destinationName, train, lastLeg, service, leftAt, now);
+    await followTrain(store, trip, now);
+    await tellHousehold(store, deps, user, trip, existing);
+    return json({ trip: publicTrip(trip, user, now) });
+  }
   const etaEarly = parseTime(body.etaEarly, "etaEarly");
   const etaLate = parseTime(body.etaLate, "etaLate");
   if (etaLate < etaEarly) bad("etaLate must not be before etaEarly");
@@ -304,9 +321,40 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
     const trip = await store.trip(householdId, memberId);
     if (!trip || isGone(trip, now)) continue;
     const traveller = memberId === user.id ? user : await store.user(memberId);
+    // A train trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
+    if (trip.train && trip.status === "enRoute" && !(await store.trackedTrains()).some((t) => t.userId === memberId)) {
+      await store.trackTrain({ householdId, userId: memberId, until: now + TRAIN_TTL, ...(replayOf(trip.train.serviceId) ? { replay: true } : {}) }, now);
+    }
     if (traveller) trips.push({ ...publicTrip(trip, traveller, now), mine: memberId === user.id });
   }
   return json({ now, trips }, 200, { "cache-control": "no-store" });
+};
+
+// ---- trains (see trains.ts)
+
+/** A signed-in person's train look-up, limited per person to protect the shared Realtime Trains quota. */
+const trainLookUp = (answer: (url: URL, deps: Deps, store: V2Store) => Promise<Response>): V2Handler =>
+  async (request, env, deps, store) => {
+    const { user } = await requireUser(request, store);
+    if (await limited(env.TRAIN_LIMITER, `train:${user.id}`)) return errorResponse(429, TOO_MANY_LOOKUPS);
+    return answer(new URL(request.url), deps, store);
+  };
+
+// POST /v2/debug/replay { scenario } → { trip }: a made-up train as the caller's trip. 404 unless TRAIN_REPLAY is on.
+export const startReplay: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  if (!replayEnabled(env)) return errorResponse(404, "Train replay is off on this server.");
+  const householdId = inHousehold(user);
+  const { scenario } = obj(await readJson(request), "body");
+  if (typeof scenario !== "string" || !Object.hasOwn(REPLAYS, scenario)) bad(`scenario must be one of ${Object.keys(REPLAYS).join(", ")}`);
+  const now = deps.now();
+  const existing = await store.trip(householdId, user.id);
+  if (existing?.status === "enRoute" && !isGone(existing, now)) throw new HttpError(409, "Finish your trip first.");
+  const train = replayTrain(scenario, now);
+  const trip = trainTrip(user, householdId, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
+  await followTrain(store, trip, now, true);
+  await tellHousehold(store, deps, user, trip, existing);
+  return json({ trip: publicTrip(trip, user, now) });
 };
 
 // ---- Live Activity push tokens
@@ -348,6 +396,10 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/trip/cancel": { POST: cancelTrip },
   "/v2/trip/arrived": { POST: arrivedTrip },
   "/v2/trips": { GET: listTrips },
+  "/v2/trains/stations": { GET: trainLookUp((_url, deps, store) => stationList(deps, store)) },
+  "/v2/trains/departures": { GET: trainLookUp(departureBoard) },
+  "/v2/trains/calls": { GET: trainLookUp(callingPoints) },
+  "/v2/debug/replay": { POST: startReplay },
   "/v2/push/register": { POST: pushRegister },
   "/v2/push/unregister": { POST: pushUnregister },
   "/v2/push/test": { POST: pushTest },

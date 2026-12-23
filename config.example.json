@@ -4,5 +4,6 @@
   "kvNamespaceId": "<id from: npx wrangler kv namespace create KETTLE>",
   "travellers": ["alex", "sam"],
   "statusPublic": true,
-  "appleClientIds": ["com.example.kettle"]
+  "appleClientIds": ["com.example.kettle"],
+  "trainReplay": false
 }

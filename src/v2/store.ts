@@ -1,4 +1,5 @@
-import type { KV, Mode } from "../types";
+import type { KV, Mode, TrainRef } from "../types";
+import type { Station } from "./trainParse";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
 
 /**
@@ -15,8 +16,13 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   v2:push:<userId>                   → PushDevices      (this person's phones and their push-to-start tokens)
  *   v2:activity:<userId>:<deviceId>:<travellerId>        → StartedActivity  (written by the Worker; expires)
  *   v2:activity-token:<userId>:<deviceId>:<travellerId>  → ActivityToken    (written by the phone; expires)
- *   The last two are separate keys on purpose: the phone reports its token within moments of the Worker's start
+ *   Those two are separate keys on purpose: the phone reports its token within moments of the Worker's start
  *   push, and KV has no transactions, so sharing one record would let either write erase the other.
+ *   v2:hh:<householdId>:train:<userId> → V2TrainState     (written only by the cron; expires)
+ *   v2:trains                          → TrackedTrain[]   (whose trips the cron follows; entries expire)
+ *   v2:stations                        → Station[]        (expires)
+ *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
+ *   traveller cancelled can't then write it back as under way.
  *
  * Separation rule: a trip key is always built from the *caller's own* household id (read from their user
  * record), never from anything in the request. Nothing lists keys, so one household can't enumerate another.
@@ -75,6 +81,29 @@ export interface V2Trip {
   statusText?: string;
   arrivedAt?: number;
   cancelledAt?: number;
+  /** Train trips the Worker follows: which train, between which stations. */
+  train?: TrainRef;
+  /** Station → destination, seconds. 0 or absent: the trip ends with the train. */
+  lastLegSeconds?: number;
+  /** Live train fields, from V2TrainState. */
+  late?: boolean;
+  platform?: string;
+  /** The train is in, and the traveller is on the final leg. */
+  offTrain?: boolean;
+  /** Why a train trip ended early, e.g. "Train now ends at Weston Junction". */
+  endText?: string;
+}
+
+/** The latest live train data for one trip: it applies only while the trip is still on this train. */
+export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
+  Pick<V2Trip, "leftAt" | "status" | "updatedAt" | "etaEarly" | "etaLate" | "statusText" | "arrivedAt" | "cancelledAt" |
+    "late" | "platform" | "offTrain" | "endText">;
+
+export interface TrackedTrain {
+  householdId: string;
+  userId: string;
+  until: number;
+  replay?: boolean;
 }
 
 /** The Worker started a Live Activity on a phone for this trip (identified by the trip's leftAt). */
@@ -102,6 +131,14 @@ export interface PushDevice {
 
 export interface PushDevices {
   devices: PushDevice[];
+}
+
+/** Trains can run hours late, so their trips are kept longer than TRIP_TTL. */
+export const TRAIN_TTL = 12 * 3600;
+
+/** The trip with this live train data in place of what it had. */
+export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
+  return { ...trip, statusText: undefined, late: undefined, platform: undefined, ...live };
 }
 
 const newId = (prefix: string) => `${prefix}_${base64urlEncode(randomBytes(12))}`;
@@ -273,15 +310,49 @@ export class V2Store {
     return `v2:hh:${householdId}:trip:${userId}`;
   }
 
-  trip(householdId: string, userId: string): Promise<V2Trip | null> {
-    return this.getJson<V2Trip>(this.tripKey(householdId, userId));
+  private trainKey(householdId: string, userId: string): string {
+    return `v2:hh:${householdId}:train:${userId}`;
+  }
+
+  /** The trip, with the latest live train data laid over it. */
+  async trip(householdId: string, userId: string): Promise<V2Trip | null> {
+    const trip = await this.getJson<V2Trip>(this.tripKey(householdId, userId));
+    if (!trip?.train || trip.status !== "enRoute") return trip;
+    const live = await this.getJson<V2TrainState>(this.trainKey(householdId, userId));
+    const { serviceId, runDate, toCrs } = trip.train;
+    if (!live || live.leftAt !== trip.leftAt || live.serviceId !== serviceId || live.runDate !== runDate || live.toCrs !== toCrs) return trip;
+    const { serviceId: _s, runDate: _r, toCrs: _t, ...fields } = live;
+    return withLive(trip, fields);
+  }
+
+  saveTrainState(householdId: string, userId: string, state: V2TrainState): Promise<void> {
+    return this.put(this.trainKey(householdId, userId), state, TRAIN_TTL);
+  }
+
+  async trackedTrains(): Promise<TrackedTrain[]> {
+    return (await this.getJson<TrackedTrain[]>("v2:trains")) ?? [];
+  }
+
+  /** Adds a trip to the cron's list. Only this writes the list: the cron just skips what's finished. */
+  async trackTrain(entry: TrackedTrain, now: number): Promise<void> {
+    const others = (await this.trackedTrains()).filter((t) => t.until > now && t.userId !== entry.userId);
+    await this.put("v2:trains", [...others, entry], TRAIN_TTL);
+  }
+
+  stations(): Promise<Station[] | null> {
+    return this.getJson<Station[]>("v2:stations");
+  }
+
+  saveStations(stations: Station[]): Promise<void> {
+    return this.put("v2:stations", stations, 7 * 24 * 3600);
   }
 
   saveTrip(trip: V2Trip, ttl = TRIP_TTL): Promise<void> {
     return this.put(this.tripKey(trip.householdId, trip.travellerId), trip, ttl);
   }
 
-  deleteTrip(householdId: string, userId: string): Promise<void> {
-    return this.kv.delete(this.tripKey(householdId, userId));
+  async deleteTrip(householdId: string, userId: string): Promise<void> {
+    await this.kv.delete(this.tripKey(householdId, userId));
+    await this.kv.delete(this.trainKey(householdId, userId));
   }
 }

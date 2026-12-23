@@ -8,17 +8,19 @@ export const ARRIVED_VISIBLE = 10 * 60;
 export const EXPIRE_AFTER_LATE = 45 * 60;
 
 export function isGone(trip: V2Trip, now: number): boolean {
-  if (trip.status === "arrived") return now >= (trip.arrivedAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
-  if (trip.status === "cancelled") return now >= (trip.cancelledAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
+  if (trip.status === "arrived") return now >= trip.updatedAt + ARRIVED_VISIBLE;
+  if (trip.status === "cancelled") return now >= trip.updatedAt + ARRIVED_VISIBLE;
   return trip.etaLate != null && now >= trip.etaLate + EXPIRE_AFTER_LATE;
 }
 
 export function publicTrip(trip: V2Trip, traveller: User, now: number) {
-  const late = trip.status === "enRoute" && trip.etaLate != null && now > trip.etaLate;
+  const overdue = trip.status === "enRoute" && trip.etaLate != null && now > trip.etaLate;
+  const late = overdue || (trip.status === "enRoute" && trip.late === true);
   const status = trip.status === "enRoute" ? (late ? "late" : "enRoute") : trip.status;
   const statusText =
     status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}`
-    : status === "cancelled" ? "Cancelled"
+    : status === "cancelled" ? (trip.endText ?? "Cancelled")
+    : overdue && trip.train && !trip.late ? "Running late" // "On time" has stopped being true
     : (trip.statusText ?? (late ? "Running late" : "On the way"));
   return {
     travellerId: traveller.id,

@@ -309,6 +309,7 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     trip: { travellerId: string; travellerName: string; destinationName: string; mode: "drive"; leftAt: number; etaEarly: number; etaLate: number; now: number };
     attributes: unknown;
     "content-state": unknown;
+    "late-train-content-state": unknown;
     "arrived-content-state": { updatedAt: number };
     "no-window-content-state": { updatedAt: number };
   };
@@ -321,6 +322,7 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
   it("builds exactly the attributes and content state the app decodes", () => {
     expect(attributes(base, user)).toEqual(f.attributes);
     expect(contentState(base, user, f.trip.now)).toEqual(f["content-state"]);
+    expect(contentState({ ...base, late: true, statusText: "5 min late · Platform 3" }, user, f.trip.now)).toEqual(f["late-train-content-state"]);
     const at = f["arrived-content-state"].updatedAt;
     expect(contentState({ ...base, status: "arrived", arrivedAt: at, updatedAt: at }, user, at)).toEqual(f["arrived-content-state"]);
     const c = f["no-window-content-state"].updatedAt;

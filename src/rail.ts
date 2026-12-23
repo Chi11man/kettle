@@ -28,4 +28,10 @@ export interface RailSource {
   departures(fromCrs: string, toCrs: string): Promise<TrainOption[]>;
   /** null when the service can't be found or doesn't call at both stations in order. Throws on upstream failure. */
   progress(train: TrainRef): Promise<TrainProgress | null>;
+  /** v2: a service's raw answer (parsed in v2/trainParse.ts), shared by everyone following it. null if unknown. */
+  service(serviceId: string, runDate: string): Promise<unknown | null>;
+  /** v2: a station's raw departure board, cached for 60 s. null when nothing's running. */
+  board(crs: string): Promise<unknown | null>;
+  /** v2: the raw list of every stop. */
+  stops(): Promise<unknown | null>;
 }

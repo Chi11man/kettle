@@ -24,6 +24,15 @@
     "statusText": "On the way",
     "updatedAt": 1766253600
   },
+  "late-train-content-state": {
+    "destinationName": "Home",
+    "etaEarly": 1766256000,
+    "etaLate": 1766256900,
+    "state": "enRoute",
+    "statusText": "5 min late · Platform 3",
+    "updatedAt": 1766253600,
+    "late": true
+  },
   "arrived-content-state": {
     "destinationName": "Home",
     "etaEarly": 1766256000,

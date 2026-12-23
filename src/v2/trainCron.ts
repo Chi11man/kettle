@@ -1,0 +1,90 @@
+import type { Deps } from "../handlers";
+import { RttError } from "../rtt";
+import type { Env } from "../types";
+import { logPushSkipped, notifyTrip } from "./push";
+import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
+import { V2Store, withLive, type TrackedTrain, type V2TrainState, type V2Trip } from "./store";
+import { parseRide } from "./trainParse";
+import { rideChanged, rideState } from "./trainRide";
+import { isGone } from "./tripView";
+
+/**
+ * Most services asked about in one minute: 10 × 60 = 600 an hour, which leaves 150 of the 750 for boards. With
+ * more trains than that, they take turns.
+ */
+export const MAX_SERVICES_PER_POLL = 10;
+
+interface Followed {
+  entry: TrackedTrain;
+  trip: V2Trip;
+}
+
+/**
+ * Every minute: follows each v2 train trip, with one request per *service* however many people are on it or
+ * watching. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
+ */
+export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
+  const now = deps.now();
+  const store = new V2Store(env.KETTLE);
+  const tracked = (await store.trackedTrains()).filter((t) => t.until > now && (!replaysOnly || t.replay));
+
+  const services = new Map<string, Followed[]>();
+  for (const entry of tracked) {
+    const trip = await store.trip(entry.householdId, entry.userId);
+    if (!trip?.train || trip.status !== "enRoute") continue;
+    if (isGone(trip, now)) {
+      await update(store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: "Trip timed out", cancelledAt: now, updatedAt: now });
+      continue;
+    }
+    if (trip.offTrain) continue; // the final leg isn't followed
+    const key = `${trip.train.serviceId}:${trip.train.runDate}`;
+    services.set(key, [...(services.get(key) ?? []), { entry, trip }]);
+  }
+
+  for (const followed of thisMinutesTurn([...services.values()], now)) {
+    const { serviceId, runDate } = followed[0].trip.train!;
+    const replay = replayOf(serviceId);
+    let body: unknown;
+    try {
+      body = replay ? (replayEnabled(env) ? replayBody(replay, now) : null) : await deps.rail.service(serviceId, runDate);
+    } catch (e) {
+      console.warn(e instanceof RttError ? e.message : `Train poll failed: ${e instanceof Error ? e.name : "unknown"}`);
+      if (e instanceof RttError && e.status === 429) return; // told to slow down: leave the rest for later too
+      continue;
+    }
+    if (body == null) continue; // vanished from RTT: keep the last known window
+    for (const f of followed) {
+      const progress = parseRide(body, f.trip.train!.fromCrs, f.trip.train!.toCrs);
+      if (!progress) continue;
+      const live = rideState(progress, f.trip.lastLegSeconds ?? 0, now, replay ? replayClock(replay, now) : now);
+      if (rideChanged(f.trip, live)) await update(store, deps, f, live);
+    }
+  }
+}
+
+function thisMinutesTurn(services: Followed[][], now: number): Followed[][] {
+  if (services.length <= MAX_SERVICES_PER_POLL) return services;
+  const first = (Math.floor(now / 60) * MAX_SERVICES_PER_POLL) % services.length;
+  return [...services.slice(first), ...services.slice(0, first)].slice(0, MAX_SERVICES_PER_POLL);
+}
+
+type Live = Omit<V2TrainState, "leftAt" | "serviceId" | "runDate" | "toCrs">;
+
+/** Saves the live state, then tells the others' phones. One trip's failure doesn't stop the rest. */
+async function update(store: V2Store, deps: Deps, { entry, trip }: Followed, live: Live): Promise<void> {
+  try {
+    const { serviceId, runDate, toCrs } = trip.train!;
+    await store.saveTrainState(entry.householdId, entry.userId, { ...live, leftAt: trip.leftAt, serviceId, runDate, toCrs });
+    // Read again, so a trip the traveller cancelled or restarted in the meantime isn't pushed as under way.
+    const latest = await store.trip(entry.householdId, entry.userId);
+    if (!latest || latest.leftAt !== trip.leftAt || (latest.status !== "enRoute" && latest.status !== live.status)) return;
+    const after = withLive(trip, live);
+    console.log(`train ${serviceId}: ${after.status}, ${after.endText ?? after.statusText ?? "arrived"}`);
+    if (!deps.push) return logPushSkipped(deps.pushMissing, `train ${after.status}`);
+    const [household, traveller] = await Promise.all([store.household(entry.householdId), store.user(entry.userId)]);
+    if (!household || !traveller || !household.members.includes(traveller.id)) return;
+    await notifyTrip(store, deps.push, household, traveller, after, trip, deps.now(), false);
+  } catch (e) {
+    console.error("Train update failed:", e instanceof Error ? e.name : "unknown");
+  }
+}

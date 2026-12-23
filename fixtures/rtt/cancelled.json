@@ -1,0 +1,476 @@
+{
+ "note": "Made-up train, in the shape of a Realtime Trains /gb-nr/service answer. Used by the tests and by replay mode (src/v2/replay.ts).",
+ "base": "2026-01-05T12:00:00Z",
+ "train": {
+  "fromCrs": "ZMB",
+  "toCrs": "ZEM"
+ },
+ "toName": "Eastmere",
+ "frames": [
+  {
+   "minute": 0,
+   "body": {
+    "systemStatus": {
+     "realtimeNetworkRail": "OK",
+     "rttCore": "OK"
+    },
+    "query": {
+     "uniqueIdentity": "gb-nr:X10004:2026-01-05"
+    },
+    "service": {
+     "scheduleMetadata": {
+      "uniqueIdentity": "gb-nr:X10004:2026-01-05",
+      "namespace": "gb-nr",
+      "identity": "X10004",
+      "departureDate": "2026-01-05",
+      "operator": {
+       "code": "ZZ",
+       "name": "Example Trains"
+      },
+      "modeType": "TRAIN",
+      "inPassengerService": true
+     },
+     "locations": [
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Millbrook Road",
+        "shortCodes": [
+         "ZMB"
+        ],
+        "longCodes": [
+         "ZMBXXX"
+        ]
+       },
+       "temporalData": {
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:06:00Z",
+         "scheduleInternal": "2026-01-05T12:06:00Z",
+         "realtimeForecast": "2026-01-05T12:06:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "1"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Harlow Vale",
+        "shortCodes": [
+         "ZHV"
+        ],
+        "longCodes": [
+         "ZHVXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:14:00Z",
+         "scheduleInternal": "2026-01-05T12:14:00Z",
+         "realtimeForecast": "2026-01-05T12:14:00Z",
+         "isCancelled": false
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:15:00Z",
+         "scheduleInternal": "2026-01-05T12:15:00Z",
+         "realtimeForecast": "2026-01-05T12:15:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "2"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Weston Junction",
+        "shortCodes": [
+         "ZWJ"
+        ],
+        "longCodes": [
+         "ZWJXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:21:00Z",
+         "scheduleInternal": "2026-01-05T12:21:00Z",
+         "realtimeForecast": "2026-01-05T12:21:00Z",
+         "isCancelled": false
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:22:00Z",
+         "scheduleInternal": "2026-01-05T12:22:00Z",
+         "realtimeForecast": "2026-01-05T12:22:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "4"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Eastmere",
+        "shortCodes": [
+         "ZEM"
+        ],
+        "longCodes": [
+         "ZEMXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:30:00Z",
+         "scheduleInternal": "2026-01-05T12:30:00Z",
+         "realtimeForecast": "2026-01-05T12:30:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "3"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "minute": 4,
+   "body": {
+    "systemStatus": {
+     "realtimeNetworkRail": "OK",
+     "rttCore": "OK"
+    },
+    "query": {
+     "uniqueIdentity": "gb-nr:X10004:2026-01-05"
+    },
+    "service": {
+     "scheduleMetadata": {
+      "uniqueIdentity": "gb-nr:X10004:2026-01-05",
+      "namespace": "gb-nr",
+      "identity": "X10004",
+      "departureDate": "2026-01-05",
+      "operator": {
+       "code": "ZZ",
+       "name": "Example Trains"
+      },
+      "modeType": "TRAIN",
+      "inPassengerService": true
+     },
+     "locations": [
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Millbrook Road",
+        "shortCodes": [
+         "ZMB"
+        ],
+        "longCodes": [
+         "ZMBXXX"
+        ]
+       },
+       "temporalData": {
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:06:00Z",
+         "scheduleInternal": "2026-01-05T12:06:00Z",
+         "realtimeForecast": "2026-01-05T12:10:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "1"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Harlow Vale",
+        "shortCodes": [
+         "ZHV"
+        ],
+        "longCodes": [
+         "ZHVXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:14:00Z",
+         "scheduleInternal": "2026-01-05T12:14:00Z",
+         "realtimeForecast": "2026-01-05T12:18:00Z",
+         "isCancelled": false
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:15:00Z",
+         "scheduleInternal": "2026-01-05T12:15:00Z",
+         "realtimeForecast": "2026-01-05T12:19:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "2"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Weston Junction",
+        "shortCodes": [
+         "ZWJ"
+        ],
+        "longCodes": [
+         "ZWJXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:21:00Z",
+         "scheduleInternal": "2026-01-05T12:21:00Z",
+         "realtimeForecast": "2026-01-05T12:25:00Z",
+         "isCancelled": false
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:22:00Z",
+         "scheduleInternal": "2026-01-05T12:22:00Z",
+         "realtimeForecast": "2026-01-05T12:26:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "4"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Eastmere",
+        "shortCodes": [
+         "ZEM"
+        ],
+        "longCodes": [
+         "ZEMXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:30:00Z",
+         "scheduleInternal": "2026-01-05T12:30:00Z",
+         "realtimeForecast": "2026-01-05T12:34:00Z",
+         "isCancelled": false
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CALL",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "3"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "minute": 9,
+   "body": {
+    "systemStatus": {
+     "realtimeNetworkRail": "OK",
+     "rttCore": "OK"
+    },
+    "query": {
+     "uniqueIdentity": "gb-nr:X10004:2026-01-05"
+    },
+    "service": {
+     "scheduleMetadata": {
+      "uniqueIdentity": "gb-nr:X10004:2026-01-05",
+      "namespace": "gb-nr",
+      "identity": "X10004",
+      "departureDate": "2026-01-05",
+      "operator": {
+       "code": "ZZ",
+       "name": "Example Trains"
+      },
+      "modeType": "TRAIN",
+      "inPassengerService": true
+     },
+     "locations": [
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Millbrook Road",
+        "shortCodes": [
+         "ZMB"
+        ],
+        "longCodes": [
+         "ZMBXXX"
+        ]
+       },
+       "temporalData": {
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:06:00Z",
+         "scheduleInternal": "2026-01-05T12:06:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CANCELLED",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "1"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Harlow Vale",
+        "shortCodes": [
+         "ZHV"
+        ],
+        "longCodes": [
+         "ZHVXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:14:00Z",
+         "scheduleInternal": "2026-01-05T12:14:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:15:00Z",
+         "scheduleInternal": "2026-01-05T12:15:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CANCELLED",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "2"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Weston Junction",
+        "shortCodes": [
+         "ZWJ"
+        ],
+        "longCodes": [
+         "ZWJXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:21:00Z",
+         "scheduleInternal": "2026-01-05T12:21:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "departure": {
+         "scheduleAdvertised": "2026-01-05T12:22:00Z",
+         "scheduleInternal": "2026-01-05T12:22:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CANCELLED",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "4"
+        }
+       }
+      },
+      {
+       "location": {
+        "namespace": "gb-nr",
+        "description": "Eastmere",
+        "shortCodes": [
+         "ZEM"
+        ],
+        "longCodes": [
+         "ZEMXXX"
+        ]
+       },
+       "temporalData": {
+        "arrival": {
+         "scheduleAdvertised": "2026-01-05T12:30:00Z",
+         "scheduleInternal": "2026-01-05T12:30:00Z",
+         "isCancelled": true,
+         "cancellationReasonCode": "XX"
+        },
+        "scheduledCallType": "ADVERTISED_OPEN",
+        "displayAs": "CANCELLED",
+        "status": null
+       },
+       "locationMetadata": {
+        "platform": {
+         "planned": "3"
+        }
+       }
+      }
+     ],
+     "reasons": [
+      {
+       "type": "CANCEL",
+       "code": "XX",
+       "system": "TRUST",
+       "shortText": "a made-up reason",
+       "longText": null
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

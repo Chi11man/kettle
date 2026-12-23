@@ -54,6 +54,25 @@ export class FakeRail implements RailSource {
     if (this.fail) throw new RttError(this.fail, "data");
     return this.options;
   }
+  /** v2: raw answers. `services` by "id:date"; every call is recorded. */
+  services = new Map<string, unknown>();
+  boards = new Map<string, unknown>();
+  stopsBody: unknown = null;
+  asked: string[] = [];
+  private raw(what: string, body: unknown) {
+    this.asked.push(what);
+    if (this.fail) throw new RttError(this.fail, "data");
+    return body ?? null;
+  }
+  async service(serviceId: string, runDate: string) {
+    return this.raw(`${serviceId}:${runDate}`, this.services.get(`${serviceId}:${runDate}`));
+  }
+  async board(crs: string) {
+    return this.raw(`board:${crs}`, this.boards.get(crs));
+  }
+  async stops() {
+    return this.raw("stops", this.stopsBody);
+  }
   async progress() {
     this.progressCalls++;
     if (this.fail) throw new RttError(this.fail, "data");

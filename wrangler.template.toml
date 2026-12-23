@@ -29,6 +29,9 @@ STATUS_PUBLIC = "{{statusPublic}}"
 # v2: Sign in with Apple audiences (the iOS app's bundle id), comma-separated.
 APPLE_CLIENT_IDS = "{{appleClientIds}}"
 
+# Testing only: lets signed-in people replay made-up trains (docs/ios-test-trains.md). Normally false.
+TRAIN_REPLAY = "{{trainReplay}}"
+
 # Per-IP rate limit for GET /status.
 [[ratelimits]]
 name = "STATUS_LIMITER"
@@ -40,6 +43,12 @@ simple = { limit = 30, period = 60 }
 name = "AUTH_LIMITER"
 namespace_id = "1002"
 simple = { limit = 10, period = 60 }
+
+# v2: per-person train look-ups (Realtime Trains allows 30 a minute in all).
+[[ratelimits]]
+name = "TRAIN_LIMITER"
+namespace_id = "1003"
+simple = { limit = 15, period = 60 }
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never in this file):
 #   HOUSEHOLD_TOKEN, RTT_TOKEN, APPLE_MAPS_KEY_P8, APPLE_MAPS_KEY_ID, APPLE_TEAM_ID

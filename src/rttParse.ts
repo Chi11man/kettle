@@ -6,10 +6,10 @@ import { formatTime, TIME_ZONE } from "./tripMath";
  * Spec: realtimetrains.github.io/api-specification (specification/main.yml).
  */
 
-type Obj = Record<string, unknown>;
-const obj = (v: unknown): Obj => (typeof v === "object" && v !== null ? (v as Obj) : {});
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+export type Obj = Record<string, unknown>;
+export const obj = (v: unknown): Obj => (typeof v === "object" && v !== null ? (v as Obj) : {});
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
 const offsetFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, timeZoneName: "shortOffset" });
 
@@ -34,7 +34,7 @@ export function parseRttTime(v: unknown): number | null {
   return t - londonOffset(t - londonOffset(t));
 }
 
-interface Times {
+export interface Times {
   scheduled: number | null;
   expected: number | null;
   actual: number | null;
@@ -42,7 +42,7 @@ interface Times {
 }
 
 /** IndividualTemporalData → times. */
-function times(v: unknown): Times {
+export function times(v: unknown): Times {
   const t = obj(v);
   const scheduled = parseRttTime(t.scheduleAdvertised) ?? parseRttTime(t.scheduleInternal);
   const actual = parseRttTime(t.realtimeActual);
@@ -50,10 +50,10 @@ function times(v: unknown): Times {
   return { scheduled, expected, actual, cancelled: t.isCancelled === true };
 }
 
-const shortCodes = (location: unknown): string[] =>
+export const shortCodes = (location: unknown): string[] =>
   arr(obj(location).shortCodes).filter((c): c is string => typeof c === "string").map((c) => c.toUpperCase());
 
-const isCallCancelled = (temporal: Obj) => temporal.displayAs === "CANCELLED" || temporal.displayAs === "DIVERTED";
+export const isCallCancelled = (temporal: Obj) => temporal.displayAs === "CANCELLED" || temporal.displayAs === "DIVERTED";
 
 /** /gb-nr/service response → progress between fromCrs and toCrs, or null if it doesn't call at both in order. */
 export function parseService(body: unknown, fromCrs: string, toCrs: string): TrainProgress | null {

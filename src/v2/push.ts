@@ -21,6 +21,7 @@ import { publicTrip } from "./tripView";
 
 export const MAX_DEVICES = 10;
 export const ARRIVED_DISMISS_AFTER = 5 * 60;
+export const ENDED_EARLY_DISMISS_AFTER = 15 * 60;
 /** A window move this big is worth a high-priority (immediate) push; smaller ones go at priority 5. */
 const BIG_CHANGE = 5 * 60;
 
@@ -41,6 +42,7 @@ export function contentState(trip: V2Trip, traveller: User, now: number) {
     state: trip.status,
     statusText: publicTrip(trip, traveller, now).statusText,
     updatedAt: trip.updatedAt,
+    ...(trip.status === "enRoute" && trip.late ? { late: true } : {}), // a late train: amber
   };
 }
 
@@ -98,8 +100,12 @@ function endRequest(token: string, device: PushDevice, trip: V2Trip, traveller: 
         timestamp: now,
         event: "end",
         "content-state": contentState(trip, traveller, now),
-        // Arrived stays on the Lock Screen for 5 minutes; anything else (cancelled, replaced) goes at once.
-        "dismissal-date": trip.status === "arrived" ? (trip.arrivedAt ?? now) + ARRIVED_DISMISS_AFTER : now - 1,
+        // Arrived stays on the Lock Screen for 5 minutes, a train's bad news for 15; anything else (cancelled by
+        // the traveller, replaced) goes at once.
+        "dismissal-date":
+          trip.status === "arrived" ? trip.updatedAt + ARRIVED_DISMISS_AFTER
+          : trip.status === "cancelled" && trip.endText ? trip.updatedAt + ENDED_EARLY_DISMISS_AFTER
+          : now - 1,
       },
     },
   };
@@ -119,7 +125,12 @@ export function worthSending(trip: V2Trip, previous: V2Trip | null): boolean {
 /** High priority for an end, a new status line or destination, or a window move of 5 minutes or more. */
 export function updatePriority(trip: V2Trip, previous: V2Trip | null): 5 | 10 {
   if (!previous || previous.leftAt !== trip.leftAt || previous.status !== trip.status) return 10;
-  if (previous.statusText !== trip.statusText || previous.destinationName !== trip.destinationName) return 10;
+  if (previous.destinationName !== trip.destinationName) return 10;
+  if (trip.train) {
+    // A train's status line changes with every minute of delay: only turning late (or recovering), a new
+    // platform or leaving the train is big news.
+    if (!!previous.late !== !!trip.late || previous.platform !== trip.platform || !!previous.offTrain !== !!trip.offTrain) return 10;
+  } else if (previous.statusText !== trip.statusText) return 10;
   const moved = (a: number | null, b: number | null) => a == null || b == null || Math.abs(a - b) >= BIG_CHANGE;
   return moved(previous.etaEarly, trip.etaEarly) || moved(previous.etaLate, trip.etaLate) ? 10 : 5;
 }
@@ -169,6 +180,8 @@ export async function notifyTrip(
   trip: V2Trip,
   previous: V2Trip | null,
   now: number,
+  /** false from the cron: only the traveller's own request starts an activity, so the two can't both start one. */
+  canStart = true,
 ): Promise<void> {
   if (!sender) return;
   if (!worthSending(trip, previous)) {
@@ -183,7 +196,7 @@ export async function notifyTrip(
     `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${phones.length} device(s), ` +
       `${phones.filter((p) => p.device.startToken).length} start token(s)`,
   );
-  for (const { userId, device } of phones) await notifyDevice(store, sender, userId, device, traveller, trip, previous, now);
+  for (const { userId, device } of phones) await notifyDevice(store, sender, userId, device, traveller, trip, previous, now, canStart);
 }
 
 async function notifyDevice(
@@ -195,6 +208,7 @@ async function notifyDevice(
   trip: V2Trip,
   previous: V2Trip | null,
   now: number,
+  canStart: boolean,
 ): Promise<void> {
   const [started, known] = await Promise.all([
     store.startedActivity(userId, device.id, traveller.id),
@@ -219,6 +233,7 @@ async function notifyDevice(
     console.log(`push: ${deviceTag(device)}: activity started, no update token; nothing sent (a new token catches up)`);
     return;
   }
+  if (!canStart) return;
   // An activity left over from this traveller's earlier trip (e.g. one that expired unseen): end it first.
   if (known) {
     await deliverEnd(sender, endRequest(known.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);

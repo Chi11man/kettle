@@ -82,6 +82,10 @@ export interface Env {
   APPLE_CLIENT_IDS?: string;
   /** v2: per-IP sign-in and per-person invite-code attempts. */
   AUTH_LIMITER?: RateLimiter;
+  /** v2: per-person limit on train look-ups, to protect the Realtime Trains quota. */
+  TRAIN_LIMITER?: RateLimiter;
+  /** "true" lets signed-in people replay made-up trains (testing only). Off unless config.local.json says so. */
+  TRAIN_REPLAY?: string;
   RTT_TOKEN?: string;
   APPLE_MAPS_KEY_P8?: string;
   APPLE_MAPS_KEY_ID?: string;
