@@ -16,6 +16,8 @@ final class TripController {
     private(set) var phase: Phase = .idle
     /// Shown as an alert by the household screen.
     var errorMessage: String?
+    /// That message is about location being refused, which only Settings can change: iOS asks once.
+    private(set) var needsLocationSetting = false
     /// The last trip's end, e.g. "Arrived at Home 18:52": shown until the next trip.
     private(set) var lastFinish: String?
     /// Precise Location is off for Two Sugars: arrival can't be detected automatically.
@@ -284,6 +286,7 @@ final class TripController {
 
     private func report(_ error: any Error) {
         if case APIError.unauthorised = error { session.signedOutElsewhere() }
+        if case TripProblem.noPermission = error { needsLocationSetting = true } else { needsLocationSetting = false }
         errorMessage = error.localizedDescription
     }
 }

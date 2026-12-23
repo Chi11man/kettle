@@ -106,8 +106,8 @@ struct PushStatus: Equatable, Sendable {
 
     /// Settings → Two Sugars → Live Activities. nil until checked.
     var activitiesEnabled: Bool?
-    /// Notification permission (asked once, after sign-in). nil until answered.
-    var notificationsAllowed: Bool?
+    /// Notification permission: asked while getting started, or from the main screen.
+    var notifications: NotificationPermission = .unknown
     /// `registerForRemoteNotifications`: iOS hands over a device token, or says why not.
     var remote: Step = .waiting
     /// Whether iOS has given a push-to-start token yet (`pushToStartTokenUpdates`).

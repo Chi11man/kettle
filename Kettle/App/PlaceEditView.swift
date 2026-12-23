@@ -5,12 +5,14 @@ import SwiftUI
 struct PlaceEditView: View {
     @State private var place: SavedPlace
     private let isNew: Bool
+    private let offersCurrentLocation: Bool
     @Environment(Places.self) private var places
     @Environment(\.dismiss) private var dismiss
 
-    init(place: SavedPlace, isNew: Bool) {
+    init(place: SavedPlace, isNew: Bool, offersCurrentLocation: Bool = true) {
         _place = State(initialValue: place)
         self.isNew = isNew
+        self.offersCurrentLocation = offersCurrentLocation
     }
 
     private var name: String? { DisplayName.clean(place.name) }
@@ -30,7 +32,7 @@ struct PlaceEditView: View {
 
                 Section("Address") {
                     NavigationLink {
-                        AddressSearchView(title: "Address", offersCurrentLocation: true, onPick: use)
+                        AddressSearchView(title: "Address", offersCurrentLocation: offersCurrentLocation, onPick: use)
                     } label: {
                         if place.address.isEmpty {
                             Label("Find the address", systemImage: "magnifyingglass")

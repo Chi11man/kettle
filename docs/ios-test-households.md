@@ -15,18 +15,18 @@ Everything here needs real iPhones and TestFlight: Sign in with Apple doesn't wo
 Phone A is whoever starts the household, phone B whoever joins.
 
 **Sign in**
-- [ ] A: opening Two Sugars shows **Sign in with Apple**. Sign in. Apple's sheet asks for your **name only**, not your email (on a first sign-in). You land on **Hi, \<name\>**.
+- [ ] A: opening Two Sugars shows three intro screens the first time, then **Sign in with Apple**. Sign in. Apple's sheet asks for your **name only**, not your email (on a first sign-in). You land on **Hi, \<name\>**.
 - [ ] If Apple didn't share a name (you've used Sign in with Apple with this app before), a **Your name** screen appears. Enter a name and tap **Continue**.
 - [ ] Close Two Sugars fully (swipe it away) and reopen it: you're still signed in.
 
 **Start a household and invite**
-- [ ] A: under **Or start a new one**, enter `Home` and tap **Start household**. The screen shows **Home**, with you marked **You**.
+- [ ] A: under **Create a household**, keep `Home` and tap **Create household**. After the notifications and Home questions (docs/ios-test-onboarding.md), the screen shows **Home**, with you marked **You**.
 - [ ] A: tap **Invite someone**. You get a code like `K7PQ-M2XD` and an expiry time 48 h away. Tap **Share invite** and send it to B in Messages.
 
 **Join with the link**
 - [ ] B: install Two Sugars and sign in, so B is on **Hi, \<name\>**.
 - [ ] B: in Messages, tap the link. Safari shows the invite page with the code. Tap **Open in Two Sugars**, then allow it to open.
-- [ ] B: Two Sugars opens with the code **filled in** under Join a household, but **not joined yet**. Tap **Join**. B now sees Home with both names.
+- [ ] B: Two Sugars opens with the code **filled in** under Join with an invite code (which comes first), but **not joined yet**. Tap **Join**. After the same questions, B sees Home with both names.
 - [ ] A: pull down to refresh, or switch away and back. B is listed.
 
 **Codes and refusals**

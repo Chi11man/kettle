@@ -6,6 +6,8 @@ struct HouseholdView: View {
     let household: Household
     @Environment(Session.self) private var session
     @Environment(TripController.self) private var trips
+    @Environment(Welcome.self) private var welcome
+    @Environment(\.openURL) private var openURL
     @State private var invite: Invite?
     @State private var startingTrip = false
 
@@ -32,6 +34,10 @@ struct HouseholdView: View {
                             Label("Go somewhere", systemImage: "location.fill")
                                 .font(.headline)
                         }
+                        if !welcome.shown.firstTripStarted {
+                            Text("When you set off, tap Go somewhere, pick a place, then Go.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let finish = trips.lastFinish {
                             Text(finish).font(.footnote).foregroundStyle(.secondary)
                         }
@@ -45,6 +51,7 @@ struct HouseholdView: View {
                         Text("No one else is travelling.").foregroundStyle(.secondary)
                     }
                     ForEach(othersTrips) { SharedTripCard(trip: $0) }
+                    NotificationsOffRow()
                 }
 
                 Section {
@@ -75,6 +82,12 @@ struct HouseholdView: View {
             }
             .navigationTitle(household.name)
             .refreshable { await session.refresh() }
+            .onChange(of: trips.phase, initial: true) { _, phase in
+                switch phase { // the tip has done its job
+                case .active, .train: welcome.shown.firstTripStarted = true
+                case .idle, .starting: break
+                }
+            }
             .onChange(of: session.tripsLoadedAt) { trips.syncTrain() }
             .sheet(item: $invite) { InviteView(invite: $0) }
             .sheet(isPresented: $startingTrip) { StartTripView() }
@@ -86,6 +99,9 @@ struct HouseholdView: View {
                 }
             }
             .alert("Trip", isPresented: tripErrorShown) {
+                if trips.needsLocationSetting, let settings = AppSettings.url {
+                    Button("Open Settings") { openURL(settings) }
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(trips.errorMessage ?? "")

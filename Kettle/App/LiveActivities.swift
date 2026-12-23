@@ -1,6 +1,7 @@
 import Foundation
 import Observation
-import UserNotifications
+// Its settings object is only read here, never shared; not every SDK marks it Sendable.
+@preconcurrency import UserNotifications
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -21,7 +22,6 @@ final class LiveActivities {
     @ObservationIgnored private let device = PushDevice.thisPhone()
     @ObservationIgnored private let api: @MainActor () -> KettleAPI?
     @ObservationIgnored private var listening = false
-    @ObservationIgnored private var askedForNotifications = false
     /// The latest tokens, so they can be sent again after signing in (the token streams only report changes).
     @ObservationIgnored private var startToken: Data?
     @ObservationIgnored private var activityTokens: [String: (token: Data, travellerId: String, leftAt: Double)] = [:]
@@ -41,7 +41,7 @@ final class LiveActivities {
     func signedIn() {
         status.signedIn = true
         listen()
-        askForNotifications()
+        Task { await checkNotifications() }
         guard let api = api() else { return }
         let newSession = api.token != sentWithSession
         sentWithSession = api.token
@@ -142,13 +142,19 @@ final class LiveActivities {
         }
     }
 
-    /// Notification permission, asked once after sign-in, so the "…'s heading home" alert can sound.
-    private func askForNotifications() {
-        guard !askedForNotifications else { return }
-        askedForNotifications = true
-        Task {
-            let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
-            status.notificationsAllowed = allowed
+    /// Notification permission, so the "…'s heading home" alert can show and sound. Asked only from a button on a
+    /// screen that says why: iOS shows its question once.
+    func requestNotifications() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await checkNotifications()
+    }
+
+    /// What iOS has now: it may have been changed in Settings.
+    private func checkNotifications() async {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: status.notifications = .notAsked
+        case .denied: status.notifications = .refused
+        default: status.notifications = .allowed
         }
     }
 

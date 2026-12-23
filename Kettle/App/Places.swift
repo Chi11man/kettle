@@ -9,8 +9,10 @@ final class Places {
     /// Why the places couldn't be read or saved. While they can't be read, nothing is saved over them.
     private(set) var problem: String?
 
+    /// False while the file can't be read, when an empty `list` means nothing.
+    private(set) var loaded = false
+
     @ObservationIgnored private let store: PlaceStore
-    @ObservationIgnored private var loaded = false
 
     init(store: PlaceStore = .onThisPhone) {
         self.store = store

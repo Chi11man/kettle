@@ -41,7 +41,7 @@ struct AccountSection: View {
                 // Debug: whether the Worker can start Live Activities on this phone.
                 Text(pushStatus.summary)
                     .foregroundStyle(pushStatus.isRegistered ? Color.secondary : Color.orange)
-                if pushStatus.notificationsAllowed == false {
+                if pushStatus.notifications == .refused {
                     Text("Notifications are off for \(Config.appName) in Settings.")
                 }
             }

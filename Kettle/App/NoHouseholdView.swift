@@ -1,35 +1,22 @@
 import SwiftUI
 
-/// Signed in but in no household yet: start one, or join with an invite code or link.
+/// Signed in but in no household yet: create one, or join with an invite code or link.
 struct NoHouseholdView: View {
     let me: Me
     @Environment(Session.self) private var session
-    @State private var householdName = ""
+    @State private var householdName = "Home"
     @State private var code = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Invite code or link", text: $code)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                    Button("Join") { Task { await session.join(code: code) } }
-                        .disabled(InviteCode.extract(from: code) == nil || session.isBusy)
-                } header: {
-                    Text("Join a household")
-                } footer: {
-                    Text("Ask someone in the household to tap Invite and send you the link or code.")
-                }
-
-                Section {
-                    TextField("Name, like Home", text: $householdName)
-                    Button("Start household") { Task { await session.createHousehold(name: householdName) } }
-                        .disabled(DisplayName.clean(householdName) == nil || session.isBusy)
-                } header: {
-                    Text("Or start a new one")
-                } footer: {
-                    Text("Then invite the people you live with.")
+                // Whoever came by an invite link wants to join: that goes first.
+                if session.pendingInviteCode != nil {
+                    join
+                    create
+                } else {
+                    create
+                    join
                 }
 
                 PlacesSection()
@@ -38,6 +25,32 @@ struct NoHouseholdView: View {
             .navigationTitle("Hi, \(me.user.displayName)")
             .onAppear(perform: takePendingCode)
             .onChange(of: session.pendingInviteCode) { takePendingCode() }
+        }
+    }
+
+    private var create: some View {
+        Section {
+            TextField("Name, like Home", text: $householdName)
+            Button("Create household") { Task { await session.createHousehold(name: householdName) } }
+                .disabled(DisplayName.clean(householdName) == nil || session.isBusy)
+        } header: {
+            Text("Create a household")
+        } footer: {
+            Text("For the first person. Then you can invite the people you live with.")
+        }
+    }
+
+    private var join: some View {
+        Section {
+            TextField("Invite code or link", text: $code)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("Join") { Task { await session.join(code: code) } }
+                .disabled(InviteCode.extract(from: code) == nil || session.isBusy)
+        } header: {
+            Text("Join with an invite code")
+        } footer: {
+            Text("Ask someone in the household to tap Invite someone and send you the link or code.")
         }
     }
 

@@ -89,7 +89,7 @@ scripts/live-v2-test.sh https://kettle.<your-subdomain>.workers.dev
 3. Push to `main`. Codemagic tests the app, signs it and uploads it to TestFlight.
 4. Install it on each phone, sign in, create a household and invite the others.
 
-To check everything on real phones, there are lists for [households](docs/ios-test-households.md), [places](docs/ios-test-places.md), [trips](docs/ios-test-trips.md), [Live Activities](docs/ios-test-live-activity.md) and [trains](docs/ios-test-trains.md).
+To check everything on real phones, there are lists for [getting started](docs/ios-test-onboarding.md), [households](docs/ios-test-households.md), [places](docs/ios-test-places.md), [trips](docs/ios-test-trips.md), [Live Activities](docs/ios-test-live-activity.md) and [trains](docs/ios-test-trains.md).
 
 The older web app needs a few more secrets (`HOUSEHOLD_TOKEN`, and an Apple Maps key): see [docs/phone-setup.md](docs/phone-setup.md).
 

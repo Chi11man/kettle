@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Picks the screen for where the person is: signed out, naming themselves, without a household, or in one.
+/// Picks the screen for where the person is: getting started (see `Onboarding`), or on the main screen.
 struct RootView: View {
     @Environment(Session.self) private var session
+    @Environment(Places.self) private var places
+    @Environment(Welcome.self) private var welcome
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -15,12 +17,16 @@ struct RootView: View {
                 case .loading:
                     ProgressView()
                 case .signedOut:
-                    SignInView()
+                    if step(nil) == .intro { IntroView() } else { SignInView() }
                 case .needsName:
                     NameView()
                 case .signedIn(let me):
                     if let household = me.household {
-                        HouseholdView(me: me, household: household)
+                        switch step(me) {
+                        case .notifications: NotificationsStepView()
+                        case .home: HomeStepView()
+                        default: HouseholdView(me: me, household: household)
+                        }
                     } else {
                         NoHouseholdView(me: me)
                     }
@@ -36,14 +42,27 @@ struct RootView: View {
             }
         }
         .task { await session.refresh() }
+        .onChange(of: session.phase) { _, phase in
+            // Someone who has signed in doesn't need the introduction after signing out.
+            if case .signedIn = phase { welcome.shown.introSeen = true }
+        }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active { Task { await session.refresh() } } // e.g. someone joined meanwhile
+            guard newPhase == .active else { return }
+            places.load()
+            Task { await session.refresh() } // e.g. someone joined meanwhile
         }
         .alert(Config.appName, isPresented: errorShown) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.errorMessage ?? "")
         }
+    }
+
+    private func step(_ me: Me?) -> Onboarding.Step {
+        welcome.shown.next(signedIn: me != nil, inHousehold: me?.household != nil,
+                           notifications: session.liveActivities.status.notifications,
+                           // Places that can't be read yet: don't ask for a Home that may well be there.
+                           hasHome: places.list.home != nil || !places.loaded)
     }
 
     private var errorShown: Binding<Bool> {

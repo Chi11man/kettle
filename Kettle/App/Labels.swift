@@ -1,4 +1,18 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// This app's page in the Settings app.
+enum AppSettings {
+    @MainActor static var url: URL? {
+        #if canImport(UIKit)
+        URL(string: UIApplication.openSettingsURLString)
+        #else
+        nil
+        #endif
+    }
+}
 
 extension Color {
     /// The deep teal from the v2 look.
