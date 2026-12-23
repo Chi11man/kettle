@@ -1,97 +1,117 @@
 # Kettle
 
-**"I'm on my way, home between 18:40 and 18:55."** Sent once, then kept up to date by itself.
+**"Sam · Home 18:40–18:55."** Tell the people you live with when you'll arrive, once, and let it keep itself up to date.
 
-Kettle is a small self-hosted tool for a household. Whoever is travelling taps a place and how they're going (drive, walk, transit or train) in a web app on their Home Screen. Everyone else sees an arrival window on their Lock Screen widget, and the window narrows and moves by itself as the journey goes on. Nobody touches a phone while driving. National Rail trips follow the live train, delays and cancellations included.
+Whoever is travelling picks a place and taps **Go**. Everyone else in the household gets a Live Activity on their Lock Screen and in the Dynamic Island: who, where to, and an arrival window that narrows as the journey goes on. Nobody has to open an app to see it, and nobody touches a phone while driving. National Rail trips follow the live train, delays and cancellations included.
 
-It runs on a free Cloudflare Worker. A native iOS app is being built (plan: [NATIVE_APP_SPEC.md](NATIVE_APP_SPEC.md); Live Activity, Sign in with Apple, households) in `Kettle/`, compiled in the cloud by Codemagic and installed with TestFlight: see [docs/ios-build.md](docs/ios-build.md).
+It's an iPhone app (it appears on the Home Screen as **Two Sugars**) and a small Cloudflare Worker. This is a personal project for one household, shared so that you can read it or run your own. It isn't on the App Store.
 
 ## How it works
 
-| Part | What it does |
-|---|---|
-| **Cloudflare Worker** (this repo) | Stores trips in KV, recomputes ETAs as locations arrive, follows live trains every minute |
-| **[OwnTracks](https://owntracks.org)** (free iOS app) | Posts the traveller's location to the Worker in the background |
-| **Kettle web app** at `/go` | Add to Home Screen: start or cancel a trip, manage saved places, text the others |
-| **Widget** | `widgets/kettle-scriptable.js` for [Scriptable](https://scriptable.app), reading the public `GET /status` |
+```
+Traveller's iPhone                      Cloudflare Worker                 Everyone else's iPhone
+works out the arrival time    ──────▶   keeps names, times, tokens   ──────▶   Live Activity, by push
+(location and Apple Maps)     times     follows live trains             times   (starts and ends by itself)
+```
 
-ETAs come from the [Apple Maps Server API](https://developer.apple.com/documentation/applemapsserverapi) (`/v1/etas`, with traffic) and live trains from [Realtime Trains](https://realtimetrains.github.io/api-specification/). The window maths is in `src/tripMath.ts`.
+- **Driving, walking, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself.
+- **Trains:** the Worker follows the chosen service every minute. The phone's location isn't used at all, unless you add a last leg home from the station.
+- **Watching:** Apple's push service starts, updates and ends the Live Activity. The countdown runs on the phone, so few pushes are needed.
+- **Households:** sign in with Apple, create a household, and invite people with a single-use code.
 
 ## Privacy
 
-- The Worker **drops every location report** unless that person has a trip running.
-- During a trip it keeps **only the latest point**, overwritten each time, never a history, and deletes it when the trip ends.
-- It never logs coordinates and never returns them from any endpoint. Saved places' coordinates stay in KV.
-- `GET /status` is public by default (a widget can't keep a secret), showing first names, place names and times only. Set `"statusPublic": false` to require the token.
+**In the app, coordinates never leave the phone for the Worker, and the Worker stores the minimum it needs.**
 
-## You'll need
+| Stays on the phone | Kept by the Worker |
+|---|---|
+| Where you are | Your display name and household |
+| Saved places: addresses and map positions | The current trip: destination *name*, mode, arrival times, and which train |
+| The route and the distance left | Push tokens, and hashes of sign-in tokens and of your Apple user id |
 
-- A **Cloudflare** account (the free plan should be enough for a household) and a current Node.js LTS
-- An **Apple Developer** account for a Maps ID and private key (.p8): Apple Maps gives every drive, walk and transit ETA and geocodes saved places. Without it, the web app can't start trips (only API clients that send their own `travelSeconds` can).
-- Optional: a **Realtime Trains** API token (free for personal use only, from api-portal.rtt.io; a public release needs their commercial licence) for train trips
-- iPhones with OwnTracks, plus Scriptable for the widget
+- Location is used only during a trip, or once if you save a place as "my current location". It stops when the trip ends.
+- Journey times and address searches use Apple Maps on the phone, so Apple handles those requests, as it does for the Maps app.
+- Trips expire by themselves. There's no trip history, no analytics and no third-party code in the app.
+- Each household's data is kept apart, and people can delete their account from the app.
 
-## Set up
+**The older web app is different.** The first version (`/go`, with OwnTracks) still runs alongside the app until it's retired. It sends the traveller's location to the Worker, which keeps only the latest point of a trip under way and deletes it when the trip ends. The Worker also stores that version's saved places with their coordinates. If you only want the iPhone app, don't set it up.
+
+## Build your own
+
+You'll need:
+
+- a **Cloudflare** account (the free plan should do for a household) and a current Node.js LTS
+- a paid **Apple Developer** membership, for push notifications, Sign in with Apple and TestFlight
+- a **[Codemagic](https://codemagic.io)** account, which builds the app in the cloud, so you don't need Xcode
+- optionally, a **Realtime Trains** API token for train trips (see [Train data](#train-data))
+- iPhones on iOS 18 or later
+
+### 1. The Worker
 
 ```sh
 git clone https://github.com/<you>/kettle.git && cd kettle
 npm install
 npx wrangler login
 npx wrangler kv namespace create KETTLE        # note the id it prints
-cp config.example.json config.local.json       # fill in: Worker name and URL, KV id, travellers
+cp config.example.json config.local.json       # then fill it in
 ```
 
-`config.local.json` holds everything specific to your household and is gitignored:
+`config.local.json` is gitignored and holds everything specific to you:
 
-```json
-{
-  "workerName": "kettle",
-  "workerUrl": "https://kettle.<your-subdomain>.workers.dev",
-  "kvNamespaceId": "<id from: npx wrangler kv namespace create KETTLE>",
-  "travellers": ["alex", "sam"],
-  "statusPublic": true,
-  "appleClientIds": ["com.example.kettle"]
-}
-```
+| Setting | What it is |
+|---|---|
+| `workerName`, `workerUrl` | the Worker's name and its `https://…workers.dev` address |
+| `kvNamespaceId` | the id printed above |
+| `appleClientIds` | your app's bundle id, in a list |
+| `travellers`, `statusPublic` | used by the older web app only. Keep a placeholder in `travellers`, and set `statusPublic` to `false` |
+| `trainReplay` | testing only: plays made-up trains |
 
-Set the secrets. Each command prompts for its value, so nothing lands in your shell history:
+Set the secrets. Each command asks for its value, so nothing lands in your shell history:
 
 ```sh
-openssl rand -hex 32                           # a household token, to paste in the next step
-npx wrangler secret put HOUSEHOLD_TOKEN
-npx wrangler secret put APPLE_MAPS_KEY_P8      # the whole .p8 file contents
-npx wrangler secret put APPLE_MAPS_KEY_ID
 npx wrangler secret put APPLE_TEAM_ID
-npx wrangler secret put RTT_TOKEN              # optional: trains
-npx wrangler secret put APNS_KEY_P8            # optional, iOS app: the APNs key's whole .p8 file contents
-npx wrangler secret put APNS_KEY_ID            # optional, iOS app: that key's Key ID
+npx wrangler secret put APNS_KEY_P8      # the whole .p8 file of an APNs key
+npx wrangler secret put APNS_KEY_ID
+npx wrangler secret put RTT_TOKEN        # optional: trains
 ```
 
-Deploy:
+Then deploy, and check it:
 
 ```sh
-npm run deploy      # runs `npm run configure` (writes wrangler.toml), then wrangler deploy
+npm run deploy
+scripts/live-v2-test.sh https://kettle.<your-subdomain>.workers.dev
 ```
 
-`appleClientIds` is the iOS app's bundle id, for Sign in with Apple in the v2 households API (see [docs/households.md](docs/households.md)). Leave it `[]` if you only use the web app.
+### 2. The app
 
-Then follow **[docs/phone-setup.md](docs/phone-setup.md)** on each phone: OwnTracks, the web app, places, the widget, and curl tests for every endpoint.
+1. Fork this repo, and replace the bundle ids, App Group and team id with your own. They're in `Kettle/project.yml`, `Kettle/Shared/Config.swift`, `codemagic.yaml` and `test/iosProject.test.ts`.
+2. Follow [docs/ios-build.md](docs/ios-build.md): register the ids with Apple, connect Codemagic, and add its signing keys and your Worker's address.
+3. Push to `main`. Codemagic tests the app, signs it and uploads it to TestFlight.
+4. Install it on each phone, sign in, create a household and invite the others.
+
+To check everything on real phones, there are lists for [households](docs/ios-test-households.md), [places](docs/ios-test-places.md), [trips](docs/ios-test-trips.md), [Live Activities](docs/ios-test-live-activity.md) and [trains](docs/ios-test-trains.md).
+
+The older web app needs a few more secrets (`HOUSEHOLD_TOKEN`, and an Apple Maps key): see [docs/phone-setup.md](docs/phone-setup.md).
+
+## Train data
+
+Live trains come from [Realtime Trains](https://www.realtimetrains.co.uk) through its [API](https://realtimetrains.github.io/api-specification/). Access is free **for personal use only**. If you offer this to the public, you need their commercial licence first, or another source of National Rail data. The licence below covers this code, not the train data. Everything except train trips works without a token.
 
 ## Develop
 
 ```sh
-npm test            # vitest: window maths, endpoints, privacy rules, trains, web app
+npm test            # the Worker, and checks on the iOS project's settings
 npm run typecheck
-npm run dev         # local Worker (put secrets in .dev.vars, which is gitignored)
+npm run dev         # a local Worker; put secrets in .dev.vars (gitignored)
 ```
 
-`scripts/live-test.sh <worker-url>` runs a fake 7-minute drive against a deployed Worker. `scripts/live-train-test.sh` follows a real train. `CLAUDE.md` has the full design: endpoints, the `/status` contract, the ETA throttle and the train handling.
+The Swift tests run in Codemagic, and also on a Mac without Xcode: see [docs/ios-build.md](docs/ios-build.md). The files in `fixtures/` are shared by both test suites, so the Worker and the app can't drift apart. [docs/households.md](docs/households.md) describes the API, the pushes and what's stored; `CLAUDE.md` has the ground rules.
 
 ## Limits
 
-- Built for a household: one shared token, at most 10 travellers, 20 saved places.
-- UK-centred: Europe/London times, GB address lookup, National Rail trains (direct services only).
-- Widgets refresh when iOS lets them, typically every 5–15 minutes.
+- UK-centred: London time, and National Rail trains (direct services only).
+- Up to 10 people in a household.
+- iPhone only.
 
 ## Licence
 

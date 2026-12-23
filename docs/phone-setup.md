@@ -11,6 +11,7 @@ You need:
 
 - **Your Worker URL**, e.g. `https://kettle.<subdomain>.workers.dev` (printed by `npx wrangler deploy`). Below it's written `WORKER_URL`: replace it everywhere.
 - **The household token** (the `HOUSEHOLD_TOKEN` secret, from your password manager). Written `TOKEN` below.
+- **The Worker's secrets for the web app**, set once with `npx wrangler secret put <NAME>`, on top of those in the README: `HOUSEHOLD_TOKEN` (make one with `openssl rand -hex 32`), and an Apple Maps key as `APPLE_MAPS_KEY_P8` (the whole `.p8` file) and `APPLE_MAPS_KEY_ID`. Apple Maps gives every drive, walk and transit time and finds saved addresses. Without it the web app can't start those trips.
 - **Your traveller id**: one of the `travellers` in `config.local.json`, e.g. `alex` on Alex's phone, `sam` on Sam's. Lower case.
 
 > **Privacy, as agreed:** OwnTracks sends locations to Kettle all the time, but Kettle throws them away unless you have a trip running. During a trip it keeps only one point (overwritten, never a history), and deletes it when the trip ends. The Kettle app sends your position once, when you start a trip, so the first estimate starts from where you are; that becomes the trip's one point. Locations are never logged and never shown by any endpoint.
