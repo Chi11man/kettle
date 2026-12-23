@@ -45,6 +45,11 @@ for i in $(seq 1 15); do
 done
 check "a 429 within 15 quick attempts" yes "$seen429"
 
+echo "5. Invite link page"
+check "GET /join/<code> → 200" 200 "$(code "$URL/join/k7pq-m2xd")"
+check "  opens the app with the code" yes "$(body | grep -q '://join?code=K7PQ-M2XD' && echo yes || echo no)"
+check "GET /join/<not a code> → 404" 404 "$(code "$URL/join/not-a-code")"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

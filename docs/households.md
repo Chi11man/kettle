@@ -34,7 +34,10 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText? }` | `{ trip }` (starts or updates; keeps `leftAt`) |
 | `POST /v2/trip/cancel` | | `{ ok }` |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
+| `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Kettle** button (`<bundle id>://join?code=…`). It never looks the code up. |
 | `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
+
+A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).
 
 `status` is `enRoute`, `late` (past `etaLate`) or `arrived`. A trip disappears 45 min after `etaLate`.
 
@@ -45,6 +48,8 @@ Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 
 `config.local.json` → `"appleClientIds": ["<the app's bundle id>"]`. `npm run configure` turns it into the `APPLE_CLIENT_IDS` var. With an empty list, sign-in answers 503 and the rest of v2 is unreachable (no one can get a token).
 
 ## Live tests
+
+On phones: [docs/ios-test-households.md](ios-test-households.md).
 
 A real sign-in needs an identity token from the iOS app, so these check everything up to that point. They create nothing.
 
@@ -59,6 +64,7 @@ It checks:
 - a junk Apple token gets 401 `malformed`
 - a well-formed token naming a key Apple doesn't have gets 401 `unknownKey`. That proves the Worker can fetch Apple's keys; a 503 means it couldn't.
 - sign-in is rate-limited (a 429 within 15 quick attempts)
+- the invite link page answers, with an Open in Kettle button for the code, and refuses non-codes
 
 The same by hand:
 
@@ -93,7 +99,18 @@ The plan, in order:
 
 If the overlap in step 4 has to last longer, a small bridge could be added then: a one-time claim that links each v1 traveller id to a household member, so `GET /v2/trips` also shows v1 trips. It isn't built, because a same-day cut-over doesn't need it.
 
+## The app side
+
+`Kettle/App` and `Kettle/Core` (docs/ios-build.md):
+
+- **Sign in with Apple** asks for the name only. The app makes a random nonce, gives Apple its SHA-256 and the Worker the raw nonce. The `kt2_…` token goes in the Keychain (after first unlock, this device only, not in backups).
+- **No household yet**: join with a code or a pasted link or message, or start one. **In a household**: members (pull to refresh, and refreshed whenever the app comes back), **Invite someone** (code, expiry, Share). **Account**: change name, leave, sign out, delete account.
+- **Invite links** go to the Worker's `/join/<code>` page; its button opens the app (custom URL scheme = bundle id), which fills in the code. Joining always takes a tap on **Join**, so a link alone can't put anyone in a household. Universal Links (opening the app straight from the link) need an Associated Domains capability and a domain of our own: later.
+- **Saved places** live in a file on the phone. **Import from the Kettle web app** does migration step 3 below.
+
 ## Known limits
+
+- **Before an App Store release**: an app with Sign in with Apple must revoke the user's Apple tokens when they delete their account (Apple's `/auth/revoke`). That needs a Sign in with Apple key on the Worker and the authorization code from the app. Not needed for TestFlight.
 
 - Workers KV is eventually consistent: a new invite code can take up to about a minute to work if the joiner's request lands in a different Cloudflare location. Two people joining at the very same moment could race on the members list; with households this small, that's an acceptable risk. Durable Objects would remove both if it ever matters.
 - Train trips on v2 carry the phone's times only for now. The Worker following live trains (v1's cron) moves to v2 in a later milestone.

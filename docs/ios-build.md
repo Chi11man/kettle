@@ -9,7 +9,8 @@ Each build log has a **Report signing capabilities** step: the capabilities Appl
 | Path | What |
 |---|---|
 | `Kettle/project.yml` | XcodeGen spec, the source of truth. The `.xcodeproj`, `Info.plist`s and `.entitlements` are generated (gitignored). |
-| `Kettle/App/` | SwiftUI app |
+| `Kettle/App/` | SwiftUI app: screens, `Session` (state), Keychain, geocoding |
+| `Kettle/Core/` | App logic without UI: the Worker API client, sign-in nonce, invite codes, saved places and their import. Compiled into the app and the tests, not the extension |
 | `Kettle/Widgets/` | Live Activity extension (no Home or Lock Screen widgets) |
 | `Kettle/Shared/` | Models, `TripMath`, `Config`: compiled into the app, the extension and the tests |
 | `Kettle/Tests/` | Swift Testing unit tests |
@@ -37,10 +38,14 @@ Identifiers: app `com.callum.kettle`, extension `com.callum.kettle.widgets`, App
 
 The profiles include whatever capabilities the App IDs have *when they're created*. Set up App Groups (and Push) on both App IDs first. If you change capabilities later, delete the old profiles on the Apple Developer site so the next build creates fresh ones.
 
+**The Worker's address**: add **`KETTLE_SERVER_URL`** to the same `appstore_credentials` group, set to the Worker's `https://…` address with no trailing path. It isn't secret, but this repo is public, so it isn't committed. The build writes it into the app's Info.plist (`KettleServerURL`). Without it the build still succeeds, but the app only says it doesn't know its server address.
+
+**Sign in with Apple** must be enabled on the `com.callum.kettle` App ID (the app asks for the `com.apple.developer.applesignin` entitlement). The build log's *Report signing capabilities* step shows `APPLE_ID_AUTH` for the App ID and "Sign in with Apple yes" for the app's profile when it is. If the profile says **NO**, delete that profile on the Apple Developer site and run the build again.
+
 Then push to `main`, or start the `iOS → TestFlight` workflow by hand.
 
 ## Checking locally without Xcode
 
-The Swift in `Kettle/Shared` and `Kettle/Tests` builds with the Command Line Tools' Swift (6.1+), so it can be checked on a Mac without Xcode. The Live Activity needs the iOS SDK, so only CI compiles it. `npm test` also checks the settings signing depends on (`test/iosProject.test.ts`), and that the Worker's maths still matches the shared fixtures.
+The Swift in `Kettle/Shared`, `Kettle/Core` and `Kettle/Tests` builds and its tests run with the Command Line Tools' Swift (6.1+), in a scratch Swift package that links those files, so it can be checked on a Mac without Xcode. The SwiftUI in `Kettle/App` can be typechecked the same way against the macOS SDK, with a no-op stand-in for `textInputAutocapitalization` (iOS only). The Live Activity needs the iOS SDK, so only CI compiles it. `npm test` also checks the settings signing depends on (`test/iosProject.test.ts`), and that the Worker's maths still matches the shared fixtures.
 
 To regenerate the fixtures after changing the window maths, change **both** `src/tripMath.ts` and `Kettle/Shared/TripMath.swift`, update `fixtures/trip-math.json` from the TypeScript, and run `npm test` and the Swift tests.
