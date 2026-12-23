@@ -13,9 +13,10 @@ Pick somewhere 5–10 minutes' walk away and back, e.g. a saved place, or a shop
 - [ ] Watcher: within 30 s, **On the way** shows **\<name\> · \<place\>**, the same window, **On the way · left 18:05**.
 - [ ] Traveller: lock the phone and walk. The status bar shows the blue location pill (location on during the trip only).
 - [ ] Watcher, after a few minutes: the window has **narrowed** (the margin shrinks as the trip goes on) or moved. It changes only when the minutes change: there's no update every few seconds.
-- [ ] Arrive and stop at the door. **Without touching the traveller's phone**, within a minute or so the watcher sees **Arrived 18:15** in green. The traveller's blue pill goes away.
+- [ ] **Behind the house** (if your route passes close to the destination before reaching it, e.g. a back street): walking past it does **not** end the trip. The watcher still sees **On the way**.
+- [ ] Arrive and stop at the door. **Without touching the traveller's phone**, within about 30 s the watcher sees **Arrived 18:15** in green (it needs you within 40 m, two good fixes, and Apple Maps agreeing under a minute is left). The traveller's blue pill goes away.
 - [ ] 10 minutes later the watcher no longer sees the trip.
-- [ ] If arrival wasn't detected: wait a minute near the door. If still nothing, tap **I've arrived** and note how far from the destination you were.
+- [ ] If arrival wasn't detected: wait a minute near the door (outdoors if you can: indoors the location may be too rough to count). If still nothing, tap **I've arrived** and note where you were.
 
 **Cancel:**
 - [ ] Traveller: start another walk → **Cancel trip** → confirm. The watcher sees **Cancelled** (for 10 minutes), and the blue pill goes away.
@@ -26,7 +27,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 
 - [ ] Traveller: **Go somewhere** → a saved place (its usual mode is preselected) → **Drive** → **Go**. Then put the phone away, locked.
 - [ ] Watcher: the window appears, and as you drive it narrows (e.g. `18:40–18:47` early on, `18:43–18:45` near the end). In traffic it moves later; if you're stuck past the window's end it says **Running late** in amber.
-- [ ] Arrival: park at the destination. Within a minute or two the watcher sees **Arrived**. Note whether it fired a bit before parking (it triggers within 150 m) or only after.
+- [ ] Arrival: park at the destination. Within a minute or two the watcher sees **Arrived**. Note whether it fired before parking (it needs you within 80 m and Apple Maps saying under a minute by car), on parking, or only after.
 - [ ] Afterwards: Settings → Battery. Two Sugars' use should be small for the trip's length.
 
 ## 3. Edge cases (any time)
@@ -41,4 +42,4 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 
 ## What to send back
 
-For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds (2 min / 200 m between ETAs, arrival at 150 m, finer location within 1 km) are in `Kettle/Core/Trips.swift`; tuning them is a one-line change.
+For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: 2 min / 200 m between ETAs and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
