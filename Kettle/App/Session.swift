@@ -1,0 +1,163 @@
+import Foundation
+import Observation
+
+/// Who's signed in on this phone, and their household: the one source of truth for the screens.
+@MainActor @Observable
+final class Session {
+    enum Phase: Equatable {
+        case loading
+        case signedOut
+        /// A new account and Apple gave no name: ask for one, then finish the same sign-in.
+        case needsName
+        case signedIn(Me)
+        /// Couldn't load the account (offline, or the server is down). The session token is kept.
+        case unavailable(String)
+    }
+
+    private(set) var phase: Phase = .loading
+    /// Shown as an alert. Set when an action fails.
+    var errorMessage: String?
+    /// A request is in flight: buttons disable themselves.
+    private(set) var isBusy = false
+    /// An invite code from a link. Never joined automatically: the person sees it and taps Join.
+    var pendingInviteCode: String?
+
+    /// The Worker's address, from this build's Info.plist. nil: the app can't do anything.
+    let server: URL?
+    @ObservationIgnored private var api: KettleAPI?
+    @ObservationIgnored private var pendingSignIn: (identityToken: String, nonce: String)?
+
+    init(server: URL? = ServerConfig.baseURL) {
+        self.server = server
+        if let server { api = KettleAPI(server: server, token: SessionKeychain.read()) }
+    }
+
+    // MARK: Account
+
+    /// On launch and whenever the app comes back: who am I, and who's in my household?
+    func refresh() async {
+        guard let api else { return }
+        guard api.token != nil else {
+            if phase == .loading { phase = .signedOut }
+            return
+        }
+        do {
+            phase = .signedIn(try await api.me())
+        } catch APIError.unauthorised {
+            forgetSession()
+        } catch {
+            // Keep showing what we have; only an empty screen becomes an error screen.
+            if case .signedIn = phase { return }
+            phase = .unavailable(error.localizedDescription)
+        }
+    }
+
+    /// After Sign in with Apple: the identity token, the raw nonce, and the first name Apple gave (first time only).
+    func signIn(identityToken: String, nonce: String, appleGivenName: String?) async {
+        pendingSignIn = (identityToken, nonce)
+        await finishSignIn(displayName: appleGivenName.flatMap(DisplayName.clean))
+    }
+
+    /// Sends the pending sign-in, now perhaps with a name (from the name screen).
+    func finishSignIn(displayName: String?) async {
+        guard let pending = pendingSignIn else { return }
+        await perform {
+            do {
+                let result = try await self.client().signInWithApple(
+                    identityToken: pending.identityToken, nonce: pending.nonce, displayName: displayName)
+                try SessionKeychain.save(result.token)
+                self.api?.token = result.token
+                self.pendingSignIn = nil
+                self.phase = .signedIn(result.me)
+            } catch APIError.nameNeeded {
+                self.phase = .needsName
+            }
+        }
+    }
+
+    func cancelSignIn() {
+        pendingSignIn = nil
+        phase = .signedOut
+    }
+
+    func rename(to name: String) async {
+        guard let name = DisplayName.clean(name) else { return }
+        await perform { self.phase = .signedIn(try await self.client().rename(to: name)) }
+    }
+
+    /// Ends this device's session. The phone forgets the token even if the Worker can't be reached.
+    func signOut() async {
+        isBusy = true
+        try? await api?.signOut()
+        isBusy = false
+        forgetSession()
+    }
+
+    /// Deletes the account on the Worker (leaving the household), then signs out.
+    func deleteAccount() async {
+        await perform {
+            try await self.client().deleteAccount()
+            self.forgetSession()
+        }
+    }
+
+    // MARK: Household
+
+    func createHousehold(name: String) async {
+        guard let name = DisplayName.clean(name) else { return }
+        await perform { self.phase = .signedIn(try await self.client().createHousehold(name: name)) }
+    }
+
+    func createInvite() async -> Invite? {
+        var invite: Invite?
+        await perform { invite = try await self.client().createInvite() }
+        return invite
+    }
+
+    func join(code: String) async {
+        guard let code = InviteCode.extract(from: code) else {
+            errorMessage = "That doesn't look like an invite code. It's 8 letters and numbers, like K7PQ-M2XD."
+            return
+        }
+        await perform {
+            self.phase = .signedIn(try await self.client().join(code: code))
+            self.pendingInviteCode = nil
+        }
+    }
+
+    func leaveHousehold() async {
+        await perform { self.phase = .signedIn(try await self.client().leaveHousehold()) }
+    }
+
+    /// An invite link opened the app.
+    func open(_ url: URL) {
+        if let code = InviteCode.fromURL(url) { pendingInviteCode = code }
+    }
+
+    // MARK: Plumbing
+
+    private func client() throws -> KettleAPI {
+        guard let api else { throw APIError.noServer }
+        return api
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await action()
+        } catch APIError.unauthorised {
+            forgetSession()
+            errorMessage = APIError.unauthorised.localizedDescription
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func forgetSession() {
+        SessionKeychain.delete()
+        api?.token = nil
+        pendingSignIn = nil
+        phase = .signedOut
+    }
+}

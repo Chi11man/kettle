@@ -36,10 +36,7 @@ struct PlaceStore: Sendable {
     func save(_ places: [SavedPlace]) throws {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        var options: Data.WritingOptions = [.atomic]
-        #if os(iOS)
-        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-        #endif
-        try JSONEncoder().encode(places).write(to: fileURL, options: options)
+        try JSONEncoder().encode(places)
+            .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

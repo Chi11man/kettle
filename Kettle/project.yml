@@ -50,11 +50,19 @@ targets:
           - UIInterfaceOrientationPortrait
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        # Invite links: the Worker's /join page opens <bundle id>://join?code=XXXX-XXXX.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - $(PRODUCT_BUNDLE_IDENTIFIER)
+        # KettleServerURL (the Worker's address) is added by CI from KETTLE_SERVER_URL: see codemagic.yaml.
     entitlements:
       path: App/Kettle.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.callum.kettle
+        com.apple.developer.applesignin:
+          - Default
     scheme:
       testTargets:
         - KettleTests

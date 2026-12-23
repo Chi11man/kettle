@@ -38,9 +38,21 @@ workflows:
           brew install xcodegen
           xcodegen --version
       - name: Generate the Xcode project
+        # KETTLE_SERVER_URL (the Worker's https address) lives in the appstore_credentials group, not in this
+        # public repo. It goes into the app's Info.plist; without it the app says it doesn't know its server.
         script: |
+          set -e
           cd Kettle
           xcodegen generate
+          if [ -z "${KETTLE_SERVER_URL:-}" ]; then
+            echo "WARNING: KETTLE_SERVER_URL isn't set: this build will say it doesn't know its server address."
+          else
+            case "$KETTLE_SERVER_URL" in
+              https://*) plutil -replace KettleServerURL -string "$KETTLE_SERVER_URL" App/Info.plist
+                         echo "Server address written to App/Info.plist" ;;
+              *) echo "KETTLE_SERVER_URL must start with https://"; exit 1 ;;
+            esac
+          fi
       - name: Run unit tests
         script: |
           set -o pipefail
@@ -78,7 +90,8 @@ workflows:
             echo "  $BUNDLE_ID: $CAPS"
           done
           echo "Installed provisioning profiles:"
-          for P in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision; do
+          for P in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                   "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision; do
             [ -e "$P" ] || continue
             security cms -D -i "$P" > /tmp/profile.plist 2>/dev/null || continue
             NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' /tmp/profile.plist 2>/dev/null)

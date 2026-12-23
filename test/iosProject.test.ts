@@ -13,6 +13,18 @@ describe("iOS project (Kettle/project.yml)", () => {
     expect(projectYml).toMatch(/DEVELOPMENT_TEAM: A5BDLJ24M8\n/);
   });
 
+  it("asks for Sign in with Apple on the app only, and opens invite links through the bundle id", () => {
+    expect(projectYml.match(/com\.apple\.developer\.applesignin:\n\s+- Default\n/g)).toHaveLength(1);
+    expect(projectYml.indexOf("applesignin")).toBeLessThan(projectYml.indexOf("KettleWidgets:\n    type"));
+    expect(projectYml).toMatch(/CFBundleURLSchemes:\n\s+- \$\(PRODUCT_BUNDLE_IDENTIFIER\)/);
+  });
+
+  it("keeps app logic (Core) out of the widgets extension", () => {
+    const widgets = projectYml.slice(projectYml.indexOf("KettleWidgets:\n    type"), projectYml.indexOf("KettleTests:\n    type"));
+    expect(widgets).not.toMatch(/- Core/);
+    expect(projectYml.match(/- Core\b/g)).toHaveLength(2); // the app and the tests
+  });
+
   it("declares no non-exempt encryption, so TestFlight builds skip the export-compliance question", () => {
     expect(projectYml).toMatch(/ITSAppUsesNonExemptEncryption: false\n/);
   });
@@ -51,6 +63,11 @@ describe("Codemagic (codemagic.yaml)", () => {
     const positions = order.map((step) => codemagic.indexOf(step));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it("takes the Worker address from KETTLE_SERVER_URL (not the repo) into Info.plist, before the tests", () => {
+    expect(codemagic).toMatch(/plutil -replace KettleServerURL -string "\$KETTLE_SERVER_URL" App\/Info\.plist/);
+    expect(codemagic.indexOf("KettleServerURL")).toBeLessThan(codemagic.indexOf("xcodebuild test"));
   });
 
   it("skips Worker-only commits: builds only when the iOS app, its fixtures or this file change", () => {
