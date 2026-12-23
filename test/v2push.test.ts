@@ -78,7 +78,9 @@ describe("v2 Live Activity pushes", () => {
     await v2(s, sam, "/v2/trip", drive(41, 54));
     expect(push.take()).toEqual([]);
 
+    // The token arrives: the missed change goes at once.
     expect((await activityToken(s, alex, samId, T0)).status).toBe(200);
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["update"]);
     s.clock.t = T0 + 4 * MIN;
     await v2(s, sam, "/v2/trip", drive(42, 53));
     const [small] = push.take();
@@ -256,7 +258,7 @@ describe("Live Activity push logs and the test push", () => {
     const lines = log.mock.calls.map((c) => c.join(" "));
     log.mockRestore();
     expect(lines).toContainEqual(expect.stringContaining("push decision: trip enRoute"));
-    expect(lines).toContainEqual(expect.stringContaining("1 start token(s), 0 update token(s)"));
+    expect(lines).toContainEqual(expect.stringContaining("1 other member(s), 1 device(s), 1 start token(s)"));
     const sent = lines.find((l) => l.startsWith("APNs start"))!;
     expect(sent).toContain("token …cdef");
     expect(sent).toContain(": 200 apns-id=A1B2-C3");
@@ -346,5 +348,137 @@ describe("Live Activity pushes and KV", () => {
     s.clock.t = T0 + 2 * MIN;
     await v2(s, sam, "/v2/trip", drive(21, 26));
     expect(s.kv.writes - writes).toBe(1); // the trip itself, nothing else
+  });
+});
+
+describe("Live Activity updates reach the phone mid-trip", () => {
+  const events = (push: FakePush) => push.take().map((r) => [r.token, r.payload.aps.event]);
+
+  it("keeps the activity's token when the phone re-sends its start token at the same moment", async () => {
+    // A push-to-start wakes the app, which sends both tokens at once.
+    const { s, push, alex, sam, samId, alexId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    push.take();
+    // Whichever write to the phones' record lands last wins: make it the start token's (a new one, so it's written).
+    const put = s.kv.put.bind(s.kv);
+    s.kv.put = async (key, value, options) => {
+      if (key === `v2:push:${alexId}` && value.includes(hex("9"))) await new Promise((r) => setTimeout(r, 20));
+      return put(key, value, options);
+    };
+    await Promise.all([startToken(s, alex, hex("9")), activityToken(s, alex, samId, T0)]);
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(42, 55));
+    expect(events(push)).toEqual([[hex("b"), "update"]]);
+  });
+
+  it("keeps the activity's token when it arrives before the Worker has finished the start", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    const send = push.send.bind(push);
+    push.send = async (request) => {
+      const result = await send(request);
+      if (request.payload.aps.event === "start") await activityToken(s, alex, samId, T0);
+      return result;
+    };
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    push.take();
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(42, 55));
+    expect(events(push)).toEqual([[hex("b"), "update"]]);
+  });
+
+  it("catches up when the window moved before the token arrived, once", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(45, 58));
+    push.take();
+    s.clock.t = T0 + 3 * MIN;
+    await activityToken(s, alex, samId, T0);
+    const [update, ...rest] = push.take();
+    expect(rest).toEqual([]);
+    expect(update).toMatchObject({ token: hex("b") });
+    expect(update.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 3 * MIN });
+    expect(update.payload.aps["content-state"]).toMatchObject({ etaEarly: T0 + 45 * MIN, etaLate: T0 + 58 * MIN });
+    // The same token again (the app was reopened) sends nothing.
+    await activityToken(s, alex, samId, T0);
+    expect(push.take()).toEqual([]);
+  });
+
+  it("sends nothing on registration when the start push already showed the latest window", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    push.take();
+    await activityToken(s, alex, samId, T0);
+    expect(push.take()).toEqual([]);
+  });
+
+  it("ends the activity when the trip finished before its token arrived", async () => {
+    for (const how of ["arrived", "cancel"]) {
+      const { s, push, alex, sam, samId } = await pair();
+      await startToken(s, alex);
+      await v2(s, sam, "/v2/trip", drive(1, 2));
+      s.clock.t = T0 + MIN;
+      await v2(s, sam, `/v2/trip/${how}`, {});
+      push.take();
+      await activityToken(s, alex, samId, T0);
+      const [end, ...rest] = push.take();
+      expect(rest).toEqual([]);
+      expect(end).toMatchObject({ token: hex("b"), priority: 10 });
+      expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": how === "arrived" ? T0 + 6 * MIN : T0 + MIN - 1 });
+    }
+  });
+
+  it("spends no push on a window that hasn't moved by a minute", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN + 20, etaLate: T0 + 55 * MIN + 20 }));
+    expect(push.take()).toEqual([]);
+    // Slow drift still adds up to a push.
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40 }));
+    expect(push.take()).toHaveLength(1);
+    // A new status line or destination goes at once, at high priority.
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
+    expect(push.take()[0]).toMatchObject({ priority: 10 });
+    await v2(s, sam, "/v2/trip", trip({ destinationName: "Office", etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
+    expect(push.take()[0]).toMatchObject({ priority: 10 });
+  });
+
+  it("tries an end once more when Apple can't be reached, so the activity isn't left behind", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    push.answers.set(hex("b"), { status: 503, reason: "ServiceUnavailable" });
+    await v2(s, sam, "/v2/trip/arrived", {});
+    vi.restoreAllMocks();
+    expect(events(push)).toEqual([[hex("b"), "end"], [hex("b"), "end"]]);
+  });
+
+  it("logs updates and ends like starts, never the whole token", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    const token = "0123456789abcdef".repeat(4);
+    push.answers.set(token, { status: 200, apnsId: "ID-9" });
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await activityToken(s, alex, samId, T0, token);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await v2(s, sam, "/v2/trip", drive(21, 26));
+    await v2(s, sam, "/v2/trip/cancel", {});
+    const lines = log.mock.calls.map((c) => c.join(" "));
+    log.mockRestore();
+    expect(lines).toContain("APNs update → device alex-pho token …cdef (production, priority 5): 200 apns-id=ID-9");
+    expect(lines).toContain("APNs end → device alex-pho token …cdef (production, priority 10): 200 apns-id=ID-9");
+    expect(lines.join("\n")).not.toContain("0123456789abcdef0123");
   });
 });

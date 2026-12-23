@@ -4,7 +4,7 @@ import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
-import { logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
+import { forgetActivities, logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
 
@@ -174,6 +174,7 @@ export const joinHousehold: V2Handler = async (request, env, deps, store) => {
 async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
   if (!user.householdId) return;
   const h = await store.household(user.householdId);
+  const members = h?.members ?? [];
   const trip = await store.trip(user.householdId, user.id);
   await store.deleteTrip(user.householdId, user.id);
   if (h) {
@@ -187,9 +188,7 @@ async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
     }
   }
   // Activities on this person's phones showed the old household's trips: forget them.
-  const devices = await store.pushDevices(user.id);
-  for (const d of devices.devices) d.activities = [];
-  await store.savePushDevices(user.id, devices);
+  await forgetActivities(store, user, members, (await store.pushDevices(user.id)).devices);
   user.householdId = null;
   await store.saveUser(user);
 }
@@ -315,7 +314,7 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
 // POST /v2/push/register: see push.ts
 export const pushRegister: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
-  return registerPush(user, store, request, deps.now());
+  return registerPush(user, store, deps.push, request, deps.now());
 };
 
 // POST /v2/push/test → a push-to-start to the caller's own phones (see push.ts). Rate-limited like sign-in.

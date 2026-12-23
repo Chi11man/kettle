@@ -2,7 +2,7 @@ import { HttpError, json, readJson } from "../http";
 import { formatWindow } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
-import type { ActivityRecord, Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
+import type { Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
 import { publicTrip } from "./tripView";
 
 /**
@@ -11,14 +11,15 @@ import { publicTrip } from "./tripView";
  * Each phone registers its push-to-start token, and each Live Activity's own token, under the signed-in person
  * (POST /v2/push/register). When someone's trip changes, every *other* member of their household gets:
  *   start:  the first time a trip (identified by its leftAt) is seen, by push-to-start, with an alert;
- *   update: when the window changes, to that activity's token;
+ *   update: when the window moves by a minute or the state changes, to that activity's token;
  *   end:    on arrival (dismissed 5 minutes later) or cancel (dismissed at once).
+ * The phone reports an activity's token a moment after the start. If the trip changed or finished in between,
+ * registering the token sends that update or end straight away (catchUp).
  * Recipients always come from the traveller's household's member list, so a push never crosses households,
  * and never goes to the traveller themself. Tokens are never logged or returned.
  */
 
 export const MAX_DEVICES = 10;
-const MAX_ACTIVITIES = 10;
 export const ARRIVED_DISMISS_AFTER = 5 * 60;
 /** A window move this big is worth a high-priority (immediate) push; smaller ones go at priority 5. */
 const BIG_CHANGE = 5 * 60;
@@ -98,16 +99,27 @@ function endRequest(token: string, device: PushDevice, trip: V2Trip, traveller: 
         event: "end",
         "content-state": contentState(trip, traveller, now),
         // Arrived stays on the Lock Screen for 5 minutes; anything else (cancelled, replaced) goes at once.
-        "dismissal-date": trip.status === "arrived" ? now + ARRIVED_DISMISS_AFTER : now - 1,
+        "dismissal-date": trip.status === "arrived" ? (trip.arrivedAt ?? now) + ARRIVED_DISMISS_AFTER : now - 1,
       },
     },
   };
 }
 
-/** High priority for a start, an end, a new status line or a window move of 5 minutes or more. */
+/**
+ * Whether an update is worth part of the phone's push budget: the window as shown (whole minutes) moved, or the
+ * state, status line or destination changed. Compared with the trip as last saved.
+ */
+export function worthSending(trip: V2Trip, previous: V2Trip | null): boolean {
+  if (!previous || previous.leftAt !== trip.leftAt || previous.status !== trip.status) return true;
+  if (previous.statusText !== trip.statusText || previous.destinationName !== trip.destinationName) return true;
+  const minute = (t: number | null) => (t == null ? null : Math.floor(t / 60));
+  return minute(previous.etaEarly) !== minute(trip.etaEarly) || minute(previous.etaLate) !== minute(trip.etaLate);
+}
+
+/** High priority for an end, a new status line or destination, or a window move of 5 minutes or more. */
 export function updatePriority(trip: V2Trip, previous: V2Trip | null): 5 | 10 {
   if (!previous || previous.leftAt !== trip.leftAt || previous.status !== trip.status) return 10;
-  if (previous.statusText !== trip.statusText) return 10;
+  if (previous.statusText !== trip.statusText || previous.destinationName !== trip.destinationName) return 10;
   const moved = (a: number | null, b: number | null) => a == null || b == null || Math.abs(a - b) >= BIG_CHANGE;
   return moved(previous.etaEarly, trip.etaEarly) || moved(previous.etaLate, trip.etaLate) ? 10 : 5;
 }
@@ -133,6 +145,12 @@ async function deliver(sender: PushSender, request: PushRequest, what: string, d
   return tokenIsDead(result) ? "dead" : false;
 }
 
+/** An end is the last push an activity gets, so if Apple can't be reached it's tried once more. */
+async function deliverEnd(sender: PushSender, request: PushRequest, what: string, device: PushDevice): Promise<void> {
+  const { status } = await sendLogged(sender, request, what, device);
+  if (status === 0 || status >= 500) await sendLogged(sender, request, `${what}, retry`, device);
+}
+
 /** Why no push went out: names the missing settings (never their values). */
 export function logPushSkipped(missing: string[] | undefined, why: string): void {
   const names = missing?.length ? missing.join(", ") : "APNs settings";
@@ -153,61 +171,110 @@ export async function notifyTrip(
   now: number,
 ): Promise<void> {
   if (!sender) return;
-  const others = household.members.filter((id) => id !== traveller.id);
-  const records = await Promise.all(others.map((id) => store.pushDevices(id)));
-  const devices = records.flatMap((r) => r.devices);
-  const activityTokens = devices.filter((d) => d.activities.some((a) => a.travellerId === traveller.id && a.leftAt === trip.leftAt && a.token)).length;
-  console.log(
-    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${devices.length} device(s), ` +
-      `${devices.filter((d) => d.startToken).length} start token(s), ${activityTokens} update token(s) for this trip`,
-  );
-  for (const [i, memberId] of others.entries()) {
-    const record = records[i];
-    if (!record.devices.length) continue;
-    const before = JSON.stringify(record);
-    for (const device of record.devices) {
-      await notifyDevice(sender, device, traveller, trip, previous, now);
-    }
-    // Most updates change nothing here (same activity, same tokens): write only when something did.
-    if (JSON.stringify(record) !== before) await store.savePushDevices(memberId, record);
+  if (!worthSending(trip, previous)) {
+    console.log(`push decision: trip ${trip.status} (leftAt ${trip.leftAt}): window and state unchanged; nothing sent`);
+    return;
   }
+  const others = household.members.filter((id) => id !== traveller.id);
+  const phones = (
+    await Promise.all(others.map(async (userId) => (await store.pushDevices(userId)).devices.map((device) => ({ userId, device }))))
+  ).flat();
+  console.log(
+    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${phones.length} device(s), ` +
+      `${phones.filter((p) => p.device.startToken).length} start token(s)`,
+  );
+  for (const { userId, device } of phones) await notifyDevice(store, sender, userId, device, traveller, trip, previous, now);
 }
 
 async function notifyDevice(
+  store: V2Store,
   sender: PushSender,
+  userId: string,
   device: PushDevice,
   traveller: User,
   trip: V2Trip,
   previous: V2Trip | null,
   now: number,
 ): Promise<void> {
-  const mine = (a: ActivityRecord) => a.travellerId === traveller.id;
-  // An activity left over from this traveller's earlier trip (e.g. one that expired unseen): end it now.
-  for (const old of device.activities.filter((a) => mine(a) && a.leftAt !== trip.leftAt)) {
-    if (old.token) await deliver(sender, endRequest(old.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
-  }
-  device.activities = device.activities.filter((a) => !mine(a) || a.leftAt === trip.leftAt);
-  const activity = device.activities.find(mine);
+  const [started, known] = await Promise.all([
+    store.startedActivity(userId, device.id, traveller.id),
+    store.activityToken(userId, device.id, traveller.id),
+  ]);
+  const token = known?.leftAt === trip.leftAt ? known.token : undefined;
 
-  if (trip.status === "enRoute") {
-    if (activity?.token) {
-      const ok = await deliver(sender, updateRequest(activity.token, device, trip, traveller, now, updatePriority(trip, previous)), "update", device);
-      if (ok === "dead") delete activity.token;
-    } else if (!activity && device.startToken) {
-      // Started once per trip: until the phone reports the activity's token, updates wait for it.
-      const ok = await deliver(sender, startRequest(device, trip, traveller, now), "start", device);
-      if (ok === true) device.activities.push({ travellerId: traveller.id, leftAt: trip.leftAt, startedAt: now });
-      if (ok === "dead") delete device.startToken;
-    } else if (activity) {
-      console.log(`push: ${deviceTag(device)}: activity started, waiting for its update token; nothing sent`);
-    } else {
-      console.log(`push: ${deviceTag(device)}: no start token; nothing sent`);
-    }
+  if (trip.status !== "enRoute") {
+    if (token) await deliverEnd(sender, endRequest(token, device, trip, traveller, now), "end", device);
+    else console.log(`push: ${deviceTag(device)}: trip ${trip.status} but no update token yet; it ends when the phone reports one`);
+    if (started || known) await store.forgetActivity(userId, device.id, traveller.id);
     return;
   }
-  if (activity?.token) await deliver(sender, endRequest(activity.token, device, trip, traveller, now), "end", device);
-  else console.log(`push: ${deviceTag(device)}: trip ${trip.status} but no update token for its activity; nothing sent`);
-  device.activities = device.activities.filter((a) => a !== activity);
+  if (token) {
+    const ok = await deliver(sender, updateRequest(token, device, trip, traveller, now, updatePriority(trip, previous)), "update", device);
+    // The started mark stays: someone who swiped the activity away doesn't get it back for this trip.
+    if (ok === "dead") await store.deleteActivityToken(userId, device.id, traveller.id);
+    return;
+  }
+  if (started?.leftAt === trip.leftAt) {
+    // Started once per trip: a second start would make a second activity.
+    console.log(`push: ${deviceTag(device)}: activity started, no update token; nothing sent (a new token catches up)`);
+    return;
+  }
+  // An activity left over from this traveller's earlier trip (e.g. one that expired unseen): end it first.
+  if (known) {
+    await deliverEnd(sender, endRequest(known.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
+    await store.deleteActivityToken(userId, device.id, traveller.id);
+  }
+  if (!device.startToken) {
+    console.log(`push: ${deviceTag(device)}: no start token; nothing sent`);
+    return;
+  }
+  const ok = await deliver(sender, startRequest(device, trip, traveller, now), "start", device);
+  if (ok === true) await store.saveStartedActivity(userId, device.id, traveller.id, { leftAt: trip.leftAt, startedAt: now });
+  if (ok === "dead") await forgetStartToken(store, userId, device);
+}
+
+/** Drops a start token Apple says is gone, unless the phone has registered a newer one meanwhile. */
+async function forgetStartToken(store: V2Store, userId: string, dead: PushDevice): Promise<void> {
+  const record = await store.pushDevices(userId);
+  const device = record.devices.find((d) => d.id === dead.id);
+  if (!device || device.startToken !== dead.startToken) return;
+  delete device.startToken;
+  await store.savePushDevices(userId, record);
+}
+
+/**
+ * An activity's token has just arrived. The start push showed the trip as it was when it set off, so if the trip
+ * has changed since, send the update now; if it's over, send the end (otherwise the activity would be stranded).
+ */
+async function catchUp(
+  store: V2Store,
+  sender: PushSender,
+  user: User,
+  device: PushDevice,
+  travellerId: string,
+  activity: { leftAt: number; token: string },
+  now: number,
+): Promise<void> {
+  const trip = await store.trip(user.householdId!, travellerId);
+  // No trip: KV may not have caught up with the start yet, so leave the activity alone.
+  if (!trip || trip.leftAt < activity.leftAt) return;
+  const traveller = await store.user(travellerId);
+  if (!traveller) return;
+  if (trip.leftAt > activity.leftAt) {
+    await deliverEnd(sender, endRequest(activity.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
+  } else if (trip.status !== "enRoute") {
+    await deliverEnd(sender, endRequest(activity.token, device, trip, traveller, now), "end (catch-up)", device);
+    await store.forgetActivity(user.id, device.id, travellerId);
+  } else if (trip.updatedAt > trip.leftAt) {
+    await deliver(sender, updateRequest(activity.token, device, trip, traveller, now, 10), "update (catch-up)", device);
+  }
+}
+
+/** Forgets the activities on these phones of `user` for the given travellers (sign-out, leaving). */
+export async function forgetActivities(store: V2Store, user: User, travellerIds: string[], devices: PushDevice[]): Promise<void> {
+  for (const device of devices) {
+    for (const id of travellerIds) if (id !== user.id) await store.forgetActivity(user.id, device.id, id);
+  }
 }
 
 // ---- test push
@@ -260,7 +327,7 @@ function parseDeviceId(v: unknown): string {
 function findOrAddDevice(record: PushDevices, id: string, env: PushDevice["env"], now: number): PushDevice {
   let device = record.devices.find((d) => d.id === id);
   if (!device) {
-    device = { id, env, activities: [], updatedAt: now };
+    device = { id, env, updatedAt: now };
     record.devices.push(device);
     record.devices.sort((a, b) => a.updatedAt - b.updatedAt);
     while (record.devices.length > MAX_DEVICES) record.devices.shift();
@@ -276,7 +343,7 @@ function findOrAddDevice(record: PushDevices, id: string, env: PushDevice["env"]
  *   { deviceId, env, kind: "activity", token, travellerId, leftAt }   (a Live Activity showing travellerId's trip)
  * → { ok }. Registers under the caller only; travellerId must be another member of the caller's household.
  */
-export async function registerPush(user: User, store: V2Store, request: Request, now: number): Promise<Response> {
+export async function registerPush(user: User, store: V2Store, sender: PushSender | undefined, request: Request, now: number): Promise<Response> {
   const body = obj(await readJson(request), "body");
   const deviceId = parseDeviceId(body.deviceId);
   if (body.env !== "production" && body.env !== "development") bad('env must be "production" or "development"');
@@ -285,6 +352,7 @@ export async function registerPush(user: User, store: V2Store, request: Request,
 
   if (body.kind === "start") {
     findOrAddDevice(record, deviceId, body.env, now).startToken = token;
+    await store.savePushDevices(user.id, record);
   } else if (body.kind === "activity") {
     if (typeof body.travellerId !== "string") bad("travellerId is required");
     if (typeof body.leftAt !== "number" || !Number.isFinite(body.leftAt)) bad("leftAt must be a time in Unix seconds");
@@ -294,22 +362,24 @@ export async function registerPush(user: User, store: V2Store, request: Request,
     }
     const travellerId = body.travellerId;
     const leftAt = Math.round(body.leftAt);
-    const device = findOrAddDevice(record, deviceId, body.env, now);
-    const theirs = device.activities.filter((a) => a.travellerId === travellerId);
-    // A token from an older trip than one already known is stale: ignore it.
-    if (!theirs.some((a) => a.leftAt > leftAt)) {
-      device.activities = device.activities.filter((a) => a.travellerId !== travellerId || a.leftAt === leftAt);
-      const existing = device.activities.find((a) => a.travellerId === travellerId);
-      if (existing) existing.token = token;
-      else device.activities.push({ travellerId, leftAt, token });
-      while (device.activities.length > MAX_ACTIVITIES) device.activities.shift();
+    let device = record.devices.find((d) => d.id === deviceId);
+    if (!device || device.env !== body.env) {
+      device = findOrAddDevice(record, deviceId, body.env, now);
+      await store.savePushDevices(user.id, record);
+    }
+    const known = await store.activityToken(user.id, deviceId, travellerId);
+    // A token from an older trip than one already known never replaces it. The token is saved before the trip is
+    // read (and a trip is saved before tokens are read), so one side or the other sees every change.
+    if (!known || known.leftAt <= leftAt) await store.saveActivityToken(user.id, deviceId, travellerId, { leftAt, token });
+    if (sender && known?.token !== token) {
+      await catchUp(store, sender, user, device, travellerId, { leftAt, token }, now)
+        .catch((e) => console.error("Catch-up push failed:", e instanceof Error ? e.name : "unknown"));
     }
   } else {
     bad('kind must be "start" or "activity"');
   }
-  await store.savePushDevices(user.id, record);
-  // The token itself is never logged: only that one arrived, and which kind.
-  console.log(`push register: ${body.kind} token, ${body.env}, device ${deviceId.slice(0, 8)}`);
+  // Never the whole token: its last 4 characters, to match the "APNs …" lines.
+  console.log(`push register: ${body.kind} token ${tokenTail(token)}, ${body.env}, device ${deviceId.slice(0, 8)}`);
   return json({ ok: true });
 }
 
@@ -317,8 +387,11 @@ export async function registerPush(user: User, store: V2Store, request: Request,
 export async function unregisterPush(user: User, store: V2Store, request: Request): Promise<Response> {
   const deviceId = parseDeviceId(obj(await readJson(request), "body").deviceId);
   const record = await store.pushDevices(user.id);
+  const gone = record.devices.filter((d) => d.id === deviceId);
   record.devices = record.devices.filter((d) => d.id !== deviceId);
   await store.savePushDevices(user.id, record);
+  const household = user.householdId ? await store.household(user.householdId) : null;
+  await forgetActivities(store, user, household?.members ?? [], gone);
   return json({ ok: true });
 }
 

@@ -12,7 +12,11 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   v2:invite:<code>                   → Invite           (expires)
  *   v2:hh:<householdId>:trip:<userId>  → V2Trip           (expires)
  *   v2:nonce:<sha256(nonce)>           → "1"              (expires; Sign in with Apple replay guard)
- *   v2:push:<userId>                   → PushDevices      (this person's phones' Live Activity push tokens)
+ *   v2:push:<userId>                   → PushDevices      (this person's phones and their push-to-start tokens)
+ *   v2:activity:<userId>:<deviceId>:<travellerId>        → StartedActivity  (written by the Worker; expires)
+ *   v2:activity-token:<userId>:<deviceId>:<travellerId>  → ActivityToken    (written by the phone; expires)
+ *   The last two are separate keys on purpose: the phone reports its token within moments of the Worker's start
+ *   push, and KV has no transactions, so sharing one record would let either write erase the other.
  *
  * Separation rule: a trip key is always built from the *caller's own* household id (read from their user
  * record), never from anything in the request. Nothing lists keys, so one household can't enumerate another.
@@ -73,22 +77,26 @@ export interface V2Trip {
   cancelledAt?: number;
 }
 
-/** A Live Activity on one phone, showing one traveller's trip (identified by the trip's leftAt). */
-export interface ActivityRecord {
-  travellerId: string;
+/** The Worker started a Live Activity on a phone for this trip (identified by the trip's leftAt). */
+export interface StartedActivity {
   leftAt: number;
-  /** The activity's own push token, for updates and the end. Absent until the phone reports it. */
-  token?: string;
-  /** When the Worker started it by push-to-start (absent if the phone reported it first). */
-  startedAt?: number;
+  startedAt: number;
 }
 
-/** One phone of one person: its APNs environment, push-to-start token and Live Activities. */
+/** That activity's own push token, for updates and the end, once the phone has reported it. */
+export interface ActivityToken {
+  leftAt: number;
+  token: string;
+}
+
+/** Longer than any trip (6 h, plus 45 min late): iOS itself ends an activity after 8 hours. */
+const ACTIVITY_TTL = 12 * 3600;
+
+/** One phone of one person: its APNs environment and push-to-start token. */
 export interface PushDevice {
   id: string;
   env: "production" | "development";
   startToken?: string;
-  activities: ActivityRecord[];
   updatedAt: number;
 }
 
@@ -230,6 +238,33 @@ export class V2Store {
 
   deletePushDevices(userId: string): Promise<void> {
     return this.kv.delete(`v2:push:${userId}`);
+  }
+
+  // ---- Live Activities (per phone, per traveller whose trip it shows)
+
+  startedActivity(userId: string, deviceId: string, travellerId: string): Promise<StartedActivity | null> {
+    return this.getJson<StartedActivity>(`v2:activity:${userId}:${deviceId}:${travellerId}`);
+  }
+
+  saveStartedActivity(userId: string, deviceId: string, travellerId: string, value: StartedActivity): Promise<void> {
+    return this.put(`v2:activity:${userId}:${deviceId}:${travellerId}`, value, ACTIVITY_TTL);
+  }
+
+  activityToken(userId: string, deviceId: string, travellerId: string): Promise<ActivityToken | null> {
+    return this.getJson<ActivityToken>(`v2:activity-token:${userId}:${deviceId}:${travellerId}`);
+  }
+
+  saveActivityToken(userId: string, deviceId: string, travellerId: string, value: ActivityToken): Promise<void> {
+    return this.put(`v2:activity-token:${userId}:${deviceId}:${travellerId}`, value, ACTIVITY_TTL);
+  }
+
+  deleteActivityToken(userId: string, deviceId: string, travellerId: string): Promise<void> {
+    return this.kv.delete(`v2:activity-token:${userId}:${deviceId}:${travellerId}`);
+  }
+
+  async forgetActivity(userId: string, deviceId: string, travellerId: string): Promise<void> {
+    await this.kv.delete(`v2:activity:${userId}:${deviceId}:${travellerId}`);
+    await this.deleteActivityToken(userId, deviceId, travellerId);
   }
 
   // ---- trips, always inside one household
