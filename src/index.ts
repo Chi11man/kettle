@@ -8,6 +8,7 @@ import { errorResponse, HttpError } from "./http";
 import { noPlaces } from "./places";
 import { rttSource } from "./rtt";
 import type { Env } from "./types";
+import { apnsFromEnv } from "./v2/apns";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { v2Routes } from "./v2/handlers";
 import { joinPage } from "./v2/joinPage";
@@ -73,12 +74,14 @@ function depsFor(env: Env): Deps {
   };
   const audiences = (env.APPLE_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (audiences.length) deps.identity = new AppleIdVerifier(audiences, appleKeysFromNetwork(), deps.now);
+  deps.push = apnsFromEnv(env);
   return deps;
 }
 
 export default {
-  fetch(request: Request, env: Env): Promise<Response> {
-    return handle(request, env, depsFor(env));
+  fetch(request: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+    // Pushes to the other phones carry on after the traveller's request has been answered.
+    return handle(request, env, { ...depsFor(env), background: (task) => ctx.waitUntil(task) });
   },
   scheduled(_controller: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): void {
     ctx.waitUntil(pollTrains(env, depsFor(env)));

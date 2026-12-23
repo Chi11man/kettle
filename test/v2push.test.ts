@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PushRequest, PushResult, PushSender } from "../src/v2/apns";
+import { setup, T0 } from "./helpers";
+import { household, trip, v2, type Setup } from "./v2helpers";
+
+const MIN = 60;
+const hex = (c: string) => c.repeat(64);
+const ALEX_PHONE = { deviceId: "alex-phone-1", env: "production" };
+
+class FakePush implements PushSender {
+  sent: PushRequest[] = [];
+  /** Answers by token; anything not listed gets 200. */
+  answers = new Map<string, PushResult>();
+  async send(request: PushRequest): Promise<PushResult> {
+    this.sent.push(request);
+    return this.answers.get(request.token) ?? { status: 200 };
+  }
+  take() {
+    const out = this.sent;
+    this.sent = [];
+    return out;
+  }
+}
+
+async function pair() {
+  const s = setup();
+  const push = new FakePush();
+  s.deps.push = push;
+  const [alex, sam] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"]]);
+  const samId = (await v2(s, sam, "/v2/me")).body.user.id as string;
+  const alexId = (await v2(s, alex, "/v2/me")).body.user.id as string;
+  return { s, push, alex, sam, samId, alexId };
+}
+
+const register = (s: Setup, token: string, body: Record<string, unknown>) => v2(s, token, "/v2/push/register", body);
+const startToken = (s: Setup, token: string, value = hex("a"), device = ALEX_PHONE) =>
+  register(s, token, { ...device, kind: "start", token: value });
+const activityToken = (s: Setup, token: string, travellerId: string, leftAt: number, value = hex("b"), device = ALEX_PHONE) =>
+  register(s, token, { ...device, kind: "activity", token: value, travellerId, leftAt });
+const drive = (early: number, late: number) => trip({ etaEarly: T0 + early * MIN, etaLate: T0 + late * MIN });
+
+describe("v2 Live Activity pushes", () => {
+  it("starts a Live Activity on the other member's phone, with an alert, by push-to-start", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await startToken(s, sam, hex("c"), { deviceId: "sam-phone-1", env: "production" });
+    expect((await v2(s, sam, "/v2/trip", drive(40, 55))).status).toBe(200);
+
+    const [start, ...rest] = push.take();
+    expect(rest).toEqual([]); // nothing to Sam's own phone
+    expect(start).toMatchObject({ token: hex("a"), env: "production", priority: 10 });
+    expect(start.payload.aps).toEqual({
+      timestamp: T0,
+      event: "start",
+      "input-push-token": 1,
+      "attributes-type": "KettleTripAttributes",
+      attributes: { travellerId: samId, travellerName: "Sam", mode: "drive", leftAt: T0 },
+      "content-state": {
+        destinationName: "Home", etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN,
+        state: "enRoute", statusText: "On the way", updatedAt: T0,
+      },
+      "stale-date": T0 + 55 * MIN,
+      alert: { title: "Sam's heading home", body: "18:40–18:55" },
+    });
+  });
+
+  it("starts once per trip, then updates through the activity's own token", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    push.take();
+
+    // Before the phone has reported the activity's token: no second start (that would make a second activity).
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(41, 54));
+    expect(push.take()).toEqual([]);
+
+    expect((await activityToken(s, alex, samId, T0)).status).toBe(200);
+    s.clock.t = T0 + 4 * MIN;
+    await v2(s, sam, "/v2/trip", drive(42, 53));
+    const [small] = push.take();
+    expect(small).toMatchObject({ token: hex("b"), priority: 5 });
+    expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 53 * MIN });
+    expect(small.payload.aps["content-state"]).toMatchObject({ etaEarly: T0 + 42 * MIN, etaLate: T0 + 53 * MIN, updatedAt: T0 + 4 * MIN });
+    expect(small.payload.aps).not.toHaveProperty("alert");
+
+    // A move of 5 minutes or more goes at high priority.
+    s.clock.t = T0 + 6 * MIN;
+    await v2(s, sam, "/v2/trip", drive(48, 58));
+    expect(push.take()[0]).toMatchObject({ token: hex("b"), priority: 10 });
+  });
+
+  it("ends on arrival, staying 5 minutes; the next trip starts a new activity", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+
+    s.clock.t = T0 + 22 * MIN;
+    await v2(s, sam, "/v2/trip/arrived", {});
+    const [end] = push.take();
+    expect(end).toMatchObject({ token: hex("b"), priority: 10 });
+    expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": T0 + 27 * MIN });
+    expect(end.payload.aps["content-state"]).toMatchObject({ state: "arrived", statusText: "Arrived 18:22" });
+
+    s.clock.t = T0 + 60 * MIN;
+    await v2(s, sam, "/v2/trip", drive(80, 85));
+    const [next] = push.take();
+    expect(next).toMatchObject({ token: hex("a") });
+    expect(next.payload.aps).toMatchObject({ event: "start", attributes: { leftAt: T0 + 60 * MIN } });
+  });
+
+  it("ends at once on cancel", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+    s.clock.t = T0 + 5 * MIN;
+    await v2(s, sam, "/v2/trip/cancel", {});
+    const [end] = push.take();
+    expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": T0 + 5 * MIN - 1 });
+    expect(end.payload.aps["content-state"]).toMatchObject({ state: "cancelled", statusText: "Cancelled" });
+  });
+
+  it("reaches every phone of every other member", async () => {
+    const s = setup();
+    const push = new FakePush();
+    s.deps.push = push;
+    const [alex, sam, kim] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"], ["apple-kim", "Kim"]]);
+    await startToken(s, alex, hex("1"), { deviceId: "alex-phone-1", env: "production" });
+    await startToken(s, alex, hex("2"), { deviceId: "alex-ipad-01", env: "development" });
+    await startToken(s, kim, hex("3"), { deviceId: "kim-phone-1", env: "production" });
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    const sent = push.take().map((r) => [r.token, r.env]);
+    expect(sent).toEqual([[hex("1"), "production"], [hex("2"), "development"], [hex("3"), "production"]]);
+  });
+
+  it("never pushes to another household", async () => {
+    const { s, push, sam } = await pair();
+    const [other] = await household(s, "Elsewhere", [["apple-zed", "Zed"]]);
+    await startToken(s, other, hex("e"), { deviceId: "zed-phone-1", env: "production" });
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    expect(push.take()).toEqual([]);
+    // …and a phone can't sign up for someone outside its household, or for its own trips.
+    const zedId = (await v2(s, other, "/v2/me")).body.user.id;
+    const samId = (await v2(s, sam, "/v2/me")).body.user.id;
+    expect((await activityToken(s, sam, zedId, T0)).status).toBe(403);
+    expect((await activityToken(s, sam, samId, T0)).status).toBe(403);
+  });
+
+  it("replaces an activity left over from an earlier trip: ends it, then starts the new one", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+    // The trip expires unseen (no arrival), and a new one starts hours later.
+    s.clock.t = T0 + 3 * 3600;
+    await v2(s, sam, "/v2/trip", drive(3 * 60 + 20, 3 * 60 + 25));
+    const [end, start] = push.take();
+    expect(end).toMatchObject({ token: hex("b") });
+    expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": s.clock.t - 1 });
+    expect(start).toMatchObject({ token: hex("a") });
+    expect(start.payload.aps.event).toBe("start");
+  });
+
+  it("ignores a late token from an older trip", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    s.clock.t = T0 + 60 * MIN;
+    await v2(s, sam, "/v2/trip", drive(80, 85));
+    await activityToken(s, alex, samId, T0 + 60 * MIN, hex("b"));
+    await activityToken(s, alex, samId, T0, hex("d")); // from an earlier trip, reported late
+    push.take();
+    s.clock.t = T0 + 62 * MIN;
+    await v2(s, sam, "/v2/trip", drive(81, 84));
+    expect(push.take().map((r) => r.token)).toEqual([hex("b")]);
+  });
+
+  it("forgets tokens Apple says are gone, and a failed push never fails the trip", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await startToken(s, alex);
+    push.answers.set(hex("a"), { status: 410, reason: "Unregistered" });
+    expect((await v2(s, sam, "/v2/trip", drive(20, 25))).status).toBe(200);
+    expect(push.take()).toHaveLength(1);
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(21, 26));
+    expect(push.take()).toEqual([]); // the dead start token was dropped
+
+    await activityToken(s, alex, samId, T0);
+    push.answers.set(hex("b"), { status: 500, reason: "InternalServerError" });
+    s.clock.t = T0 + 4 * MIN;
+    expect((await v2(s, sam, "/v2/trip", drive(22, 27))).status).toBe(200);
+    // Logged by status and reason only, never the token.
+    const logged = warn.mock.calls.flat().join(" ");
+    expect(logged).toContain("410 Unregistered");
+    expect(logged).not.toContain(hex("a"));
+    expect(logged).not.toContain(hex("b"));
+    warn.mockRestore();
+  });
+
+  it("stops after sign-out (unregister), account deletion, or leaving the household", async () => {
+    const { s, push, alex, sam, samId, alexId } = await pair();
+    await startToken(s, alex);
+    expect((await v2(s, alex, "/v2/push/unregister", { deviceId: ALEX_PHONE.deviceId })).status).toBe(200);
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    expect(push.take()).toEqual([]);
+
+    await startToken(s, alex);
+    await activityToken(s, alex, samId, T0);
+    expect(s.kv.raw(`v2:push:${alexId}`)).not.toBeNull();
+    // Sam leaves mid-trip: Alex's activity for the trip ends at once.
+    await v2(s, sam, "/v2/households/leave", {});
+    const [end] = push.take();
+    expect(end).toMatchObject({ token: hex("b") });
+    expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": T0 - 1 });
+
+    await v2(s, alex, "/v2/me/delete", {});
+    expect(s.kv.raw(`v2:push:${alexId}`)).toBeNull();
+  });
+
+  it("checks what it registers, and needs a session", async () => {
+    const { s, alex, samId } = await pair();
+    expect((await startToken(s, alex, "not-hex")).status).toBe(400);
+    expect((await startToken(s, alex, "ab".repeat(10))).status).toBe(400);
+    expect((await startToken(s, alex, hex("a"), { deviceId: "../x", env: "production" })).status).toBe(400);
+    expect((await startToken(s, alex, hex("a"), { deviceId: "alex-phone-1", env: "sandbox" })).status).toBe(400);
+    expect((await register(s, alex, { ...ALEX_PHONE, kind: "other", token: hex("a") })).status).toBe(400);
+    expect((await register(s, alex, { ...ALEX_PHONE, kind: "activity", token: hex("a"), travellerId: samId })).status).toBe(400);
+    expect((await startToken(s, "kt2_nope")).status).toBe(401);
+    // Upper-case hex is fine (stored lower-case).
+    expect((await startToken(s, alex, "AB".repeat(32))).status).toBe(200);
+  });
+
+  it("works without APNs configured: trips carry on, nothing is sent", async () => {
+    const { s, alex, sam } = await pair();
+    s.deps.push = undefined;
+    await startToken(s, alex);
+    expect((await v2(s, sam, "/v2/trip", drive(20, 25))).status).toBe(200);
+  });
+});

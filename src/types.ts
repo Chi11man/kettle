@@ -86,4 +86,7 @@ export interface Env {
   APPLE_MAPS_KEY_P8?: string;
   APPLE_MAPS_KEY_ID?: string;
   APPLE_TEAM_ID?: string;
+  /** v2: APNs auth key (.p8) and its key id, for Live Activity pushes. Team id is APPLE_TEAM_ID. */
+  APNS_KEY_P8?: string;
+  APNS_KEY_ID?: string;
 }

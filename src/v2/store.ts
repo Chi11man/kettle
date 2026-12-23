@@ -12,6 +12,7 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   v2:invite:<code>                   → Invite           (expires)
  *   v2:hh:<householdId>:trip:<userId>  → V2Trip           (expires)
  *   v2:nonce:<sha256(nonce)>           → "1"              (expires; Sign in with Apple replay guard)
+ *   v2:push:<userId>                   → PushDevices      (this person's phones' Live Activity push tokens)
  *
  * Separation rule: a trip key is always built from the *caller's own* household id (read from their user
  * record), never from anything in the request. Nothing lists keys, so one household can't enumerate another.
@@ -70,6 +71,29 @@ export interface V2Trip {
   statusText?: string;
   arrivedAt?: number;
   cancelledAt?: number;
+}
+
+/** A Live Activity on one phone, showing one traveller's trip (identified by the trip's leftAt). */
+export interface ActivityRecord {
+  travellerId: string;
+  leftAt: number;
+  /** The activity's own push token, for updates and the end. Absent until the phone reports it. */
+  token?: string;
+  /** When the Worker started it by push-to-start (absent if the phone reported it first). */
+  startedAt?: number;
+}
+
+/** One phone of one person: its APNs environment, push-to-start token and Live Activities. */
+export interface PushDevice {
+  id: string;
+  env: "production" | "development";
+  startToken?: string;
+  activities: ActivityRecord[];
+  updatedAt: number;
+}
+
+export interface PushDevices {
+  devices: PushDevice[];
 }
 
 const newId = (prefix: string) => `${prefix}_${base64urlEncode(randomBytes(12))}`;
@@ -192,6 +216,20 @@ export class V2Store {
 
   deleteInvite(code: string): Promise<void> {
     return this.kv.delete(`v2:invite:${code}`);
+  }
+
+  // ---- push tokens (per person, per phone)
+
+  async pushDevices(userId: string): Promise<PushDevices> {
+    return (await this.getJson<PushDevices>(`v2:push:${userId}`)) ?? { devices: [] };
+  }
+
+  savePushDevices(userId: string, value: PushDevices): Promise<void> {
+    return value.devices.length ? this.put(`v2:push:${userId}`, value) : this.kv.delete(`v2:push:${userId}`);
+  }
+
+  deletePushDevices(userId: string): Promise<void> {
+    return this.kv.delete(`v2:push:${userId}`);
   }
 
   // ---- trips, always inside one household

@@ -1,4 +1,5 @@
 import { basicTraveller, hasBearer } from "./auth";
+import type { PushSender } from "./v2/apns";
 import type { EtaEngine } from "./eta";
 import type { IdentityVerifier } from "./v2/appleId";
 import { errorResponse, HttpError, json, readJson } from "./http";
@@ -22,6 +23,10 @@ export interface Deps {
   now: () => number;
   /** v2: Sign in with Apple. Absent when APPLE_CLIENT_IDS isn't configured (sign-in then answers 503). */
   identity?: IdentityVerifier;
+  /** v2: APNs for Live Activities. Absent when the APNs secrets aren't set (pushes are then skipped). */
+  push?: PushSender;
+  /** Runs work after the response (ctx.waitUntil). Absent in tests, where the work is awaited instead. */
+  background?: (task: Promise<unknown>) => void;
 }
 
 function requireBearer(request: Request, env: Env): void {

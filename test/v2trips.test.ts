@@ -77,6 +77,14 @@ describe("v2 trips", () => {
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "enRoute", leftAt: T0 + 3 * MIN });
   });
 
+  it("a new trip after one that expired unfinished starts afresh, even before KV drops the old one", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    s.clock.t = T0 + 25 * MIN + 45 * MIN; // gone from the household's view, still in KV
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: s.clock.t + 20 * MIN, etaLate: s.clock.t + 25 * MIN }));
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ leftAt: s.clock.t, leftText: "left 19:10" });
+  });
+
   it.each([
     ["late before early", { etaEarly: T0 + 30 * MIN, etaLate: T0 + 20 * MIN }],
     ["more than 6 hours away", { etaEarly: T0 + 7 * 3600, etaLate: T0 + 7 * 3600 + 300 }],

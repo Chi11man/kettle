@@ -43,6 +43,7 @@ simple = { limit = 10, period = 60 }
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never in this file):
 #   HOUSEHOLD_TOKEN, RTT_TOKEN, APPLE_MAPS_KEY_P8, APPLE_MAPS_KEY_ID, APPLE_TEAM_ID
+#   APNS_KEY_P8, APNS_KEY_ID (Live Activity pushes for the iOS app; the team id is APPLE_TEAM_ID)
 
 # Follow live trains every minute.
 [triggers]

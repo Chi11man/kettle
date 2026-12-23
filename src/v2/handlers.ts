@@ -1,18 +1,17 @@
 import type { Deps } from "../handlers";
 import { errorResponse, HttpError, json, readJson } from "../http";
-import { formatTime, formatWindow } from "../tripMath";
 import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
+import { notifyTrip, registerPush, unregisterPush } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
+import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
 // `Authorization: Bearer kt2_…` (a session token). The caller's household always comes from their own
 // user record, never from the request body or URL, so no request can reach another household's data.
 
-export const ARRIVED_VISIBLE = 10 * 60;
-export const EXPIRE_AFTER_LATE = 45 * 60;
 const MAX_STATUS_TEXT = 40;
 
 type V2Handler = (request: Request, env: Env, deps: Deps, store: V2Store) => Promise<Response>;
@@ -117,10 +116,11 @@ export const updateMe: V2Handler = async (request, _env, _deps, store) => {
   return json(await me(store, user));
 };
 
-// POST /v2/me/delete → { ok }: leaves the household, deletes the trip, sessions and account.
-export const deleteMe: V2Handler = async (request, _env, _deps, store) => {
+// POST /v2/me/delete → { ok }: leaves the household, deletes the trip, push tokens, sessions and account.
+export const deleteMe: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
-  await leave(store, user);
+  await leave(store, user, deps);
+  await store.deletePushDevices(user.id);
   await store.deleteUser(user);
   return json({ ok: true });
 };
@@ -171,23 +171,47 @@ export const joinHousehold: V2Handler = async (request, env, deps, store) => {
   return json(await me(store, user));
 };
 
-async function leave(store: V2Store, user: User): Promise<void> {
+async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
   if (!user.householdId) return;
   const h = await store.household(user.householdId);
+  const trip = await store.trip(user.householdId, user.id);
   await store.deleteTrip(user.householdId, user.id);
   if (h) {
     h.members = h.members.filter((id) => id !== user.id);
     if (h.members.length) await store.saveHousehold(h);
     else await store.deleteHousehold(h.id);
+    // The others' Live Activities for this person's trip end at once.
+    if (trip?.status === "enRoute" && h.members.length) {
+      const now = deps.now();
+      await inBackground(deps, notifyTrip(store, deps.push, h, user, { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now }, trip, now));
+    }
   }
+  // Activities on this person's phones showed the old household's trips: forget them.
+  const devices = await store.pushDevices(user.id);
+  for (const d of devices.devices) d.activities = [];
+  await store.savePushDevices(user.id, devices);
   user.householdId = null;
   await store.saveUser(user);
 }
 
+/** After the response when the runtime allows (ctx.waitUntil); awaited otherwise (tests). */
+async function inBackground(deps: Deps, task: Promise<void>): Promise<void> {
+  const safe = task.catch((e) => console.error("Push failed:", e instanceof Error ? e.name : "unknown"));
+  if (deps.background) deps.background(safe);
+  else await safe;
+}
+
+/** Sends the trip as just saved to the rest of the household's phones. */
+async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<void> {
+  if (!deps.push) return;
+  const h = await store.household(trip.householdId);
+  if (h) await inBackground(deps, notifyTrip(store, deps.push, h, user, trip, previous, deps.now()));
+}
+
 // POST /v2/households/leave → { user, household: null }
-export const leaveHousehold: V2Handler = async (request, _env, _deps, store) => {
+export const leaveHousehold: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
-  await leave(store, user);
+  await leave(store, user, deps);
   return json(await me(store, user));
 };
 
@@ -231,13 +255,15 @@ export const putTrip: V2Handler = async (request, _env, deps, store) => {
     destinationName,
     mode,
     status: "enRoute",
-    leftAt: existing?.status === "enRoute" ? existing.leftAt : now,
+    // A trip that has already expired (but not yet left KV) doesn't carry its departure time over.
+    leftAt: existing?.status === "enRoute" && !isGone(existing, now) ? existing.leftAt : now,
     updatedAt: now,
     etaEarly,
     etaLate,
     ...(statusText ? { statusText } : {}),
   };
   await store.saveTrip(trip, Math.max(TRIP_TTL, etaLate + EXPIRE_AFTER_LATE - now + 60));
+  await tellHousehold(store, deps, user, trip, existing);
   return json({ trip: publicTrip(trip, user, now) });
 };
 
@@ -248,7 +274,9 @@ export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
   const trip = await store.trip(householdId, user.id);
   if (trip?.status === "enRoute") {
     const now = deps.now();
-    await store.saveTrip({ ...trip, status: "cancelled", cancelledAt: now, updatedAt: now }, ARRIVED_VISIBLE + 60);
+    const cancelled: V2Trip = { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now };
+    await store.saveTrip(cancelled, ARRIVED_VISIBLE + 60);
+    await tellHousehold(store, deps, user, cancelled, trip);
   }
   return json({ ok: true });
 };
@@ -260,7 +288,9 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   const trip = await store.trip(householdId, user.id);
   if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
   const now = deps.now();
-  await store.saveTrip({ ...trip, status: "arrived", arrivedAt: now, updatedAt: now }, ARRIVED_VISIBLE + 60);
+  const arrived: V2Trip = { ...trip, status: "arrived", arrivedAt: now, updatedAt: now };
+  await store.saveTrip(arrived, ARRIVED_VISIBLE + 60);
+  await tellHousehold(store, deps, user, arrived, trip);
   return json({ ok: true });
 };
 
@@ -280,34 +310,19 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
   return json({ now, trips }, 200, { "cache-control": "no-store" });
 };
 
-function isGone(trip: V2Trip, now: number): boolean {
-  if (trip.status === "arrived") return now >= (trip.arrivedAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
-  if (trip.status === "cancelled") return now >= (trip.cancelledAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
-  return trip.etaLate != null && now >= trip.etaLate + EXPIRE_AFTER_LATE;
-}
+// ---- Live Activity push tokens
 
-function publicTrip(trip: V2Trip, traveller: User, now: number) {
-  const late = trip.status === "enRoute" && trip.etaLate != null && now > trip.etaLate;
-  const status = trip.status === "enRoute" ? (late ? "late" : "enRoute") : trip.status;
-  const statusText =
-    status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}`
-    : status === "cancelled" ? "Cancelled"
-    : (trip.statusText ?? (late ? "Running late" : "On the way"));
-  return {
-    travellerId: traveller.id,
-    traveller: traveller.displayName,
-    destinationName: trip.destinationName,
-    mode: trip.mode,
-    leftAt: trip.leftAt,
-    etaEarly: trip.etaEarly,
-    etaLate: trip.etaLate,
-    window: formatWindow(trip),
-    leftText: `left ${formatTime(trip.leftAt)}`,
-    status,
-    statusText,
-    updatedAt: trip.updatedAt,
-  };
-}
+// POST /v2/push/register: see push.ts
+export const pushRegister: V2Handler = async (request, _env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  return registerPush(user, store, request, deps.now());
+};
+
+// POST /v2/push/unregister { deviceId }
+export const pushUnregister: V2Handler = async (request, _env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  return unregisterPush(user, store, request);
+};
 
 export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/auth/apple": { POST: signInWithApple },
@@ -322,4 +337,6 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/trip/cancel": { POST: cancelTrip },
   "/v2/trip/arrived": { POST: arrivedTrip },
   "/v2/trips": { GET: listTrips },
+  "/v2/push/register": { POST: pushRegister },
+  "/v2/push/unregister": { POST: pushUnregister },
 };
