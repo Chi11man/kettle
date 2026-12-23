@@ -1,14 +1,14 @@
 import CoreLocation
 
 /// The phone's location, only while a trip is under way (v2 decision 5). Low power by default: about 100 m
-/// accuracy and a fix only after moving 100 m. Finer (10 m / 25 m) near the destination, so the arrival isn't
-/// missed. Locations go to the trip, never anywhere else, and are never logged.
+/// accuracy and a fix only after moving 100 m. Finer (10 m / 25 m) within 1 km, and every fix at the best
+/// accuracy just round the destination, so arrival can be confirmed. Locations go to the trip, never anywhere else, and are never logged.
 @MainActor
 final class LocationFeed: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var permissionWaiter: CheckedContinuation<Void, Never>?
     private var fixWaiters: [CheckedContinuation<LocationFix?, Never>] = []
-    private var fine = false
+    private var precision: LocationPrecision?
 
     /// Every new fix while running.
     var onFix: (@MainActor (LocationFix) -> Void)?
@@ -43,8 +43,8 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
 
     func start(mode: TravelMode) {
         latest = nil
-        fine = true
-        useFineUpdates(false)
+        precision = nil
+        use(.low)
         switch mode {
         case .drive: manager.activityType = .automotiveNavigation
         case .walk: manager.activityType = .fitness
@@ -67,11 +67,21 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         resumeFixWaiters(nil)
     }
 
-    func useFineUpdates(_ wanted: Bool) {
-        guard wanted != fine else { return }
-        fine = wanted
-        manager.desiredAccuracy = wanted ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
-        manager.distanceFilter = wanted ? 25 : 100
+    func use(_ wanted: LocationPrecision) {
+        guard wanted != precision else { return }
+        precision = wanted
+        switch wanted {
+        case .low:
+            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.distanceFilter = 100
+        case .approach:
+            manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            manager.distanceFilter = 25
+        case .doorstep:
+            // Fixes keep coming while standing still, so "2 in a row" or "30 s inside" can be seen.
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.distanceFilter = kCLDistanceFilterNone
+        }
     }
 
     /// A recent fix, or the next one within `timeout` seconds; nil if none comes.

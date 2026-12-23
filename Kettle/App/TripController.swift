@@ -24,6 +24,7 @@ final class TripController {
     @ObservationIgnored private let store = ActiveTripStore.onThisPhone
     @ObservationIgnored private var recomputing = false
     @ObservationIgnored private var finishing = false
+    @ObservationIgnored private var arrival: ArrivalCheck?
 
     init(session: Session) {
         self.session = session
@@ -48,6 +49,7 @@ final class TripController {
         guard phase == .idle, let api = session.tripAPI() else { return }
         phase = .starting
         lastFinish = nil
+        arrival = nil
         do {
             guard await feed.requestPermission() else { throw TripProblem.noPermission }
             preciseLocationOff = !feed.isPrecise
@@ -75,9 +77,12 @@ final class TripController {
 
     private func received(_ fix: LocationFix) {
         guard let trip = activeTrip else { return }
-        feed.useFineUpdates(TripRules.isApproaching(trip, at: fix))
-        if TripRules.hasArrived(trip, at: fix) {
-            Task { await finish(arrived: true) }
+        feed.use(TripRules.precision(trip, at: fix))
+        var check = arrival ?? ArrivalCheck(trip: trip)
+        let step = check.observe(fix)
+        arrival = check
+        if case .askETA(let from) = step {
+            confirmArrival(from: from, trip: trip)
             return
         }
         guard !recomputing, TripRules.shouldRecompute(trip, at: fix) else { return }
@@ -92,6 +97,18 @@ final class TripController {
             current.etaComputedAt = now
             current.etaComputedFrom = fix.coordinate
             await sendIfChanged(current, now: now)
+        }
+    }
+
+    /// Settled inside the radius: arrived only if MapKit agrees under a minute of the journey is left. Catches
+    /// the street behind the destination, close in a straight line but minutes away on foot.
+    private func confirmArrival(from: Coordinate, trip: ActiveTrip) {
+        Task {
+            let seconds = await JourneyTime.seconds(from: from, to: trip.destination.coordinate,
+                                                    mode: ArrivalRules.etaMode(for: trip.mode))
+            guard ArrivalRules.etaConfirms(seconds), activeTrip?.startedAt == trip.startedAt, // same trip, still going
+                  arrival?.isInside == true else { return }
+            await finish(arrived: true)
         }
     }
 
@@ -131,7 +148,7 @@ final class TripController {
         } catch APIError.unauthorised {
             session.signedOutElsewhere()
         } catch {
-            // Keep the trip so the others aren't told something stale; automatic arrival retries on the next fix.
+            // Keep the trip so the others aren't told something stale; automatic arrival retries within 30 s.
             errorMessage = arrived
                 ? "Couldn't tell the others you've arrived. \(error.localizedDescription)"
                 : "Couldn't cancel the trip. \(error.localizedDescription)"
@@ -146,6 +163,7 @@ final class TripController {
     /// Ends the trip on this phone only (signed out, left the household).
     func stopLocally() {
         feed.stop()
+        arrival = nil
         store.clear()
         phase = .idle
     }
