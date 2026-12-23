@@ -37,13 +37,17 @@ check "  reason unknownKey" unknownKey "$(body | jq -r '.reason // .error')"
 [[ "$(body | jq -r .reason)" == unknownKey ]] || echo "    (503 here means the Worker couldn't fetch https://appleid.apple.com/auth/keys: see wrangler tail)"
 check "missing fields → 400" 400 "$(code -X POST -H 'content-type: application/json' --data '{}' "$URL/v2/auth/apple")"
 
-echo "4. Sign-in attempts are rate-limited (10 a minute per IP)"
+echo "4. Sign-in attempts are rate-limited"
+# Cloudflare's limiter is approximate: it counts per location and catches up a little late, so the 11th attempt in a
+# minute isn't always the one refused. What matters is that a flood is stopped, so send up to 100, 10 at a time.
 seen429=no
-for i in $(seq 1 15); do
-  c=$(code -X POST -H 'content-type: application/json' --data '{}' "$URL/v2/auth/apple")
-  [[ "$c" == 429 ]] && { seen429=yes; break; }
+for _ in $(seq 1 10); do
+  codes=$(seq 1 10 | xargs -P 10 -I{} curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 \
+    -X POST -H 'content-type: application/json' --data '{}' "$URL/v2/auth/apple") || true
+  grep -q '^429$' <<<"$codes" && { seen429=yes; break; }
+  sleep 1
 done
-check "a 429 within 15 quick attempts" yes "$seen429"
+check "a flood of attempts is eventually refused (429)" yes "$seen429"
 
 echo "5. Invite link page"
 check "GET /join/<code> → 200" 200 "$(code "$URL/join/k7pq-m2xd")"

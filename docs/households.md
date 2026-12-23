@@ -103,7 +103,7 @@ It checks:
 - v2 refuses missing and made-up tokens (401)
 - a junk Apple token gets 401 `malformed`
 - a well-formed token naming a key Apple doesn't have gets 401 `unknownKey`. That proves the Worker can fetch Apple's keys; a 503 means it couldn't.
-- sign-in is rate-limited (a 429 within 15 quick attempts)
+- sign-in is rate-limited (a flood of attempts eventually gets a 429; Cloudflare's limiter is approximate)
 - the invite link page answers, with an Open in Two Sugars button for the code, and refuses non-codes
 
 The same by hand:
