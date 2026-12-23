@@ -84,6 +84,35 @@ struct KettleAPI: Sendable {
         try await send("POST", "/v2/households/leave", bearer: try sessionToken())
     }
 
+    // MARK: Trips (times only, never places)
+
+    /// Starts or updates this person's trip. The Worker keeps the original departure time while it's under way.
+    func sendTrip(destinationName: String, mode: TravelMode, window: ArrivalWindow) async throws -> SharedTrip {
+        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let etaEarly: Double; let etaLate: Double }
+        struct Answer: Decodable { let trip: SharedTrip }
+        let body = Body(destinationName: destinationName, mode: mode, etaEarly: window.etaEarly, etaLate: window.etaLate)
+        let answer: Answer = try await send("POST", "/v2/trip", body: body, bearer: try sessionToken())
+        return answer.trip
+    }
+
+    func cancelTrip() async throws {
+        let _: OK = try await send("POST", "/v2/trip/cancel", bearer: try sessionToken())
+    }
+
+    /// Marks the trip arrived. Already finished (404) counts as done.
+    func arrived() async throws {
+        do {
+            let _: OK = try await send("POST", "/v2/trip/arrived", bearer: try sessionToken())
+        } catch APIError.refused(status: 404, message: _, reason: _) {
+            return
+        }
+    }
+
+    /// The household's trips, this person's own included (`mine`).
+    func trips() async throws -> TripsAnswer {
+        try await send("GET", "/v2/trips", bearer: try sessionToken())
+    }
+
     // MARK: v1 import
 
     /// The saved places from the Kettle web app (v1 `GET /places`), with the v1 household token. They never
