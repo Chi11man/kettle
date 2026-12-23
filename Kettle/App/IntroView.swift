@@ -13,7 +13,7 @@ struct IntroView: View {
                           text: "Set off, tap Go, and the people you live with see when you'll arrive. It keeps itself up to date.")
                     .tag(0)
                 IntroPage(symbol: "lock.iphone", title: "Your location stays private",
-                          text: "Your location never goes to anyone else, or to our server. They only see where you're heading and when you'll arrive.")
+                          text: "Your location never goes to the people you share with, or to our server. They only see where you're heading and when you'll arrive.")
                     .tag(1)
                 PermissionsPage().tag(2)
             }
