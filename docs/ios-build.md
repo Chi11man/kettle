@@ -24,7 +24,7 @@ Identifiers: app `com.callum.kettle`, extension `com.callum.kettle.widgets`, App
 **Apple Developer** (developer.apple.com → Certificates, Identifiers & Profiles):
 
 1. **Identifiers → App Groups**: register `group.com.callum.kettle`.
-2. **Identifiers → App IDs**: register `com.callum.kettle` and `com.callum.kettle.widgets` (explicit). On **both**, enable **App Groups** and assign `group.com.callum.kettle`. Also enable **Push Notifications** on the app now: it's needed in M5, and changing capabilities later means remaking the profiles.
+2. **Identifiers → App IDs**: register `com.callum.kettle` and `com.callum.kettle.widgets` (explicit). On **both**, enable **App Groups** and assign `group.com.callum.kettle`. Also enable **Push Notifications** on the app now: the Live Activity (M4) needs it, and changing capabilities later means remaking the profiles.
 
 **App Store Connect** (appstoreconnect.apple.com → Apps → **+** → New App): iOS, bundle ID `com.callum.kettle`, any SKU. The app record must exist before the first upload.
 
@@ -43,10 +43,14 @@ The profiles include whatever capabilities the App IDs have *when they're create
 
 **Sign in with Apple** must be enabled on the `com.callum.kettle` App ID (the app asks for the `com.apple.developer.applesignin` entitlement). The build log's *Report signing capabilities* step shows `APPLE_ID_AUTH` for the App ID and "Sign in with Apple yes" for the app's profile when it is. If the profile says **NO**, delete that profile on the Apple Developer site and run the build again.
 
+**Push Notifications** must be enabled on the `com.callum.kettle` App ID (the app asks for `aps-environment: production`, for the Live Activity pushes). The *Report signing capabilities* step shows `PUSH_NOTIFICATIONS` for the App ID and "Push production" for the app's profile. If the profile says **Push NO**, enable Push Notifications on the App ID, delete that profile on the Apple Developer site, and run the build again: without it, signing fails.
+
+**APNs key, for the Worker**: developer.apple.com → Keys → **+**, tick **Apple Push Notifications service (APNs)**, download the `.p8` (once only) and note its Key ID. Set them on the Worker with `npx wrangler secret put APNS_KEY_P8` and `npx wrangler secret put APNS_KEY_ID`. One key works for TestFlight (production) and Xcode (sandbox) builds.
+
 Then push to `main`, or start the `iOS → TestFlight` workflow by hand.
 
 ## Checking locally without Xcode
 
-The Swift in `Kettle/Shared`, `Kettle/Core` and `Kettle/Tests` builds and its tests run with the Command Line Tools' Swift (6.1+), in a scratch Swift package that links those files, so it can be checked on a Mac without Xcode. The SwiftUI in `Kettle/App` can be typechecked the same way against the macOS SDK, with a no-op stand-in for `textInputAutocapitalization` (iOS only). The Live Activity needs the iOS SDK, so only CI compiles it. `npm test` also checks the settings signing depends on (`test/iosProject.test.ts`), and that the Worker's maths still matches the shared fixtures.
+The Swift in `Kettle/Shared`, `Kettle/Core` and `Kettle/Tests` builds and its tests run with the Command Line Tools' Swift (6.1+), in a scratch Swift package that links those files, so it can be checked on a Mac without Xcode. The SwiftUI in `Kettle/App` can be typechecked the same way against the macOS SDK, with a no-op stand-in for `textInputAutocapitalization` (iOS only). The Live Activity's views (`Kettle/Widgets/LiveActivityViews.swift`) typecheck that way too; the ActivityKit parts (`KettleLiveActivity.swift`, `App/LiveActivities.swift`) need the iOS SDK, so only CI compiles them. `npm test` also checks the settings signing depends on (`test/iosProject.test.ts`), and that the Worker's maths still matches the shared fixtures.
 
 To regenerate the fixtures after changing the window maths, change **both** `src/tripMath.ts` and `Kettle/Shared/TripMath.swift`, update `fixtures/trip-math.json` from the TypeScript, and run `npm test` and the Swift tests.

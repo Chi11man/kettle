@@ -14,7 +14,8 @@ The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sig
 - **Households.** Someone creates one and invites people with a single-use code like `K7PQ-M2XD` (valid 48 h). A person is in one household at a time; a household holds up to 10 people.
 - **Separation.** Every v2 request finds the caller's household from their own account, never from the request. Trips are stored under their household's id, and nothing lists keys, so no request can read or write another household's data. Tests cover a second household trying to reach the first.
 - **Trips.** The phone works out the ETA with MapKit and sends only times (`etaEarly`, `etaLate`), never places or coordinates. Others in the household see the trip in `GET /v2/trips`.
-- **Privacy.** KV stores no Apple user id (only its SHA-256), no session tokens (only their SHA-256), no email and no coordinates. `POST /v2/me/delete` deletes the account, its sessions and its trip.
+- **Live Activities.** When someone sets off, the Worker starts a Live Activity on the *other* members' phones by APNs push-to-start, updates it when the window changes, and ends it on arrival (it stays 5 minutes) or cancel (it goes at once). See *Live Activity pushes* below.
+- **Privacy.** KV stores no Apple user id (only its SHA-256), no session tokens (only their SHA-256), no email and no coordinates. It does keep each phone's APNs tokens, under its owner, so it can push to them. `POST /v2/me/delete` deletes the account, its sessions, its push tokens and its trip.
 
 ## Endpoints
 
@@ -35,6 +36,8 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
+| `POST /v2/push/register` | `{ deviceId, env, kind: "start", token }` or `{ deviceId, env, kind: "activity", token, travellerId, leftAt }` | `{ ok }` · 403 if `travellerId` isn't another member of your household |
+| `POST /v2/push/unregister` | `{ deviceId }` | `{ ok }`: this phone gets no more Live Activities (the app calls it on sign-out) |
 | `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
 
 A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).
@@ -42,6 +45,24 @@ A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks f
 `status` is `enRoute`, `late` (past `etaLate`), `arrived` or `cancelled`. Arrived and cancelled trips show for 10 min; an unfinished trip disappears 45 min after `etaLate`. The phone sends a trip only when its window changes, so `updatedAt` is the last change, not the last sign of life.
 
 Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
+
+## Live Activity pushes
+
+`src/v2/push.ts` and `src/v2/apns.ts`. Each phone registers, under the signed-in person: its **push-to-start token** (`kind: "start"`), and each running Live Activity's own **token** (`kind: "activity"`, with whose trip it shows and that trip's `leftAt`). `deviceId` is a random id the app makes on first launch; `env` is `production` for TestFlight and App Store builds, `development` for builds from Xcode, and picks the APNs host.
+
+On every trip change (`POST /v2/trip`, `/cancel`, `/arrived`, or leaving the household mid-trip), for each **other** member of the traveller's household, for each of their phones:
+
+| Trip | That phone has… | Push |
+|---|---|---|
+| en route | no activity for this trip yet | `start` to the push-to-start token, with an alert ("Sam's heading home", the window). Once per trip. |
+| en route | the activity's token | `update`, priority 5, or 10 if the window moved 5 min or more |
+| en route | an activity started, token not yet reported | nothing: the next change goes once the phone reports it |
+| arrived / cancelled | the activity's token | `end`, dismissed after 5 min (arrived) or at once (cancelled) |
+| any | an activity for this traveller's *earlier* trip | `end` it at once first |
+
+Every push carries `stale-date` = the window's end, so the activity turns amber ("Running late") by itself if no newer window arrives. Recipients come from the household's member list only: never the traveller, never another household. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. Failures are logged as status and reason only, and never fail the traveller's request. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
+
+Secrets: `APNS_KEY_P8` (the whole `.p8`) and `APNS_KEY_ID`, from an APNs key (developer.apple.com → Keys, with Apple Push Notifications service). The team id is the existing `APPLE_TEAM_ID`; the topic is the first `appleClientIds` bundle id. Without them, trips work and no pushes are sent.
 
 ## Configuration
 
@@ -108,6 +129,7 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 - **Invite links** go to the Worker's `/join/<code>` page; its button opens the app (custom URL scheme = bundle id), which fills in the code. Joining always takes a tap on **Join**, so a link alone can't put anyone in a household. Universal Links (opening the app straight from the link) need an Associated Domains capability and a domain of our own: later.
 - **Saved places** live in a file on the phone. **Import from the Kettle web app** does migration step 3 below.
 - **Trips** (M3): **Go somewhere** → a saved place or **Somewhere else…** (Apple Maps search) → Drive, Walk or Transit → **Go**. The phone takes a location fix (only during the trip, "While Using", about 100 m accuracy, finer within 1 km of the destination), asks MapKit for the journey time, and sends `POST /v2/trip` with the destination's name, the mode and the window. It recomputes at most every 2 minutes after moving 200 m and sends only when the window's minutes change. Arrival is automatic only when all of these hold: within the mode's radius (walk 40 m, drive 80 m, transit 60 m), on fixes accurate to 25 m, two in a row or 30 s there, and MapKit saying under a minute of the journey is left (so a street behind the destination doesn't count). Location takes every fix at best accuracy only within twice that radius. **I've arrived** is the manual override. The others' trips show under **On the way**, refreshed every 30 s while the app is open. On-phone tests: [ios-test-trips.md](ios-test-trips.md).
+- **Live Activity** (M4): the others' trips appear on the Lock Screen and in the Dynamic Island without opening the app: a ring that fills from departure to the start of the window (the window's start inside it), name · destination, the window and the status, on deep teal with a mint ring and bar, amber when late. Compact Dynamic Island: ring + `18:40–55`; minimal: ring; expanded: name · destination, the big window, the road bar. A small layout for the Apple Watch Smart Stack. The app sends its tokens at launch (also when iOS wakes it in the background for a new activity), unregisters on sign-out, and ends any activity whose trip has finished when it next loads trips (in case an end push was missed). Two-phone tests: [ios-test-live-activity.md](ios-test-live-activity.md).
 
 ## Known limits
 

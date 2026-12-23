@@ -50,6 +50,10 @@ check "GET /join/<code> → 200" 200 "$(code "$URL/join/k7pq-m2xd")"
 check "  opens the app with the code" yes "$(body | grep -q '://join?code=K7PQ-M2XD' && echo yes || echo no)"
 check "GET /join/<not a code> → 404" 404 "$(code "$URL/join/not-a-code")"
 
+echo "6. Live Activity push tokens need a session"
+check "POST /v2/push/register without a token → 401" 401 "$(code -X POST -H 'content-type: application/json' --data '{"deviceId":"live-test-1","env":"production","kind":"start","token":"00"}' "$URL/v2/push/register")"
+check "POST /v2/push/unregister with a made-up token → 401" 401 "$(code -X POST -H 'Authorization: Bearer kt2_madeup' -H 'content-type: application/json' --data '{"deviceId":"live-test-1"}' "$URL/v2/push/unregister")"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

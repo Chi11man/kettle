@@ -63,6 +63,8 @@ npx wrangler secret put APPLE_MAPS_KEY_P8      # the whole .p8 file contents
 npx wrangler secret put APPLE_MAPS_KEY_ID
 npx wrangler secret put APPLE_TEAM_ID
 npx wrangler secret put RTT_TOKEN              # optional: trains
+npx wrangler secret put APNS_KEY_P8            # optional, iOS app: the APNs key's whole .p8 file contents
+npx wrangler secret put APNS_KEY_ID            # optional, iOS app: that key's Key ID
 ```
 
 Deploy:

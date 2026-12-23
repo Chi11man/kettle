@@ -1,0 +1,69 @@
+# Testing the Live Activity on two phones (needs real phones and APNs)
+
+Push-to-start, Live Activity pushes and the Dynamic Island only work on real phones with a TestFlight build, so none of this runs in CI. The tests do check that the Worker builds the pushes Apple expects and that the app decodes them (`fixtures/live-activity.json`).
+
+**Traveller** is the phone making the trip; **watcher** is the other one. Both are signed in to the same household (docs/ios-test-households.md) and on a TestFlight build with M4.
+
+## Before you start (once)
+
+- [ ] Push Notifications is on for the `com.callum.kettle` App ID, and the Codemagic log's *Report signing capabilities* step says **Push production** for the app's profile (docs/ios-build.md).
+- [ ] An APNs key exists, and the Worker has `APNS_KEY_P8` and `APNS_KEY_ID` (`npx wrangler secret put …`), with `APPLE_TEAM_ID` already set. Then `npm run deploy`.
+- [ ] `scripts/live-v2-test.sh <worker url>`: section 6 passes (push registration needs a session).
+- [ ] On **both** phones, open Two Sugars once after installing the M4 build (that registers the phone). Settings → Two Sugars → **Live Activities** is on (and **More Frequent Updates**).
+- [ ] In a second terminal, keep `npx wrangler tail` running. It shows `APNs start: …` / `APNs update: …` lines only when a push fails, with Apple's reason.
+
+## 1. Start: the watcher doesn't open anything (a short walk)
+
+- [ ] Watcher: lock the phone and put it down. Don't open Two Sugars.
+- [ ] Traveller: **Go somewhere** → a place 5–10 minutes' walk away → **Walk** → **Go**.
+- [ ] Watcher, within a few seconds: an alert, **"\<name\>'s heading to \<place\>"** (or **"…heading home"**) with the window, and a Live Activity on the Lock Screen:
+  - [ ] **Left**: a mint ring with the window's start inside it (e.g. `18:12`), barely filled.
+  - [ ] **Right**: **\<name\> · \<place\>**, the window in large type (`18:12–18:16`), and **On the way**.
+  - [ ] **Bottom**: the mint road bar. Deep teal ground, white text.
+- [ ] Watcher, unlocked, on the Home Screen (iPhones with a Dynamic Island):
+  - [ ] **Compact**: the ring on the left, `18:12–16` on the right.
+  - [ ] **Long-press** it, for the expanded view: the ring, **\<name\> · \<place\>**, the big window, a mode icon, the status and the road bar.
+  - [ ] With another app's Live Activity running too (a timer from Clock, say), the **minimal** view: just the ring.
+- [ ] Over the walk, without any update arriving, the ring and the bar fill a little more each time you look. They're full at the window's start.
+- [ ] The traveller's own phone shows **no** Live Activity for their own trip.
+
+## 2. Updates
+
+- [ ] When the traveller's window changes (it narrows as the walk goes on), the watcher's Live Activity shows the new window within a minute or so, with the screen locked and the app closed.
+- [ ] Pull up the watcher's app: **On the way** shows the same window as the Live Activity.
+
+## 3. End on arrival
+
+- [ ] The traveller arrives (automatically, or with **I've arrived**). The watcher's Live Activity changes to **Arrived 18:15**, with a full mint ring and a tick.
+- [ ] About **5 minutes** later it leaves the Lock Screen by itself.
+
+## 4. End at once on cancel
+
+- [ ] Traveller: start another trip; the watcher gets the Live Activity again (a new one, not the old one back).
+- [ ] Traveller: **Cancel trip** → confirm. The watcher's Live Activity disappears straight away.
+
+## 5. A drive, and running late
+
+- [ ] Passenger or driver *before setting off*: a **Drive** trip. Watcher: the alert and the Live Activity, the car icon in the expanded view.
+- [ ] If you're held up past the window's end without a new window (e.g. stop for a few minutes just before arriving): the watcher's status turns **Running late** in amber, and the ring and the compact window turn amber, with no push needed (the stale date does it).
+- [ ] When a new window arrives, it goes back to mint.
+
+## 6. Both travelling, and other places
+
+- [ ] Both phones start trips at once: each shows a Live Activity for the **other's** trip only.
+- [ ] **StandBy** (watcher on charge, on its side, locked): the Live Activity shows large, readable.
+- [ ] **Apple Watch** (if paired with the watcher): the Smart Stack shows a small ring with **\<name\> · \<place\>** and the window.
+
+## 7. Edge cases
+
+- [ ] **Watcher's app swiped away** before the traveller sets off: the Live Activity still starts, and still updates (iOS briefly wakes the app to send the activity's token). If it starts but **never updates**, note it: that's the one case the design can't cover without the app (`wrangler tail` shows nothing, because the Worker is waiting for the token).
+- [ ] **Watcher offline at the end** (airplane mode when the traveller arrives, then back on): the activity may stay. Open Two Sugars: it ends itself within a moment (the app checks the trips).
+- [ ] **Sign out on the watcher** mid-trip: its Live Activity goes at once, and the traveller's next update doesn't bring it back.
+- [ ] **Traveller leaves the household** mid-trip: the watcher's Live Activity goes at once.
+
+## What to send back
+
+- Screenshots: Lock Screen banner, compact, expanded and minimal Dynamic Island, and running late, if you can catch it.
+- Whether the ring and bar **filled over time** by themselves. If they stay empty or full, the system's timer progress view isn't drawing in the ring as hoped. That's a small change to a drawn ring.
+- How long the start alert took after **Go**, and the updates after a window change.
+- Any `APNs …` lines from `wrangler tail`.
