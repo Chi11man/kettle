@@ -17,6 +17,7 @@ Everything household-specific lives in the gitignored `config.local.json` (see `
 
 ## Principles
 
+- **Coordinates never leave the phone, and the Worker stores the minimum data needed: names, times and tokens.** Any change that would send or store more needs the user's explicit approval first. (The v1 routes, still running until they're retired, predate this: they receive OwnTracks locations and keep places under the narrower rules below. Don't extend them.)
 - **Hands-free once started.** After starting a trip in the app, everything (ETA updates, arrival) is automatic.
 - **The Worker does the work.** The app sends minimal input (a saved place, a mode, where the phone is) and gets back ready-to-use text.
 - **Location privacy (agreed by both users):** OwnTracks sends locations to the Worker. The Worker
