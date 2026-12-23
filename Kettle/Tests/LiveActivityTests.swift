@@ -8,10 +8,11 @@ struct LiveActivityTests {
     struct Fixture: Decodable {
         let attributes: KettleTripAttributes
         let contentState: LiveTripState
+        let lateTrain: LiveTripState
         let arrived: LiveTripState
         let noWindow: LiveTripState
         enum CodingKeys: String, CodingKey {
-            case attributes, contentState = "content-state", arrived = "arrived-content-state", noWindow = "no-window-content-state"
+            case attributes, contentState = "content-state", lateTrain = "late-train-content-state", arrived = "arrived-content-state", noWindow = "no-window-content-state"
         }
     }
 
@@ -56,6 +57,15 @@ struct LiveActivityTests {
         #expect(past.tone == .late)
         let inWindow = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(55))
         #expect(inWindow.tone == .onTheWay)
+    }
+
+    @Test("A late train is amber, says how late, and still fills its ring")
+    func lateTrain() {
+        let d = LiveTripDisplay(attributes: fixture.attributes, state: fixture.lateTrain, isStale: false, now: at(10))
+        #expect(d.tone == .late)
+        #expect(d.status == "5 min late · Platform 3")
+        #expect(d.progress == at(0)...at(40))
+        #expect(fixture.contentState.late == nil) // other trips don't carry the field
     }
 
     @Test func arrivedAndCancelled() {

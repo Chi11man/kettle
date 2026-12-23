@@ -71,6 +71,9 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         guard wanted != precision else { return }
         precision = wanted
         switch wanted {
+        case .far:
+            manager.desiredAccuracy = kCLLocationAccuracyKilometer
+            manager.distanceFilter = 1000
         case .low:
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
             manager.distanceFilter = 100

@@ -24,6 +24,8 @@ struct LiveTripState: Codable, Hashable, Sendable {
     var state: TripState
     var statusText: String
     var updatedAt: Double
+    /// A late train (its status line says by how much). Absent otherwise.
+    var late: Bool? = nil
 }
 
 #if canImport(ActivityKit)

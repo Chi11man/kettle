@@ -9,7 +9,8 @@ struct AccountSection: View {
     @State private var newName = ""
     @State private var confirmLeave = false
     @State private var confirmDelete = false
-    @State private var testPushResult: String?
+    @AppStorage(DebugSection.key) private var showsTesting = false
+    @State private var taps = 0
 
     var body: some View {
         Section {
@@ -27,15 +28,16 @@ struct AccountSection: View {
                     await session.signOut()
                 }
             }
-            Button("Send me a test Live Activity") {
-                Task { testPushResult = await session.sendTestLiveActivity() }
-            }
             Button("Delete account", role: .destructive) { confirmDelete = true }
         } header: {
             Text("Account")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Signed in with Apple as \(me.user.displayName).")
+                    .onTapGesture { // five taps show or hide the testing tools
+                        taps += 1
+                        if taps >= 5 { taps = 0; showsTesting.toggle() }
+                    }
                 // Debug: whether the Worker can start Live Activities on this phone.
                 Text(pushStatus.summary)
                     .foregroundStyle(pushStatus.isRegistered ? Color.secondary : Color.orange)
@@ -45,11 +47,6 @@ struct AccountSection: View {
             }
         }
         .disabled(session.isBusy)
-        .alert("Test Live Activity", isPresented: Binding(get: { testPushResult != nil }, set: { if !$0 { testPushResult = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(testPushResult ?? "")
-        }
         .alert("Your name", isPresented: $renaming) {
             TextField("First name", text: $newName)
             Button("Save") { Task { await session.rename(to: newName) } }
@@ -78,6 +75,7 @@ struct AccountSection: View {
         } message: {
             Text("This takes you out of your household and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
         }
+        if showsTesting { DebugSection() }
     }
 
     private var pushStatus: PushStatus { session.liveActivities.status }

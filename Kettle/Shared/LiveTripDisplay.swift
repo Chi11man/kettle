@@ -32,11 +32,13 @@ struct LiveTripDisplay: Equatable, Sendable {
         switch state.state {
         case .arrived: tone = .arrived
         case .cancelled: tone = .cancelled
-        case .enRoute: tone = isStale || pastWindow ? .late : .onTheWay
+        case .enRoute: tone = isStale || pastWindow || state.late == true ? .late : .onTheWay
         }
-        status = tone == .late ? "Running late" : state.statusText
+        // A late train's own words say more: "5 min late".
+        status = tone == .late && state.late != true ? "Running late" : state.statusText
 
-        if tone == .onTheWay, let early = state.etaEarly, early > attributes.leftAt {
+        let lateTrain = tone == .late && state.late == true && !isStale && !pastWindow // still making its way
+        if tone == .onTheWay || lateTrain, let early = state.etaEarly, early > attributes.leftAt {
             progress = Date(timeIntervalSince1970: attributes.leftAt)...Date(timeIntervalSince1970: early)
         } else {
             progress = nil

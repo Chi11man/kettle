@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Where to (a saved place, or "Somewhere else…") and how (Drive, Walk, Transit). Train comes later.
+/// How (Drive, Walk, Transit, Train), then where to: a saved place or "Somewhere else…", or for a train, which one.
 struct StartTripView: View {
     @Environment(TripController.self) private var trips
     @Environment(\.dismiss) private var dismiss
@@ -8,11 +8,34 @@ struct StartTripView: View {
     @State private var destination: Destination?
     @State private var mode: TravelMode = .drive
 
-    static let modes: [TravelMode] = [.drive, .walk, .transit]
+    // Train
+    @State private var from: Station?
+    @State private var train: TrainDeparture?
+    @State private var to: Station?
+    @State private var finalLegOn = false
+    @State private var finalLegPlace: SavedPlace?
+    @State private var finalLegMode: TravelMode = .walk
+    @AppStorage(FinalLeg.minutesKey) private var finalLegMinutes = FinalLeg.defaultMinutes
+
+    private var placesOnMap: [SavedPlace] { places.filter(\.isOnMap) }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("How?") {
+                    Picker("Mode", selection: $mode) {
+                        ForEach(TravelMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                if mode == .train {
+                    TrainSections(from: $from, train: $train, to: $to, finalLegOn: $finalLegOn,
+                                  finalLegPlace: $finalLegPlace, finalLegMode: $finalLegMode, places: placesOnMap)
+                } else {
                 Section("Where to?") {
                     ForEach(places.filter(\.isOnMap)) { place in
                         Button {
@@ -41,19 +64,16 @@ struct StartTripView: View {
                         }
                     }
                 }
-
-                Section("How?") {
-                    Picker("Mode", selection: $mode) {
-                        ForEach(Self.modes, id: \.self) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                 }
 
                 Section {
                     Button {
+                        if mode == .train {
+                            guard let choice = trainChoice else { return }
+                            dismiss()
+                            Task { await trips.start(train: choice) }
+                            return
+                        }
                         guard let destination else { return }
                         let chosenMode = mode
                         dismiss()
@@ -61,9 +81,11 @@ struct StartTripView: View {
                     } label: {
                         Text("Go").frame(maxWidth: .infinity).font(.headline)
                     }
-                    .disabled(destination == nil)
+                    .disabled(mode == .train ? trainChoice == nil : destination == nil)
                 } footer: {
-                    Text("Your location is used on this phone only, while the trip is under way. The others see where you're going and when you'll arrive.")
+                    Text(mode == .train
+                        ? "The others see where you're going, when you'll arrive and how the train is running."
+                        : "Your location is used on this phone only, while the trip is under way. The others see where you're going and when you'll arrive.")
                 }
             }
             .navigationTitle("New trip")
@@ -74,6 +96,9 @@ struct StartTripView: View {
             }
             .onAppear {
                 places = PlaceStore.onThisPhone.load()
+                if finalLegPlace == nil {
+                    finalLegPlace = placesOnMap.first { $0.name.lowercased() == "home" } ?? placesOnMap.first
+                }
             }
         }
     }
@@ -82,7 +107,25 @@ struct StartTripView: View {
         guard let latitude = place.latitude, let longitude = place.longitude,
               let name = DisplayName.shortened(place.name) else { return }
         destination = Destination(name: name, coordinate: Coordinate(latitude: latitude, longitude: longitude))
-        mode = Self.modes.contains(place.mode) ? place.mode : .transit // a train place: Transit until trains come
+        mode = place.mode
+        if place.mode == .train { // its usual way is by train: pick one, then on to the place
+            finalLegPlace = place
+            finalLegMode = place.lastLeg == .drive ? .drive : .walk
+            finalLegOn = true
+        }
+    }
+
+    /// Complete once a train and a stop are picked (and, with a final leg, a place).
+    private var trainChoice: TrainChoice? {
+        guard let from, let train, let to else { return nil }
+        var leg: FinalLeg?
+        if finalLegOn {
+            guard let place = finalLegPlace, let latitude = place.latitude, let longitude = place.longitude,
+                  let name = DisplayName.shortened(place.name) else { return nil }
+            let end = Destination(name: name, coordinate: Coordinate(latitude: latitude, longitude: longitude))
+            leg = FinalLeg(place: end, mode: finalLegMode, minutes: finalLegMinutes)
+        }
+        return TrainChoice(serviceId: train.serviceId, runDate: train.runDate, from: from, to: to, finalLeg: leg)
     }
 }
 

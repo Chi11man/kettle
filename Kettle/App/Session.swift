@@ -23,6 +23,8 @@ final class Session {
     var pendingInviteCode: String?
     /// The household's trips (`GET /v2/trips`), this person's own included (`mine`).
     private(set) var trips: [SharedTrip] = []
+    /// When `trips` last came from the Worker (Unix seconds). nil: not yet, so an empty list means nothing.
+    private(set) var tripsLoadedAt: Double?
 
     /// The Worker's address, from this build's Info.plist. nil: the app can't do anything.
     let server: URL?
@@ -163,13 +165,14 @@ final class Session {
         guard let api = tripAPI(), case .signedIn(let me) = phase, me.household != nil else { return }
         do {
             trips = try await api.trips().trips
+            tripsLoadedAt = Date().timeIntervalSince1970
             await liveActivities.endFinished(given: trips)
         } catch APIError.unauthorised {
             signedOutElsewhere()
         } catch {}
     }
 
-    /// Account → Send me a test Live Activity: the Worker pushes one to this person's own phones.
+    /// Testing → Send me a test Live Activity: the Worker pushes one to this person's own phones.
     /// Returns what to show (Apple's answer per phone, or why it couldn't be sent).
     func sendTestLiveActivity() async -> String {
         guard let api = tripAPI() else { return APIError.unauthorised.localizedDescription }
@@ -222,6 +225,7 @@ final class Session {
         api?.token = nil
         pendingSignIn = nil
         trips = []
+        tripsLoadedAt = nil
         phase = .signedOut
     }
 }

@@ -49,7 +49,8 @@ struct ActiveTrip: Codable, Equatable, Sendable {
 
 /// How hard the phone's location works during a trip.
 enum LocationPrecision: Sendable {
-    case low, approach, doorstep
+    /// `far`: on a train, miles from the final leg.
+    case far, low, approach, doorstep
 }
 
 /// When to recompute and send. Arrival has its own, stricter rules (Arrival.swift).
@@ -71,6 +72,17 @@ enum TripRules {
     static func precision(_ trip: ActiveTrip, at fix: LocationFix) -> LocationPrecision {
         let distance = fix.coordinate.distance(to: trip.destination.coordinate)
         if distance <= 2 * ArrivalRules.radius(for: trip.mode) { return .doorstep }
+        return distance <= approachRadius ? .approach : .low
+    }
+
+    /// On a train with a final leg, location only matters near the destination. iOS won't let it start in the
+    /// background, so it runs from the start, as coarsely as it can.
+    static let trainFarRadius: Double = 5000
+
+    static func precision(_ leg: FinalLeg, at fix: LocationFix) -> LocationPrecision {
+        let distance = fix.coordinate.distance(to: leg.place.coordinate)
+        if distance > trainFarRadius { return .far }
+        if distance <= 2 * ArrivalRules.radius(for: leg.mode) { return .doorstep }
         return distance <= approachRadius ? .approach : .low
     }
 

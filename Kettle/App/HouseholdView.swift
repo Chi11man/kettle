@@ -18,6 +18,8 @@ struct HouseholdView: View {
                     switch trips.phase {
                     case .active(let trip):
                         MyTripCard(trip: trip)
+                    case .train(let trip):
+                        MyTrainCard(trip: trip)
                     case .starting:
                         HStack {
                             ProgressView()
@@ -68,10 +70,12 @@ struct HouseholdView: View {
                 }
 
                 PlacesSection()
+                TrainSettingsSection()
                 AccountSection(me: me)
             }
             .navigationTitle(household.name)
             .refreshable { await session.refresh() }
+            .onChange(of: session.tripsLoadedAt) { trips.syncTrain() }
             .sheet(item: $invite) { InviteView(invite: $0) }
             .sheet(isPresented: $startingTrip) { StartTripView() }
             .task {

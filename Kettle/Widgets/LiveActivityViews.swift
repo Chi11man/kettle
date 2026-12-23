@@ -42,7 +42,7 @@ struct TripRing: View {
                 EmptyView()
             }
             .progressViewStyle(.circular)
-            .tint(LivePalette.mint)
+            .tint(LivePalette.accent(display.tone))
         } else {
             switch display.tone {
             case .arrived, .late:
@@ -81,7 +81,7 @@ struct RoadBar: View {
                 EmptyView()
             }
             .progressViewStyle(.linear)
-            .tint(LivePalette.mint)
+            .tint(LivePalette.accent(display.tone))
         } else {
             Capsule()
                 .fill(display.tone == .cancelled ? LivePalette.track : LivePalette.accent(display.tone))
@@ -99,6 +99,7 @@ struct StatusLine: View {
             .font(.subheadline.weight(display.tone == .late ? .semibold : .regular))
             .foregroundStyle(display.tone == .late ? LivePalette.amber : LivePalette.quiet)
             .lineLimit(1)
+            .minimumScaleFactor(0.8) // "12 min late · Platform 10"
     }
 }
 

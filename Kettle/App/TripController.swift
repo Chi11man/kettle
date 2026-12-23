@@ -9,6 +9,8 @@ final class TripController {
         case idle
         case starting
         case active(ActiveTrip)
+        /// On a train the Worker is following.
+        case train(TrainTrip)
     }
 
     private(set) var phase: Phase = .idle
@@ -25,6 +27,9 @@ final class TripController {
     @ObservationIgnored private var recomputing = false
     @ObservationIgnored private var finishing = false
     @ObservationIgnored private var arrival: ArrivalCheck?
+    @ObservationIgnored private let trainStore = TrainTripStore.onThisPhone
+    @ObservationIgnored private var trainWatch: Task<Void, Never>?
+    @ObservationIgnored private var lookingCloser = false
 
     init(session: Session) {
         self.session = session
@@ -35,6 +40,7 @@ final class TripController {
             feed.start(mode: saved.mode)
         } else {
             store.clear()
+            if let train = trainStore.load() { begin(train) }
         }
     }
 
@@ -73,9 +79,108 @@ final class TripController {
         }
     }
 
+    // MARK: Trains
+
+    /// The Worker follows the train from here. Location is used only with a final leg, to see the traveller home.
+    func start(train choice: TrainChoice) async {
+        guard phase == .idle, let api = session.tripAPI() else { return }
+        phase = .starting
+        lastFinish = nil
+        do {
+            if choice.finalLeg != nil {
+                guard await feed.requestPermission() else { throw TripProblem.noPermission }
+                preciseLocationOff = !feed.isPrecise
+            }
+            begin(TrainTrip(try await api.startTrain(choice), finalLeg: choice.finalLeg))
+            await session.refreshTrips()
+        } catch {
+            phase = .idle
+            report(error)
+        }
+    }
+
+    /// Testing: a made-up train (the server must allow it).
+    func startReplay(_ scenario: ReplayScenario) async {
+        guard phase == .idle, let api = session.tripAPI() else { return }
+        phase = .starting
+        lastFinish = nil
+        do {
+            begin(TrainTrip(try await api.startReplay(scenario), finalLeg: nil))
+            await session.refreshTrips()
+        } catch {
+            phase = .idle
+            report(error)
+        }
+    }
+
+    private func begin(_ trip: TrainTrip) {
+        arrival = nil
+        lookingCloser = false
+        phase = .train(trip)
+        trainStore.save(trip)
+        if let leg = trip.finalLeg {
+            feed.start(mode: .train)
+            feed.use(.far)
+            arrival = ArrivalCheck(destination: leg.place.coordinate, mode: leg.mode)
+        }
+        // While the app is running (in the background too, with a final leg): notice when the trip is over, so
+        // location never outlives it.
+        trainWatch?.cancel()
+        trainWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                await self.session.refreshTrips()
+                self.syncTrain()
+                self.lookCloserIfDue()
+            }
+        }
+    }
+
+    /// Takes the train trip's latest from the household's trips.
+    func syncTrain() {
+        guard case .train(let trip) = phase, !finishing else { return }
+        switch trip.update(from: session.trips, loadedAt: session.tripsLoadedAt) {
+        case .keep: break
+        case .changed(let latest):
+            phase = .train(latest)
+            trainStore.save(latest)
+        case .finished(let message):
+            stopLocally()
+            lastFinish = message
+        }
+    }
+
+    /// The train is due in: from here on, a short walk matters. The coarse setting reports only every kilometre,
+    /// so waiting for its next fix could miss the whole final leg.
+    private func lookCloserIfDue() {
+        guard case .train(let trip) = phase, trip.finalLeg != nil, !lookingCloser,
+              trip.arrivalCounts(at: Date().timeIntervalSince1970) else { return }
+        lookingCloser = true
+        feed.use(.low)
+    }
+
+    private func receivedOnTrain(_ fix: LocationFix, trip: TrainTrip) {
+        guard let leg = trip.finalLeg else { return }
+        // Before the train is due in, nothing finer is needed: the front door doesn't count yet.
+        guard trip.arrivalCounts(at: fix.time) else { return feed.use(.far) }
+        feed.use(TripRules.precision(leg, at: fix))
+        guard var check = arrival else { return }
+        let step = check.observe(fix)
+        arrival = check
+        guard case .askETA(let from) = step else { return }
+        Task {
+            let seconds = await JourneyTime.seconds(from: from, to: leg.place.coordinate, mode: ArrivalRules.etaMode(for: leg.mode))
+            guard ArrivalRules.etaConfirms(seconds), case .train(let current) = phase, current.leftAt == trip.leftAt,
+                  arrival?.isInside == true else { return }
+            await finish(arrived: true)
+        }
+    }
+
     // MARK: Under way
 
     private func received(_ fix: LocationFix) {
+        if case .train(let trip) = phase { return receivedOnTrain(fix, trip: trip) }
         guard let trip = activeTrip else { return }
         feed.use(TripRules.precision(trip, at: fix))
         var check = arrival ?? ArrivalCheck(trip: trip)
@@ -140,7 +245,13 @@ final class TripController {
     func cancel() async { await finish(arrived: false) }
 
     private func finish(arrived: Bool) async {
-        guard let trip = activeTrip, !finishing, let api = session.tripAPI() else { return }
+        let name: String
+        switch phase {
+        case .active(let trip): name = trip.destination.name
+        case .train(let trip): name = trip.destinationName
+        case .idle, .starting: return
+        }
+        guard !finishing, let api = session.tripAPI() else { return }
         finishing = true
         defer { finishing = false }
         do {
@@ -156,7 +267,7 @@ final class TripController {
         }
         stopLocally()
         let at = TripMath.formatTime(Date().timeIntervalSince1970)
-        lastFinish = arrived ? "Arrived at \(trip.destination.name) \(at)" : "Trip to \(trip.destination.name) cancelled"
+        lastFinish = arrived ? "Arrived at \(name) \(at)" : "Trip to \(name) cancelled"
         await session.refreshTrips()
     }
 
@@ -165,6 +276,9 @@ final class TripController {
         feed.stop()
         arrival = nil
         store.clear()
+        trainStore.clear()
+        trainWatch?.cancel()
+        trainWatch = nil
         phase = .idle
     }
 
