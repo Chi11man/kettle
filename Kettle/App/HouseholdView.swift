@@ -5,11 +5,46 @@ struct HouseholdView: View {
     let me: Me
     let household: Household
     @Environment(Session.self) private var session
+    @Environment(TripController.self) private var trips
     @State private var invite: Invite?
+    @State private var startingTrip = false
+
+    private var othersTrips: [SharedTrip] { session.trips.filter { $0.mine != true } }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    switch trips.phase {
+                    case .active(let trip):
+                        MyTripCard(trip: trip)
+                    case .starting:
+                        HStack {
+                            ProgressView()
+                            Text("Working out when you'll arrive…").foregroundStyle(.secondary)
+                        }
+                    case .idle:
+                        Button {
+                            startingTrip = true
+                        } label: {
+                            Label("Go somewhere", systemImage: "location.fill")
+                                .font(.headline)
+                        }
+                        if let finish = trips.lastFinish {
+                            Text(finish).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Your trip")
+                }
+
+                Section("On the way") {
+                    if othersTrips.isEmpty {
+                        Text("No one else is travelling.").foregroundStyle(.secondary)
+                    }
+                    ForEach(othersTrips) { SharedTripCard(trip: $0) }
+                }
+
                 Section {
                     ForEach(household.members) { member in
                         HStack {
@@ -38,12 +73,29 @@ struct HouseholdView: View {
             .navigationTitle(household.name)
             .refreshable { await session.refresh() }
             .sheet(item: $invite) { InviteView(invite: $0) }
+            .sheet(isPresented: $startingTrip) { StartTripView() }
+            .task {
+                // While this screen is open: the others' trips every 30 s (the Live Activity comes later).
+                while !Task.isCancelled {
+                    await session.refreshTrips()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+            .alert("Trip", isPresented: tripErrorShown) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(trips.errorMessage ?? "")
+            }
             .alert("You're already in \(household.name)", isPresented: pendingInviteShown) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("To join another household, leave this one first, then open the invite link again.")
             }
         }
+    }
+
+    private var tripErrorShown: Binding<Bool> {
+        Binding(get: { trips.errorMessage != nil }, set: { if !$0 { trips.errorMessage = nil } })
     }
 
     private var pendingInviteShown: Binding<Bool> {

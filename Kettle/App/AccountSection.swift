@@ -4,6 +4,7 @@ import SwiftUI
 struct AccountSection: View {
     let me: Me
     @Environment(Session.self) private var session
+    @Environment(TripController.self) private var trips
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmLeave = false
@@ -18,7 +19,13 @@ struct AccountSection: View {
             if let household = me.household {
                 Button("Leave \(household.name)", role: .destructive) { confirmLeave = true }
             }
-            Button("Sign out") { Task { await session.signOut() } }
+            Button("Sign out") {
+                Task {
+                    await trips.cancel() // a trip under way ends first, so the others don't wait on it
+                    trips.stopLocally()
+                    await session.signOut()
+                }
+            }
             Button("Delete account", role: .destructive) { confirmDelete = true }
         } header: {
             Text("Account")
@@ -34,12 +41,23 @@ struct AccountSection: View {
             Text("What people in your household see.")
         }
         .confirmationDialog(leaveTitle, isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { Task { await session.leaveHousehold() } }
+            Button("Leave", role: .destructive) {
+                Task {
+                    await trips.cancel()
+                    trips.stopLocally()
+                    await session.leaveHousehold()
+                }
+            }
         } message: {
             Text(leaveMessage)
         }
         .confirmationDialog("Delete your \(Config.appName) account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete account", role: .destructive) { Task { await session.deleteAccount() } }
+            Button("Delete account", role: .destructive) {
+                Task {
+                    trips.stopLocally() // the account's trip is deleted with it
+                    await session.deleteAccount()
+                }
+            }
         } message: {
             Text("This takes you out of your household and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
         }
