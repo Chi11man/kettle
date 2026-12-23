@@ -4,6 +4,10 @@ name = "{{workerName}}"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
+# Served at https://<name>.<your-subdomain>.workers.dev, with no extra public URL for each uploaded version.
+workers_dev = true
+preview_urls = false
+
 # The /go web app's files are bundled in: page and script as text, icons as binary.
 [[rules]]
 type = "Text"
