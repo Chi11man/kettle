@@ -17,11 +17,11 @@ enum APIError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noServer: "This build of Kettle doesn't know its server address."
+        case .noServer: "This build of \(Config.appName) doesn't know its server address."
         case .unauthorised: "You've been signed out. Sign in again."
         case .nameNeeded: "Choose the name others will see."
         case .refused(_, let message, _): message
-        case .unreachable: "Can't reach Kettle. Check your connection and try again."
+        case .unreachable: "Can't reach \(Config.appName). Check your connection and try again."
         case .unexpected: "Something went wrong. Try again."
         }
     }
@@ -139,7 +139,7 @@ struct KettleAPI: Sendable {
         // A 401 with a reason is a refused Apple sign-in; without one, the session token isn't valid.
         if http.statusCode == 401, error?.reason == nil { throw APIError.unauthorised }
         throw APIError.refused(status: http.statusCode,
-                               message: error?.error ?? "Kettle answered \(http.statusCode). Try again.",
+                               message: error?.error ?? "The server answered \(http.statusCode). Try again.",
                                reason: error?.reason)
     }
 }

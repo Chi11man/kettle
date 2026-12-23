@@ -19,6 +19,7 @@ describe("GET /join/<code>: the invite link's page", () => {
     const html = await res.text();
     expect(html).toContain("K7PQ-M2XD");
     expect(html).toContain('href="com.example.kettle://join?code=K7PQ-M2XD"');
+    expect(html).toContain("Open in Two Sugars");
   });
 
   it("is locked down: no scripts, not cached, not indexed, no referrer", async () => {

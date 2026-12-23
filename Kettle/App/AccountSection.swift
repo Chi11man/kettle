@@ -38,10 +38,10 @@ struct AccountSection: View {
         } message: {
             Text(leaveMessage)
         }
-        .confirmationDialog("Delete your Kettle account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete your \(Config.appName) account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) { Task { await session.deleteAccount() } }
         } message: {
-            Text("This takes you out of your household and deletes your account and trips from Kettle's server. Saved places on this phone stay until you delete them.")
+            Text("This takes you out of your household and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
         }
     }
 

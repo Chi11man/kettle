@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import codemagic from "../codemagic.yaml?raw";
 import projectYml from "../Kettle/project.yml?raw";
+import configSwift from "../Kettle/Shared/Config.swift?raw";
 import bundle from "../Kettle/Widgets/KettleWidgetsBundle.swift?raw";
 
 // The iOS app can't be built on every machine, so check the settings that signing and TestFlight depend on.
@@ -23,6 +24,11 @@ describe("iOS project (Kettle/project.yml)", () => {
     const widgets = projectYml.slice(projectYml.indexOf("KettleWidgets:\n    type"), projectYml.indexOf("KettleTests:\n    type"));
     expect(widgets).not.toMatch(/- Core/);
     expect(projectYml.match(/- Core\b/g)).toHaveLength(2); // the app and the tests
+  });
+
+  it("shows as Two Sugars on the Home Screen, the same name the app and the invite page use", () => {
+    expect(projectYml.match(/CFBundleDisplayName: "Two Sugars"\n/g)).toHaveLength(2);
+    expect(configSwift).toMatch(/static let appName = "Two Sugars"/);
   });
 
   it("declares no non-exempt encryption, so TestFlight builds skip the export-compliance question", () => {

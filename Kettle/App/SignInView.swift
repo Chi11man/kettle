@@ -14,7 +14,7 @@ struct SignInView: View {
             Image(systemName: "clock.badge.checkmark")
                 .font(.system(size: 56))
                 .foregroundStyle(Color.kettleTeal)
-            Text("Kettle")
+            Text(Config.appName)
                 .font(.largeTitle.bold())
             Text("Share when you'll arrive with the people you live with.")
                 .multilineTextAlignment(.center)
@@ -34,7 +34,7 @@ struct SignInView: View {
             .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
             .frame(height: 50)
             .disabled(session.isBusy)
-            Text("Kettle uses your first name, never your email.")
+            Text("\(Config.appName) uses your first name, never your email.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

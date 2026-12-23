@@ -14,6 +14,8 @@ const HEADERS = {
   "cache-control": "no-store",
   "x-robots-tag": "noindex",
 };
+/** The app's name, as on the Home Screen (Kettle/Shared/Config.swift). */
+export const APP_NAME = "Two Sugars";
 const SCHEME = /^[A-Za-z][A-Za-z0-9.+-]{0,154}$/;
 
 const escapeHtml = (s: string) =>
@@ -44,16 +46,16 @@ export function joinPage(rawCode: string, env: Env): Response {
   }
   const code = normaliseInviteCode(decoded);
   if (!code) {
-    return page("Kettle invite", `<h1>This invite link isn't valid</h1><p>Ask for a new one.</p>`, 404);
+    return page(`${APP_NAME} invite`, `<h1>This invite link isn't valid</h1><p>Ask for a new one.</p>`, 404);
   }
   const scheme = appScheme(env);
   const open = scheme
-    ? `<p><a class="button" href="${escapeHtml(`${scheme}://join?code=${code}`)}">Open in Kettle</a></p>`
+    ? `<p><a class="button" href="${escapeHtml(`${scheme}://join?code=${code}`)}">Open in ${APP_NAME}</a></p>`
     : "";
   return page(
-    "Kettle invite",
-    `<h1>You're invited to a Kettle household</h1><div class="code">${escapeHtml(code)}</div>${open}
-<p>Or open Kettle, sign in, and enter this code. It works once, within 48 hours of being made.</p>`,
+    `${APP_NAME} invite`,
+    `<h1>You're invited to a household on ${APP_NAME}</h1><div class="code">${escapeHtml(code)}</div>${open}
+<p>Or open ${APP_NAME}, sign in, and enter this code. It works once, within 48 hours of being made.</p>`,
     200,
   );
 }

@@ -16,7 +16,7 @@ struct InviteView: View {
                 Text("Works once, until \(invite.expiryDate.formatted(date: .abbreviated, time: .shortened)).")
                     .foregroundStyle(.secondary)
                 if let link {
-                    ShareLink(item: link, subject: Text("Join my household on Kettle"), message: Text(message)) {
+                    ShareLink(item: link, subject: Text("Join my household on \(Config.appName)"), message: Text(message)) {
                         Label("Share invite", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.borderedProminent)
@@ -26,7 +26,7 @@ struct InviteView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                Text("They open the link, or enter the code in Kettle after signing in.")
+                Text("They open the link, or enter the code in \(Config.appName) after signing in.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -44,5 +44,5 @@ struct InviteView: View {
     }
 
     private var link: URL? { session.server.map { InviteCode.shareURL(code: invite.code, server: $0) } }
-    private var message: String { "Join my household on Kettle. Code: \(invite.code)" }
+    private var message: String { "Join my household on \(Config.appName). Code: \(invite.code)" }
 }

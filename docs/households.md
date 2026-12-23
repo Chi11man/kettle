@@ -34,7 +34,7 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText? }` | `{ trip }` (starts or updates; keeps `leftAt`) |
 | `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
-| `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Kettle** button (`<bundle id>://join?code=…`). It never looks the code up. |
+| `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
 | `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
 
 A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).
@@ -64,7 +64,7 @@ It checks:
 - a junk Apple token gets 401 `malformed`
 - a well-formed token naming a key Apple doesn't have gets 401 `unknownKey`. That proves the Worker can fetch Apple's keys; a 503 means it couldn't.
 - sign-in is rate-limited (a 429 within 15 quick attempts)
-- the invite link page answers, with an Open in Kettle button for the code, and refuses non-codes
+- the invite link page answers, with an Open in Two Sugars button for the code, and refuses non-codes
 
 The same by hand:
 

@@ -8,7 +8,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if session.server == nil {
-                ContentUnavailableView("Kettle can't start", systemImage: "exclamationmark.triangle",
+                ContentUnavailableView("\(Config.appName) can't start", systemImage: "exclamationmark.triangle",
                                        description: Text(APIError.noServer.localizedDescription))
             } else {
                 switch session.phase {
@@ -26,7 +26,7 @@ struct RootView: View {
                     }
                 case .unavailable(let message):
                     ContentUnavailableView {
-                        Label("Can't reach Kettle", systemImage: "wifi.slash")
+                        Label("Can't reach \(Config.appName)", systemImage: "wifi.slash")
                     } description: {
                         Text(message)
                     } actions: {
@@ -39,7 +39,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active { Task { await session.refresh() } } // e.g. someone joined meanwhile
         }
-        .alert("Kettle", isPresented: errorShown) {
+        .alert(Config.appName, isPresented: errorShown) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.errorMessage ?? "")

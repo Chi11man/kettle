@@ -2,6 +2,8 @@ import Foundation
 
 /// App-wide constants. Window margins mirror the Worker's src/tripMath.ts; fixtures/trip-math.json keeps them in step.
 enum Config {
+    /// The name people see (Home Screen, sign-in, invites). "Kettle" remains the project's and the web app's name.
+    static let appName = "Two Sugars"
     static let appGroup = "group.com.callum.kettle"
     static let timeZone = TimeZone(identifier: "Europe/London")!
     static let maxDestinationNameLength = 30
