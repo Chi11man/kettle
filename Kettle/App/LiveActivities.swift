@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import UserNotifications
+#if canImport(UIKit)
+import UIKit
+#endif
 #if canImport(ActivityKit)
 // Activity isn't Sendable; everything here stays on the main actor, so its checks are relaxed for this module.
 @preconcurrency import ActivityKit
@@ -22,6 +25,8 @@ final class LiveActivities {
     /// The latest tokens, so they can be sent again after signing in (the token streams only report changes).
     @ObservationIgnored private var startToken: Data?
     @ObservationIgnored private var activityTokens: [String: (token: Data, travellerId: String, leftAt: Double)] = [:]
+    /// Activities whose latest token the Worker hasn't accepted yet: tried again whenever the app has a connection.
+    @ObservationIgnored private var unsent: Set<String> = []
     @ObservationIgnored private var watched: Set<String> = []
     /// The session the tokens were last sent with: a new sign-in sends them again.
     @ObservationIgnored private var sentWithSession: String?
@@ -37,13 +42,13 @@ final class LiveActivities {
         status.signedIn = true
         listen()
         askForNotifications()
-        guard let api = api(), api.token != sentWithSession else { return }
+        guard let api = api() else { return }
+        let newSession = api.token != sentWithSession
         sentWithSession = api.token
+        if newSession { unsent.formUnion(activityTokens.keys) }
         Task {
-            if let startToken { await sendStartToken(startToken, with: api) }
-            for entry in activityTokens.values {
-                try? await api.registerActivity(entry.token, travellerId: entry.travellerId, leftAt: entry.leftAt, device: device)
-            }
+            if newSession || status.sent != .done, let startToken { await sendStartToken(startToken, with: api) }
+            for id in unsent { await sendActivityToken(id) }
         }
     }
 
@@ -117,6 +122,26 @@ final class LiveActivities {
         }
     }
 
+    /// Without this token the Worker can't update or end the activity, so it's worth a few tries. Usually runs in
+    /// the background, just after a push-to-start woke the app: the background task asks iOS for time to finish.
+    private func sendActivityToken(_ id: String) async {
+        #if canImport(UIKit)
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "Live Activity token") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        #endif
+        let device = device
+        await PushRetry.run {
+            // Read again on each try: the token or the session may have changed, or the activity ended.
+            guard let entry = self.activityTokens[id], let api = self.api() else { return }
+            try await api.registerActivity(entry.token, travellerId: entry.travellerId, leftAt: entry.leftAt, device: device)
+            if self.activityTokens[id]?.token == entry.token { self.unsent.remove(id) }
+        }
+    }
+
     /// Notification permission, asked once after sign-in, so the "…'s heading home" alert can sound.
     private func askForNotifications() {
         guard !askedForNotifications else { return }
@@ -135,11 +160,14 @@ final class LiveActivities {
         let leftAt = activity.attributes.leftAt
         Task {
             for await token in activity.pushTokenUpdates {
+                guard travellerId != LiveActivityCleanup.testTravellerId else { continue } // no trip, so no updates
                 activityTokens[id] = (token, travellerId, leftAt)
-                try? await api()?.registerActivity(token, travellerId: travellerId, leftAt: leftAt, device: device)
+                unsent.insert(id)
+                await sendActivityToken(id)
             }
             // The activity ended: its token is no use any more.
             activityTokens[id] = nil
+            unsent.remove(id)
             watched.remove(id)
         }
     }

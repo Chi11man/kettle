@@ -52,6 +52,33 @@ struct PushRegistrationTests {
         #expect(body(request)["deviceId"] as? String == "3f2a9c1e-phone")
     }
 
+    @Test("A lost connection or a server error is tried again; a refusal isn't")
+    @MainActor func retries() async {
+        let quick: [Duration] = [.zero, .zero]
+        var tries = 0
+        #expect(await PushRetry.run(delays: quick) {
+            tries += 1
+            if tries < 3 { throw APIError.unreachable }
+        })
+        #expect(tries == 3)
+
+        tries = 0
+        #expect(await !PushRetry.run(delays: quick) {
+            tries += 1
+            throw APIError.refused(status: 503, message: "", reason: nil)
+        })
+        #expect(tries == 3) // the first try and both retries
+
+        for refusal in [APIError.unauthorised, .refused(status: 403, message: "", reason: nil)] {
+            tries = 0
+            #expect(await !PushRetry.run(delays: quick) {
+                tries += 1
+                throw refusal
+            })
+            #expect(tries == 1)
+        }
+    }
+
     @Test func needsASession() async {
         await #expect(throws: APIError.unauthorised) {
             try await FakeWorker(body: "{}").api(token: nil).registerPushToStart(Data([1]), device: phone)

@@ -66,6 +66,35 @@ extension KettleAPI {
     }
 }
 
+/// Tries a push registration again when the network or the server let it down: a phone just woken by a
+/// push-to-start may not have a connection yet. A refusal (signed out, not in the household) isn't retried.
+enum PushRetry {
+    static let delays: [Duration] = [.seconds(1), .seconds(3), .seconds(8)]
+
+    static func isWorthRetrying(_ error: any Error) -> Bool {
+        switch error {
+        case APIError.unreachable: true
+        case APIError.refused(let status, _, _): status == 429 || status >= 500
+        default: false
+        }
+    }
+
+    /// Runs `action`, retrying after each delay. True once it succeeds.
+    @MainActor @discardableResult
+    static func run(delays: [Duration] = PushRetry.delays, _ action: @MainActor () async throws -> Void) async -> Bool {
+        var remaining = delays[...]
+        while true {
+            do {
+                try await action()
+                return true
+            } catch {
+                guard isWorthRetrying(error), let delay = remaining.popFirst() else { return false }
+                do { try await Task.sleep(for: delay) } catch { return false }
+            }
+        }
+    }
+}
+
 /// Where this phone's Live Activity registration has got to, for the Account screen's debug line.
 /// Each step is filled in as it happens; `summary` names the first thing that's missing.
 struct PushStatus: Equatable, Sendable {
