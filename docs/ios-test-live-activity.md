@@ -10,7 +10,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] An APNs key exists, and the Worker has `APNS_KEY_P8` and `APNS_KEY_ID` (`npx wrangler secret put …`), with `APPLE_TEAM_ID` already set. Then `npm run deploy`.
 - [ ] `scripts/live-v2-test.sh <worker url>`: section 6 passes (push registration needs a session).
 - [ ] On **both** phones, open Two Sugars once after installing the M4 build (that registers the phone). Settings → Two Sugars → **Live Activities** is on (and **More Frequent Updates**).
-- [ ] In a second terminal, keep `npx wrangler tail` running. It shows `APNs start: …` / `APNs update: …` lines only when a push fails, with Apple's reason.
+- [ ] In a second terminal, keep `npx wrangler tail` running. Every push is a line: `APNs start → …`, `APNs update → …`, `APNs end → …`, with Apple's status and, for a refusal, the reason.
 
 ## 0. Check registration first
 
@@ -19,10 +19,10 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
   - *APNs registration failed: …*: the build's push entitlement or the App ID's Push Notifications (see Before you start).
   - *waiting for APNs registration* / *waiting for iOS to give a push-to-start token*: give it a minute, then force-quit and reopen. If it stays there, note which one.
   - *sending to server failed: …*: the Worker refused or couldn't be reached; the message is the Worker's.
-- [ ] `npx wrangler tail` shows **`push register: start token, production, device xxxxxxxx`** once per phone.
+- [ ] `npx wrangler tail` shows **`push register: start token …abcd, production, device xxxxxxxx`** once per phone.
 - [ ] Account → **Send me a test Live Activity**. The alert says *accepted by Apple* for each of your phones; lock the phone and a **Test** Live Activity appears within seconds (it goes by itself after 10 minutes). A *503 … missing APNS_KEY_P8* means the Worker can't push at all (Before you start).
 - [ ] `wrangler tail` lines to look for, on every trip change:
-  - `push decision: trip enRoute (leftAt …): 1 other member(s), 1 device(s), 1 start token(s), 0 update token(s) for this trip`
+  - `push decision: trip enRoute (leftAt …): 1 other member(s), 1 device(s), 1 start token(s)`
   - `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…` (a refusal shows Apple's reason, e.g. `400 BadDeviceToken`)
   - `push skipped (…): APNs isn't configured on the Worker; missing …` means no secret, nothing sent.
 
@@ -45,6 +45,16 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 
 - [ ] When the traveller's window changes (it narrows as the walk goes on), the watcher's Live Activity shows the new window within a minute or so, with the screen locked and the app closed.
 - [ ] Pull up the watcher's app: **On the way** shows the same window as the Live Activity.
+
+In `wrangler tail`, for one trip, in this order:
+
+- [ ] `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…`
+- [ ] Within a few seconds, with the watcher's phone locked: `push register: activity token …wxyz, production, device xxxxxxxx`. **This is the line that makes updates possible.** If it never comes, the watcher's app wasn't woken or couldn't reach the Worker: opening the app sends it.
+- [ ] If the window moved before that token arrived: `APNs update (catch-up) → … 200` straight after it.
+- [ ] On each window change: `APNs update → device xxxxxxxx token …wxyz (production, priority 5): 200 apns-id=…` (priority 10 for a move of 5 minutes or more, or a new status). An unchanged window says `window and state unchanged; nothing sent`.
+- [ ] On arrival or cancel: `APNs end → device xxxxxxxx token …wxyz (production, priority 10): 200 apns-id=…`
+
+A quick check without going far: start a **Walk**, wait for the `push register: activity token` line, then **Cancel trip**. The Live Activity goes at once: that proves the token and the end push. An update needs the window to change, so walk for 5 minutes or so.
 
 ## 3. End on arrival
 
@@ -70,7 +80,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 
 ## 7. Edge cases
 
-- [ ] **Watcher's app swiped away** before the traveller sets off: the Live Activity still starts, and still updates (iOS briefly wakes the app to send the activity's token). If it starts but **never updates**, note it: that's the one case the design can't cover without the app (`wrangler tail` shows nothing, because the Worker is waiting for the token).
+- [ ] **Watcher's app swiped away** before the traveller sets off: the Live Activity still starts, and still updates (iOS briefly wakes the app to send the activity's token). If it starts but **never updates**, note it: that's the one case the design can't cover without the app (`wrangler tail` says `activity started, no update token`). Opening the app sends the token, and the Worker catches up at once.
 - [ ] **Watcher offline at the end** (airplane mode when the traveller arrives, then back on): the activity may stay. Open Two Sugars: it ends itself within a moment (the app checks the trips).
 - [ ] **Sign out on the watcher** mid-trip: its Live Activity goes at once, and the traveller's next update doesn't bring it back.
 - [ ] **Traveller leaves the household** mid-trip: the watcher's Live Activity goes at once.

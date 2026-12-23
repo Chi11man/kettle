@@ -56,12 +56,12 @@ On every trip change (`POST /v2/trip`, `/cancel`, `/arrived`, or leaving the hou
 | Trip | That phone has… | Push |
 |---|---|---|
 | en route | no activity for this trip yet | `start` to the push-to-start token, with an alert ("Sam's heading home", the window). Once per trip. |
-| en route | the activity's token | `update`, priority 5, or 10 if the window moved 5 min or more |
-| en route | an activity started, token not yet reported | nothing: the next change goes once the phone reports it |
+| en route | the activity's token | `update` if the window moved by a minute or the status or destination changed (otherwise nothing); priority 5, or 10 for a move of 5 min or more or a new status or destination |
+| en route | an activity started, token not yet reported | nothing yet: when the phone reports the token, the Worker sends the missed `update` (or `end`, if the trip finished meanwhile) |
 | arrived / cancelled | the activity's token | `end`, dismissed after 5 min (arrived) or at once (cancelled) |
 | any | an activity for this traveller's *earlier* trip | `end` it at once first |
 
-Every push carries `stale-date` = the window's end, so the activity turns amber ("Running late") by itself if no newer window arrives. Recipients come from the household's member list only: never the traveller, never another household. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. Failures are logged as status and reason only, and never fail the traveller's request. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
+Every push carries `stale-date` = the window's end, so the activity turns amber ("Running late") by itself if no newer window arrives. Recipients come from the household's member list only: never the traveller, never another household. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. An `end` that can't reach Apple is tried once more. Every push is logged with its status, reason and `apns-id`, and only the last 4 characters of the token. Failures never fail the traveller's request. The Worker's "started" mark and the phone's token are separate KV keys, so neither write can erase the other. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
 
 Secrets: `APNS_KEY_P8` (the whole `.p8`) and `APNS_KEY_ID`, from an APNs key (developer.apple.com → Keys, with Apple Push Notifications service). The team id is the existing `APPLE_TEAM_ID`; the topic is the first `appleClientIds` bundle id. Without them, trips work and no pushes are sent.
 
