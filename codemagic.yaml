@@ -24,6 +24,14 @@ workflows:
           include: true
           source: true
       cancel_previous_builds: true
+    # Only build the iOS app when something it uses changed: Worker-only commits are skipped.
+    # Codemagic compares with the last *successful* build, so the first build after this runs regardless.
+    when:
+      changeset:
+        includes:
+          - 'Kettle/'
+          - 'codemagic.yaml'
+          - 'fixtures/trip-math.json' # read by the Swift tests
     scripts:
       - name: Install XcodeGen
         script: |
@@ -56,6 +64,30 @@ workflows:
               --strict-match-identifier \
               --create
           done
+      - name: Report signing capabilities (Sign in with Apple, App Groups)
+        # Read-only and never fails the build: shows what the App IDs and the installed profiles allow,
+        # so a missing capability is caught before the app asks for it.
+        script: |
+          echo "App IDs, as Apple has them:"
+          for BUNDLE_ID in com.callum.kettle com.callum.kettle.widgets; do
+            ID=$(app-store-connect bundle-ids list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json 2>/dev/null \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d if isinstance(d,list) else d.get("data",[]); print(d[0]["id"] if d else "")' 2>/dev/null || true)
+            if [ -z "$ID" ]; then echo "  $BUNDLE_ID: not found"; continue; fi
+            CAPS=$(app-store-connect bundle-ids capabilities "$ID" --json 2>/dev/null \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d if isinstance(d,list) else d.get("data",[]); print(", ".join(sorted(c["attributes"]["capabilityType"] for c in d)))' 2>/dev/null || echo "couldn't read")
+            echo "  $BUNDLE_ID: $CAPS"
+          done
+          echo "Installed provisioning profiles:"
+          for P in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision; do
+            [ -e "$P" ] || continue
+            security cms -D -i "$P" > /tmp/profile.plist 2>/dev/null || continue
+            NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' /tmp/profile.plist 2>/dev/null)
+            APP=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' /tmp/profile.plist 2>/dev/null)
+            SIWA=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' /tmp/profile.plist >/dev/null 2>&1 && echo yes || echo NO)
+            GROUPS=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.security.application-groups' /tmp/profile.plist >/dev/null 2>&1 && echo yes || echo NO)
+            echo "  $NAME ($APP): Sign in with Apple $SIWA, App Groups $GROUPS"
+          done
+          rm -f /tmp/profile.plist
       - name: Add the certificate to the keychain
         script: keychain add-certificates
       - name: Set up code signing settings on the Xcode project
