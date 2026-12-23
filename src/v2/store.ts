@@ -19,7 +19,9 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   Those two are separate keys on purpose: the phone reports its token within moments of the Worker's start
  *   push, and KV has no transactions, so sharing one record would let either write erase the other.
  *   v2:hh:<householdId>:train:<userId> → V2TrainState     (written only by the cron; expires)
- *   v2:trains                          → TrackedTrain[]   (whose trips the cron follows; entries expire)
+ *   v2:active                          → ActiveEntry[]    (whose trips the cron looks at: ids and an expiry only)
+ *   v2:hh:<householdId>:late:<userId>  → number           (written only by the cron: the window end already announced
+ *                                                          as "Running late" for a trip without a train; expires)
  *   v2:stations                        → Station[]        (expires)
  *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
  *   traveller cancelled can't then write it back as under way.
@@ -101,7 +103,8 @@ export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
   Pick<V2Trip, "leftAt" | "status" | "updatedAt" | "etaEarly" | "etaLate" | "statusText" | "arrivedAt" | "cancelledAt" |
     "late" | "platform" | "offTrain" | "lateToldFor" | "endText">;
 
-export interface TrackedTrain {
+/** One trip under way, for the cron. Ids and an expiry, nothing about the trip itself. */
+export interface ActiveEntry {
   householdId: string;
   userId: string;
   until: number;
@@ -137,6 +140,10 @@ export interface PushDevices {
 
 /** Trains can run hours late, so their trips are kept longer than TRIP_TTL. */
 export const TRAIN_TTL = 12 * 3600;
+/** An unfinished trip is gone 45 min after its window (tripView.ts), so the marker outlives any use for it. */
+const LATE_TTL = 3600;
+/** An entry on the cron's list may end this much sooner than ideal before it's rewritten. */
+const ACTIVE_SLACK = 30 * 60;
 
 /** The trip with this live train data in place of what it had. */
 export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
@@ -331,14 +338,32 @@ export class V2Store {
     return this.put(this.trainKey(householdId, userId), state, TRAIN_TTL);
   }
 
-  async trackedTrains(): Promise<TrackedTrain[]> {
-    return (await this.getJson<TrackedTrain[]>("v2:trains")) ?? [];
+  async activeTrips(): Promise<ActiveEntry[]> {
+    return (await this.getJson<ActiveEntry[]>("v2:active")) ?? [];
   }
 
-  /** Adds a trip to the cron's list. Only this writes the list: the cron just skips what's finished. */
-  async trackTrain(entry: TrackedTrain, now: number): Promise<void> {
-    const others = (await this.trackedTrains()).filter((t) => t.until > now && t.userId !== entry.userId);
-    await this.put("v2:trains", [...others, entry], TRAIN_TTL);
+  /**
+   * Puts a trip on the cron's list. Only this writes the list: the cron just skips what's finished. A trip whose
+   * window drifts a little keeps the entry it has, so most updates write nothing here.
+   */
+  async trackTrip(entry: ActiveEntry, now: number): Promise<void> {
+    const all = await this.activeTrips();
+    const mine = all.find((t) => t.userId === entry.userId);
+    if (mine && mine.householdId === entry.householdId && !!mine.replay === !!entry.replay && mine.until >= entry.until - ACTIVE_SLACK) return;
+    await this.put("v2:active", [...all.filter((t) => t.until > now && t !== mine), entry], TRAIN_TTL);
+  }
+
+  private lateKey(householdId: string, userId: string): string {
+    return `v2:hh:${householdId}:late:${userId}`;
+  }
+
+  /** The `etaLate` already announced as passed, for a trip without a train. */
+  announcedLate(householdId: string, userId: string): Promise<number | null> {
+    return this.getJson<number>(this.lateKey(householdId, userId));
+  }
+
+  saveAnnouncedLate(householdId: string, userId: string, etaLate: number): Promise<void> {
+    return this.put(this.lateKey(householdId, userId), etaLate, LATE_TTL);
   }
 
   stations(): Promise<Station[] | null> {
@@ -356,5 +381,6 @@ export class V2Store {
   async deleteTrip(householdId: string, userId: string): Promise<void> {
     await this.kv.delete(this.tripKey(householdId, userId));
     await this.kv.delete(this.trainKey(householdId, userId));
+    await this.kv.delete(this.lateKey(householdId, userId));
   }
 }

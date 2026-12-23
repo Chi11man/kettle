@@ -6,7 +6,7 @@ import type { Env, KV, TrainRef } from "./types";
  * Realtime Trains next-generation API client (https://data.rtt.io).
  * Auth: Bearer. RTT_TOKEN may be a long-life access token or a refresh token; we try it
  * directly first and, if refused, exchange it at /api/get_access_token (→ { token, validUntil }).
- * Limits: 30/min, 750/hour. The cron makes one call a minute per *service* followed (v2/trainCron.ts caps them).
+ * Limits: 30/min, 750/hour. The cron makes one call a minute per *service* followed (v2/tripCron.ts caps them).
  * A 429 pauses every call until Retry-After has passed. The pause is kept in KV, so a new isolate respects it.
  */
 

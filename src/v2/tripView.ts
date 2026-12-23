@@ -21,7 +21,7 @@ export function publicTrip(trip: V2Trip, traveller: User, now: number) {
   const statusText =
     status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}`
     : status === "cancelled" ? (trip.endText ?? "Cancelled")
-    : overdue && trip.train ? "Running late" // "On time", or "5 min late", has stopped being true
+    : overdue ? "Running late" // whatever it said before ("On time", "5 min late") has stopped being true
     : (trip.statusText ?? (late ? "Running late" : "On the way"));
   return {
     travellerId: traveller.id,

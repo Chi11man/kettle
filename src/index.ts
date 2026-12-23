@@ -11,7 +11,7 @@ import type { Env } from "./types";
 import { apnsFromEnv, apnsMissing } from "./v2/apns";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { replayEnabled } from "./v2/replay";
-import { pollV2Trains } from "./v2/trainCron";
+import { pollV2Trips } from "./v2/tripCron";
 import { v2Routes } from "./v2/handlers";
 import { joinPage } from "./v2/joinPage";
 import { V2Store } from "./v2/store";
@@ -84,12 +84,12 @@ function depsFor(env: Env): Deps {
 export async function everyMinute(env: Env, deps: Deps, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
   // One after the other: a train followed by both versions is then asked about once (the client's cache).
   await pollTrains(env, deps).catch((e) => console.error("v1 train poll failed:", e instanceof Error ? e.name : "unknown"));
-  await pollV2Trains(env, deps);
+  await pollV2Trips(env, deps);
   if (!replayEnabled(env)) return;
   // A replay runs 6 times faster than the clock, so it's looked at every 20 seconds.
   for (let i = 0; i < 2; i++) {
     await wait(20_000);
-    await pollV2Trains(env, deps, true);
+    await pollV2Trips(env, deps, true);
   }
 }
 

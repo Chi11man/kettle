@@ -5,9 +5,9 @@ import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate"
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
-import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, trainTrip } from "./trains";
+import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
 import { forgetActivities, logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
-import { INVITE_TTL, MAX_MEMBERS, TRAIN_TTL, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
+import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
@@ -279,6 +279,7 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     ...(statusText ? { statusText } : {}),
   };
   await store.saveTrip(trip, Math.max(TRIP_TTL, etaLate + EXPIRE_AFTER_LATE - now + 60));
+  await track(store, trip, now);
   await tellHousehold(store, deps, user, trip, existing);
   return json({ trip: publicTrip(trip, user, now) });
 };
@@ -316,15 +317,14 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
   const householdId = inHousehold(user);
   const h = await store.household(householdId);
   const now = deps.now();
+  const active = await store.activeTrips();
   const trips = [];
   for (const memberId of h?.members ?? []) {
     const trip = await store.trip(householdId, memberId);
     if (!trip || isGone(trip, now)) continue;
     const traveller = memberId === user.id ? user : await store.user(memberId);
-    // A train trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
-    if (trip.train && trip.status === "enRoute" && !(await store.trackedTrains()).some((t) => t.userId === memberId)) {
-      await store.trackTrain({ householdId, userId: memberId, until: now + TRAIN_TTL, ...(replayOf(trip.train.serviceId) ? { replay: true } : {}) }, now);
-    }
+    // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
+    if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip, now);
     if (traveller) trips.push({ ...publicTrip(trip, traveller, now), mine: memberId === user.id });
   }
   return json({ now, trips }, 200, { "cache-control": "no-store" });
@@ -352,7 +352,7 @@ export const startReplay: V2Handler = async (request, env, deps, store) => {
   if (existing?.status === "enRoute" && !isGone(existing, now)) throw new HttpError(409, "Finish your trip first.");
   const train = replayTrain(scenario, now);
   const trip = trainTrip(user, householdId, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
-  await followTrain(store, trip, now, true);
+  await followTrain(store, trip, now);
   await tellHousehold(store, deps, user, trip, existing);
   return json({ trip: publicTrip(trip, user, now) });
 };

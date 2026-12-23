@@ -70,7 +70,7 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 ## 5. A drive, and running late
 
 - [ ] Passenger or driver *before setting off*: a **Drive** trip. Watcher: the alert and the Live Activity, the car icon in the expanded view.
-- [ ] If you're held up past the window's end without a new window (e.g. stop for a few minutes just before arriving): the ring says **Now**. It turns amber with **Running late** the next time iOS redraws it, not necessarily at once: the one redraw it does without a push is used for **Now**.
+- [ ] If you're held up past the window's end without a new window (e.g. stop for a few minutes just before arriving): the ring says **Now**. Within a minute or so of the window's end, one push (`APNs update … priority 5`) turns it amber with **Running late**. It isn't repeated each minute.
 - [ ] When a new window arrives, it goes back to mint.
 
 ## 6. Both travelling, and other places

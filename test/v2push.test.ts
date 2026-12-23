@@ -3,6 +3,7 @@ import fixture from "../fixtures/live-activity.json";
 import type { PushRequest, PushResult, PushSender } from "../src/v2/apns";
 import { attributes, contentState, headingText, TIMED_OUT } from "../src/v2/push";
 import type { User, V2Trip } from "../src/v2/store";
+import { pollV2Trips } from "../src/v2/tripCron";
 import { setup, T0 } from "./helpers";
 import { household, trip, v2, type Setup } from "./v2helpers";
 
@@ -488,5 +489,78 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     expect(lines).toContain("APNs update → device alex-pho token …cdef (production, priority 5): 200 apns-id=ID-9");
     expect(lines).toContain("APNs end → device alex-pho token …cdef (production, priority 10): 200 apns-id=ID-9");
     expect(lines.join("\n")).not.toContain("0123456789abcdef0123");
+  });
+});
+
+describe("Running late, for trips without a train", () => {
+  /** Sam sets off (window 18:20–18:25) and Alex's phone has the activity's token. */
+  async function underWay(mode = "drive") {
+    const p = await pair();
+    await startToken(p.s, p.alex);
+    await v2(p.s, p.sam, "/v2/trip", { ...drive(20, 25), mode });
+    await activityToken(p.s, p.alex, p.samId, T0);
+    p.push.take();
+    const poll = async (minute: number) => {
+      p.s.clock.t = T0 + minute * MIN;
+      await pollV2Trips(p.s.env, p.s.deps);
+      return p.push.take();
+    };
+    return { ...p, poll };
+  }
+
+  it.each(["drive", "walk", "transit"])("%s: one update at priority 5 once the window has passed, not repeated", async (mode) => {
+    const { s, alex, poll } = await underWay(mode);
+    expect(await poll(10)).toEqual([]);
+    expect(await poll(25)).toEqual([]); // the window's last minute
+    const [late, ...rest] = await poll(26);
+    expect(rest).toEqual([]);
+    expect(late).toMatchObject({ token: hex("b"), priority: 5 });
+    expect(late.payload.aps).toMatchObject({ event: "update", "content-state": { statusText: "Running late", late: true, state: "enRoute", etaLate: T0 + 25 * MIN } });
+    expect(late.payload.aps).not.toHaveProperty("alert");
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", statusText: "Running late" });
+    for (const minute of [27, 28, 40, 69, 71]) expect(await poll(minute)).toEqual([]);
+  });
+
+  it("says so again only if a new window passes too", async () => {
+    const { s, push, sam, poll } = await underWay();
+    expect(await poll(26)).toHaveLength(1);
+    s.clock.t = T0 + 27 * MIN;
+    await v2(s, sam, "/v2/trip", drive(35, 38));
+    const [update] = push.take();
+    expect(update.payload.aps["content-state"]).toMatchObject({ statusText: "On the way", etaLate: T0 + 38 * MIN });
+    expect(update.payload.aps["content-state"]).not.toHaveProperty("late");
+    expect(await poll(30)).toEqual([]);
+    expect(await poll(39)).toHaveLength(1);
+    expect(await poll(40)).toEqual([]);
+  });
+
+  it("says nothing after an arrival or a cancel, even one that lands during the poll", async () => {
+    for (const how of ["arrived", "cancel"]) {
+      const { s, push, sam, poll } = await underWay();
+      await v2(s, sam, `/v2/trip/${how}`, {});
+      push.take();
+      expect(await poll(26)).toEqual([]);
+    }
+    const { s, sam, poll } = await underWay();
+    const put = s.kv.put.bind(s.kv);
+    s.kv.put = async (key, value, options) => {
+      await put(key, value, options);
+      if (key.includes(":late:")) await v2(s, sam, "/v2/trip/cancel", {});
+    };
+    expect((await poll(26)).map((r) => r.payload.aps.event)).toEqual(["end"]); // the cancel's own
+  });
+
+  it("stores only ids, an expiry and the window's end, and both expire by themselves", async () => {
+    const { s, samId, poll } = await underWay();
+    const puts: [string, string, number | undefined][] = [];
+    const put = s.kv.put.bind(s.kv);
+    s.kv.put = async (key, value, options) => {
+      puts.push([key, value, options?.expirationTtl]);
+      return put(key, value, options);
+    };
+    const active = JSON.parse((await s.kv.get("v2:active"))!);
+    expect(active).toEqual([{ householdId: expect.any(String), userId: samId, until: T0 + (25 + 45) * MIN }]);
+    await poll(26);
+    expect(puts).toEqual([[`v2:hh:${active[0].householdId}:late:${samId}`, String(T0 + 25 * MIN), 3600]]);
   });
 });

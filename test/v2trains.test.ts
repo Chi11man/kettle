@@ -9,7 +9,7 @@ import { everyMinute } from "../src/index";
 import { RttClient } from "../src/rtt";
 import type { PushRequest } from "../src/v2/apns";
 import { REPLAYS, replayBody, type ReplayFixture } from "../src/v2/replay";
-import { MAX_SERVICES_PER_POLL, pollV2Trains } from "../src/v2/trainCron";
+import { MAX_SERVICES_PER_POLL, pollV2Trips } from "../src/v2/tripCron";
 import { parseBoard, parseCalls, parseRide, parseStations } from "../src/v2/trainParse";
 import { liveTrainWindow, rideState, rideStatusText } from "../src/v2/trainRide";
 import { MemoryKV, setup } from "./helpers";
@@ -219,7 +219,7 @@ describe("a train trip, from start to arrival", () => {
 
     const poll = async (minute: number) => {
       service(s, delayedJson, minute);
-      await pollV2Trains(s.env, s.deps);
+      await pollV2Trips(s.env, s.deps);
       return take();
     };
     expect(await poll(1)).toEqual([]); // nothing changed: no push
@@ -244,7 +244,7 @@ describe("a train trip, from start to arrival", () => {
     take();
     const poll = async (minute: number, f: ReplayFixture = overdueJson) => {
       service(s, f, minute);
-      await pollV2Trains(s.env, s.deps);
+      await pollV2Trips(s.env, s.deps);
       return take();
     };
     expect(await poll(32)).toEqual([]); // the window's last minute
@@ -259,10 +259,10 @@ describe("a train trip, from start to arrival", () => {
     const late = (await seen()).etaLate;
     s.rail.services.clear(); // and Realtime Trains has nothing more to say
     s.clock.t = late + 1;
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(take()).toMatchObject([{ event: "update", priority: 5, "content-state": { statusText: "Running late", late: true } }]);
     s.clock.t = late + MIN;
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(take()).toEqual([]);
   });
 
@@ -272,11 +272,11 @@ describe("a train trip, from start to arrival", () => {
     await start(s, sam, { lastLegSeconds: 600 });
     await phoneReportsToken();
     service(s, onTimeJson, 30);
-    await pollV2Trains(s.env, s.deps); // "Train in at Eastmere", window to 12:42
+    await pollV2Trips(s.env, s.deps); // "Train in at Eastmere", window to 12:42
     take();
     for (const [minute, sent] of [[42, 0], [43, 1], [44, 0]]) {
       s.clock.t = at(minute);
-      await pollV2Trains(s.env, s.deps);
+      await pollV2Trips(s.env, s.deps);
       expect(take()).toHaveLength(sent);
     }
 
@@ -288,7 +288,7 @@ describe("a train trip, from start to arrival", () => {
     other.s.rail.fail = 429;
     for (const [minute, sent] of [[33, 1], [34, 0]]) {
       other.s.clock.t = at(minute);
-      await pollV2Trains(other.s.env, other.s.deps);
+      await pollV2Trips(other.s.env, other.s.deps);
       expect(other.take()).toHaveLength(sent);
     }
   });
@@ -300,7 +300,7 @@ describe("a train trip, from start to arrival", () => {
     await phoneReportsToken();
     take();
     service(s, platformJson, 18);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(take()).toMatchObject([{ event: "update", priority: 10, "content-state": { statusText: "On time · Platform 5" } }]);
   });
 
@@ -315,7 +315,7 @@ describe("a train trip, from start to arrival", () => {
       await phoneReportsToken();
       take();
       service(s, f, minute);
-      await pollV2Trains(s.env, s.deps);
+      await pollV2Trips(s.env, s.deps);
       expect(take()).toMatchObject([{ event: "end", priority: 10, alert: { title, body, sound: "default" }, "dismissal-date": at(minute + 5), "content-state": { state: "cancelled", headline, statusText: "Trip ended" } }]);
       expect(await seen()).toMatchObject({ status: "cancelled", statusText: text, window: null });
     }
@@ -327,7 +327,7 @@ describe("a train trip, from start to arrival", () => {
     await start(s, sam);
     await phoneReportsToken();
     service(s, cancelledJson, 9);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     take();
     // The app reporting the same token again doesn't repeat the alert.
     await v2(s, alex, "/v2/push/register", { deviceId: "alex-phone-1", env: "production", kind: "activity", token: "b".repeat(64), travellerId: samId, leftAt: NOON });
@@ -350,11 +350,11 @@ describe("a train trip, from start to arrival", () => {
     await start(s, sam, { destinationName: "Home", lastLegSeconds: 600 });
     expect(await seen()).toMatchObject({ destinationName: "Home", window: "12:40–12:42" });
     service(s, onTimeJson, 30);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(await seen()).toMatchObject({ status: "enRoute", statusText: "Train in at Eastmere", window: "12:40–12:42" });
     s.rail.asked = [];
     s.clock.t = at(35);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toEqual([]);
     await v2(s, sam, "/v2/trip/arrived", {});
     expect((await seen()).status).toBe("arrived");
@@ -373,11 +373,11 @@ describe("a train trip, from start to arrival", () => {
       return body;
     };
     take();
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(take().map((p) => p.event)).toEqual(["end"]); // the cancel's own
     expect((await seen()).status).toBe("cancelled");
     s.rail.asked = [];
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toEqual([]);
   });
 
@@ -388,7 +388,7 @@ describe("a train trip, from start to arrival", () => {
     await phoneReportsToken();
     take();
     s.clock.t = at(42 + 45);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     const pushes = take();
     expect(pushes).toMatchObject([{ event: "end", "content-state": { headline: "Trip timed out", statusText: "Trip ended" } }]);
     expect(pushes[0]).not.toHaveProperty("alert");
@@ -420,7 +420,7 @@ describe("polling stays inside the Realtime Trains limits", () => {
     for (const t of [...home, ...other]) expect((await start(s, t)).status).toBe(200);
     s.rail.asked = [];
     service(s, delayedJson, 12);
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toEqual(["X10002:2026-01-05"]);
     const trips = (await v2(s, home[0], "/v2/trips")).body.trips;
     expect(trips.map((t: any) => t.window)).toEqual(Array(3).fill("12:35–12:38"));
@@ -436,14 +436,14 @@ describe("polling stays inside the Realtime Trains limits", () => {
       await start(s, t, { train: { ...TRAIN, serviceId: `S${i}` } });
     }
     s.rail.asked = [];
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toHaveLength(MAX_SERVICES_PER_POLL);
     s.clock.t += MIN;
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(new Set(s.rail.asked).size).toBe(n);
     s.rail.asked = [];
     s.rail.fail = 429;
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toHaveLength(1);
   });
 
@@ -451,10 +451,10 @@ describe("polling stays inside the Realtime Trains limits", () => {
     const { s, sam, seen } = await pair();
     service(s, onTimeJson, 0);
     await start(s, sam);
-    await s.kv.delete("v2:trains");
+    await s.kv.delete("v2:active");
     await seen();
     s.rail.asked = [];
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toHaveLength(1);
   });
 
@@ -490,7 +490,7 @@ describe("replay mode (testing only)", () => {
     expect((await replay(s, sam, "delayed")).status).toBe(200);
     s.env.TRAIN_REPLAY = "false";
     s.clock.t = NOON + 120;
-    await pollV2Trains(s.env, s.deps);
+    await pollV2Trips(s.env, s.deps);
     expect((await seen()).statusText).toBe("On time · Platform 3");
     expect((await replay(s, "kt2_nope", "delayed")).status).toBe(401);
   });

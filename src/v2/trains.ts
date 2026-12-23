@@ -3,12 +3,14 @@ import { HttpError, json } from "../http";
 import { RttError } from "../rtt";
 import type { TrainRef } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, parseCrs } from "../validate";
+import { replayOf } from "./replay";
 import { TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
 import { parseBoard, parseCalls, parseRide, parseStations } from "./trainParse";
 import { rideState } from "./trainRide";
+import { EXPIRE_AFTER_LATE } from "./tripView";
 
 // The app's train screens (stations → departures → calling points) and starting a trip on the chosen train.
-// After that the cron follows it (trainCron.ts). The phone sends station codes and a buffer, never a location.
+// After that the cron follows it (tripCron.ts). The phone sends station codes and a buffer, never a location.
 
 const MAX_LAST_LEG = 2 * 3600;
 
@@ -96,10 +98,14 @@ export function trainTrip(
 }
 
 /** Saves the trip and puts it on the cron's list. */
-export async function followTrain(store: V2Store, trip: V2Trip, now: number, replay = false): Promise<void> {
+export async function followTrain(store: V2Store, trip: V2Trip, now: number): Promise<void> {
   await store.saveTrip(trip, TRAIN_TTL);
-  await store.trackTrain(
-    { householdId: trip.householdId, userId: trip.travellerId, until: now + TRAIN_TTL, ...(replay ? { replay } : {}) },
-    now,
-  );
+  await track(store, trip, now);
+}
+
+/** Puts a trip under way on the cron's list, until it would be gone anyway. */
+export function track(store: V2Store, trip: V2Trip, now: number): Promise<void> {
+  const replay = !!trip.train && !!replayOf(trip.train.serviceId);
+  const until = trip.train ? now + TRAIN_TTL : trip.etaLate! + EXPIRE_AFTER_LATE;
+  return store.trackTrip({ householdId: trip.householdId, userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
 }
