@@ -13,7 +13,7 @@ struct IntroView: View {
                           text: "Set off, tap Go, and the people you live with see when you'll arrive. It keeps itself up to date.")
                     .tag(0)
                 IntroPage(symbol: "lock.iphone", title: "Your location stays private",
-                          text: "Where you are never goes to the others or to our server: they see only where you're heading, how, and when you'll arrive.")
+                          text: "Your location never goes to anyone else, or to our server. They only see where you're heading and when you'll arrive.")
                     .tag(1)
                 PermissionsPage().tag(2)
             }
@@ -68,7 +68,7 @@ private struct PermissionsPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 72)
                 row("bell.badge", "Notifications", "To show you when someone sets off, and when they'll arrive.")
-                row("location", "Location", "Only when you start your first trip, to work out with Apple Maps when you'll arrive. It's used during trips, and stops when you get there.")
+                row("location", "Location", "Only when you start a trip, to work out when you'll arrive. It stops when you get there.")
                 Text("You can say no to either, and change your mind later in Settings.")
                     .font(.footnote).foregroundStyle(.secondary)
             }

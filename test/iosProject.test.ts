@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import codemagic from "../codemagic.yaml?raw";
 import projectYml from "../Kettle/project.yml?raw";
+import gettingStartedSwift from "../Kettle/App/GettingStartedViews.swift?raw";
+import introSwift from "../Kettle/App/IntroView.swift?raw";
 import configSwift from "../Kettle/Shared/Config.swift?raw";
 import bundle from "../Kettle/Widgets/KettleWidgetsBundle.swift?raw";
 
@@ -28,9 +30,15 @@ describe("iOS project (Kettle/project.yml)", () => {
   });
 
   it("asks for location only While Using, explains it, and may keep a trip going in the background", () => {
-    expect(projectYml).toMatch(/NSLocationWhenInUseUsageDescription: >-\n\s+During a trip/);
+    expect(projectYml).toMatch(/NSLocationWhenInUseUsageDescription: >-\n\s+Only when you start a trip, to work out when you'll arrive\. It stops when you get there\./);
     expect(projectYml).not.toMatch(/NSLocationAlways/); // no Always: location is for trips only
     expect(projectYml).toMatch(/UIBackgroundModes:\n\s+- location\n/); // without it, background updates crash
+  });
+
+  it("names no maps provider while getting started, and explains location in the same words as iOS's question", () => {
+    expect(introSwift).toContain("Only when you start a trip, to work out when you'll arrive. It stops when you get there.");
+    const prompt = projectYml.slice(projectYml.indexOf("NSLocationWhenInUseUsageDescription"), projectYml.indexOf("UIBackgroundModes"));
+    for (const text of [introSwift, gettingStartedSwift, prompt]) expect(text).not.toMatch(/apple maps|google|waze|mapkit/i);
   });
 
   it("keeps app logic (Core) out of the widgets extension", () => {

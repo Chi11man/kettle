@@ -60,7 +60,7 @@ final class AddressCompleter: NSObject, MKLocalSearchCompleterDelegate {
 
     private func fail() {
         suggestions = []
-        problem = "Apple Maps can't search just now. Check your connection."
+        problem = "Can't search for addresses just now. Check your connection."
     }
 
     // Called on the main thread: the completer was made there.
