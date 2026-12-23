@@ -6,13 +6,15 @@ struct PlaceEditView: View {
     @State private var place: SavedPlace
     private let isNew: Bool
     private let offersCurrentLocation: Bool
+    private let onSave: () -> Void
     @Environment(Places.self) private var places
     @Environment(\.dismiss) private var dismiss
 
-    init(place: SavedPlace, isNew: Bool, offersCurrentLocation: Bool = true) {
+    init(place: SavedPlace, isNew: Bool, offersCurrentLocation: Bool = true, onSave: @escaping () -> Void = {}) {
         _place = State(initialValue: place)
         self.isNew = isNew
         self.offersCurrentLocation = offersCurrentLocation
+        self.onSave = onSave
     }
 
     private var name: String? { DisplayName.clean(place.name) }
@@ -81,6 +83,7 @@ struct PlaceEditView: View {
         place.name = name
         places.save(place)
         dismiss()
+        onSave()
     }
 }
 

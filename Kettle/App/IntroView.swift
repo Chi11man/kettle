@@ -35,7 +35,7 @@ struct IntroView: View {
         .padding(24)
     }
 
-    private func finish() { welcome.shown.introSeen = true }
+    private func finish() { welcome.finished(.intro) }
 }
 
 private struct IntroPage: View {

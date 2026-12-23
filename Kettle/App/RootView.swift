@@ -21,7 +21,13 @@ struct RootView: View {
                 case .needsName:
                     NameView()
                 case .signedIn(let me):
-                    if let household = me.household {
+                    if let again = welcome.replay {
+                        switch again {
+                        case .notifications: NotificationsStepView()
+                        case .home: HomeStepView()
+                        default: IntroView()
+                        }
+                    } else if let household = me.household {
                         switch step(me) {
                         case .notifications: NotificationsStepView()
                         case .home: HomeStepView()

@@ -51,6 +51,17 @@ struct OnboardingTests {
         #expect(next(o, signedIn: false, inHousehold: false) == .signIn)
     }
 
+    @Test("Testing: showing it again goes through each screen once, then stops")
+    func replay() {
+        var seen: [Onboarding.Step] = []
+        var step = Onboarding.replayStep(after: nil)
+        while let now = step, seen.count < 10 {
+            seen.append(now)
+            step = Onboarding.replayStep(after: now)
+        }
+        #expect(seen == [.intro, .notifications, .home])
+    }
+
     @Test func rememberedOnThePhone() throws {
         let name = "onboarding-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))

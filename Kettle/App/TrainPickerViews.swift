@@ -280,6 +280,7 @@ struct DebugSection: View {
     static let key = "debugTools"
     @Environment(Session.self) private var session
     @Environment(TripController.self) private var trips
+    @Environment(Welcome.self) private var welcome
     @State private var testPushResult: String?
 
     var body: some View {
@@ -287,6 +288,7 @@ struct DebugSection: View {
             Button("Send me a test Live Activity") {
                 Task { testPushResult = await session.sendTestLiveActivity() }
             }
+            Button("Show onboarding again") { welcome.showAgain() }
             ForEach(ReplayScenario.allCases) { scenario in
                 Button("Replay a train: \(scenario.label)") { Task { await trips.startReplay(scenario) } }
                     .disabled(trips.phase != .idle)

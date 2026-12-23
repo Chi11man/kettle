@@ -28,6 +28,16 @@ struct Onboarding: Codable, Equatable, Sendable {
         if !hasHome, !homeSkipped { return .home }
         return .main
     }
+
+    /// Testing: the steps shown again to someone already signed in and in a household, whatever is set up. nil: done.
+    static func replayStep(after step: Step?) -> Step? {
+        switch step {
+        case nil: .intro
+        case .intro: .notifications
+        case .notifications: .home
+        case .home, .signIn, .household, .main: nil
+        }
+    }
 }
 
 /// Kept in this app's settings on the phone.

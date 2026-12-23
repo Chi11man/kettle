@@ -1,6 +1,8 @@
 # Testing the first launch (needs a real phone)
 
-iOS asks for each permission once per install. To start again: **Sign out** in Two Sugars, delete the app, and install it again from TestFlight. If iOS still remembers the notification answer, it can take a day to forget; Settings → Two Sugars changes it at any time.
+**Quick look, without deleting anything:** tap **Signed in with Apple as…** (under Account) five times, then **Testing → Show onboarding again**. It shows the intro, notifications and Home screens, then the main screen with the tip. You stay signed in, so it leaves out signing in and choosing a household. iOS doesn't repeat a permission question you've answered: **Continue** just moves on. **Set up Home** opens the Home you have: **Cancel**, then **Not now**, leaves it as it is.
+
+**The real thing**, below, needs a fresh install. iOS asks for each permission once per install. To start again: **Sign out** in Two Sugars, delete the app, and install it again from TestFlight. If iOS still remembers the notification answer, it can take a day to forget; Settings → Two Sugars changes it at any time.
 
 Saved places are deleted with the app. Do this on a phone without places you'd miss, or note them down first.
 

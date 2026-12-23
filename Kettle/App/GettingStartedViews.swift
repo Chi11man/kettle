@@ -51,11 +51,11 @@ struct NotificationsStepView: View {
             asking = true
             Task {
                 await session.liveActivities.requestNotifications()
-                welcome.shown.notificationsSkipped = true // asked: whatever the answer, move on
+                welcome.finished(.notifications) // asked: whatever the answer, move on
                 asking = false
             }
         } skip: {
-            welcome.shown.notificationsSkipped = true
+            welcome.finished(.notifications)
         }
     }
 }
@@ -64,19 +64,23 @@ struct NotificationsStepView: View {
 struct HomeStepView: View {
     @Environment(Welcome.self) private var welcome
     @Environment(Places.self) private var places
-    @State private var addingHome = false
-    @State private var home = SavedPlace(id: UUID().uuidString, name: "Home", address: "", mode: .drive, isHome: true)
+    @State private var home: SavedPlace?
+    @State private var isNew = true
 
     var body: some View {
         StepScreen(symbol: "house", title: "Where's home?",
                    text: "Save it once, and heading home takes a couple of taps. The address stays on this phone.",
                    action: "Set up Home", problem: places.problem) {
-            addingHome = true
+            isNew = places.list.home == nil // there may be one already when testing
+            home = places.list.home ?? SavedPlace(id: UUID().uuidString, name: "Home", address: "", mode: .drive, isHome: true)
         } skip: {
-            welcome.shown.homeSkipped = true
+            welcome.finished(.home)
         }
-        .sheet(isPresented: $addingHome) {
-            PlaceEditView(place: home, isNew: true, offersCurrentLocation: false)
+        .sheet(item: $home) { home in
+            PlaceEditView(place: home, isNew: isNew, offersCurrentLocation: false) {
+                // Not saved (the problem shows here): stay.
+                if places.problem == nil { welcome.finished(.home) }
+            }
         }
     }
 }
