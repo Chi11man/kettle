@@ -20,6 +20,12 @@ describe("iOS project (Kettle/project.yml)", () => {
     expect(projectYml).toMatch(/CFBundleURLSchemes:\n\s+- \$\(PRODUCT_BUNDLE_IDENTIFIER\)/);
   });
 
+  it("asks for location only While Using, explains it, and may keep a trip going in the background", () => {
+    expect(projectYml).toMatch(/NSLocationWhenInUseUsageDescription: >-\n\s+During a trip/);
+    expect(projectYml).not.toMatch(/NSLocationAlways/); // no Always: location is for trips only
+    expect(projectYml).toMatch(/UIBackgroundModes:\n\s+- location\n/); // without it, background updates crash
+  });
+
   it("keeps app logic (Core) out of the widgets extension", () => {
     const widgets = projectYml.slice(projectYml.indexOf("KettleWidgets:\n    type"), projectYml.indexOf("KettleTests:\n    type"));
     expect(widgets).not.toMatch(/- Core/);

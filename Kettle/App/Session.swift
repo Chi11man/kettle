@@ -21,6 +21,8 @@ final class Session {
     private(set) var isBusy = false
     /// An invite code from a link. Never joined automatically: the person sees it and taps Join.
     var pendingInviteCode: String?
+    /// The household's trips (`GET /v2/trips`), this person's own included (`mine`).
+    private(set) var trips: [SharedTrip] = []
 
     /// The Worker's address, from this build's Info.plist. nil: the app can't do anything.
     let server: URL?
@@ -42,7 +44,9 @@ final class Session {
             return
         }
         do {
-            phase = .signedIn(try await api.me())
+            let me = try await api.me()
+            phase = .signedIn(me)
+            if me.household != nil { await refreshTrips() } else { trips = [] }
         } catch APIError.unauthorised {
             forgetSession()
         } catch {
@@ -134,6 +138,30 @@ final class Session {
         if let code = InviteCode.fromURL(url) { pendingInviteCode = code }
     }
 
+    // MARK: Trips
+
+    /// Reloads the household's trips. Quiet on failure: the cards keep what they last showed.
+    func refreshTrips() async {
+        guard let api = tripAPI(), case .signedIn(let me) = phase, me.household != nil else { return }
+        do {
+            trips = try await api.trips().trips
+        } catch APIError.unauthorised {
+            signedOutElsewhere()
+        } catch {}
+    }
+
+    /// The API with this device's session, for TripController. nil when signed out.
+    func tripAPI() -> KettleAPI? {
+        guard let api, api.token != nil else { return nil }
+        return api
+    }
+
+    /// The Worker no longer accepts this device's token.
+    func signedOutElsewhere() {
+        forgetSession()
+        errorMessage = APIError.unauthorised.localizedDescription
+    }
+
     // MARK: Plumbing
 
     private func client() throws -> KettleAPI {
@@ -158,6 +186,7 @@ final class Session {
         SessionKeychain.delete()
         api?.token = nil
         pendingSignIn = nil
+        trips = []
         phase = .signedOut
     }
 }

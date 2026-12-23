@@ -50,6 +50,12 @@ targets:
           - UIInterfaceOrientationPortrait
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        # Location only during a trip ("While Using"), carrying on with the phone locked (blue pill).
+        NSLocationWhenInUseUsageDescription: >-
+          During a trip, Two Sugars uses your location on this phone to work out when you'll arrive.
+          Only the arrival times are shared, never where you are.
+        UIBackgroundModes:
+          - location
         # Invite links: the Worker's /join page opens <bundle id>://join?code=XXXX-XXXX.
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
