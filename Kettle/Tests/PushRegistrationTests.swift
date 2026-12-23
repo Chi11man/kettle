@@ -93,3 +93,20 @@ struct PushStatusTests {
         #expect(status.summary == "Push token: not registered (Live Activities are off in Settings)")
     }
 }
+
+@Suite("Test Live Activity: the Account screen's button")
+struct TestPushTests {
+    @Test func asksTheWorkerAndSaysWhatAppleSaid() async throws {
+        let worker = FakeWorker(body: #"{"sent":2,"results":[{"device":"3f2a9c1e","token":"…beef","env":"production","status":200,"apnsId":"A1"},{"device":"77aa0b1c","token":"…0042","env":"production","status":400,"reason":"BadDeviceToken"}]}"#)
+        let answer = try await worker.api().sendTestLiveActivity()
+        let request = await worker.last
+        #expect(request.url?.path() == "/v2/push/test")
+        #expect(request.httpMethod == "POST")
+        #expect(answer.sent == 2)
+        #expect(answer.summary == "Phone 3f2a9c1e (token …beef): accepted by Apple\nPhone 77aa0b1c (token …0042): refused: 400 BadDeviceToken")
+    }
+
+    @Test func nothingToSendTo() {
+        #expect(TestPushAnswer(sent: 0, results: []).summary.contains("no push-to-start token"))
+    }
+}

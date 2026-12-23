@@ -25,6 +25,8 @@ export interface Deps {
   identity?: IdentityVerifier;
   /** v2: APNs for Live Activities. Absent when the APNs secrets aren't set (pushes are then skipped). */
   push?: PushSender;
+  /** v2: names of the APNs settings that aren't set, for the "push skipped" log line. */
+  pushMissing?: string[];
   /** Runs work after the response (ctx.waitUntil). Absent in tests, where the work is awaited instead. */
   background?: (task: Promise<unknown>) => void;
 }

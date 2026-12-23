@@ -28,6 +28,8 @@ export interface PushResult {
   status: number;
   /** Apple's reason on failure, e.g. "Unregistered". */
   reason?: string;
+  /** Apple's id for the notification (the apns-id response header), to look it up in Apple's push console. */
+  apnsId?: string;
 }
 
 export interface PushSender {
@@ -114,12 +116,22 @@ export class ApnsClient implements PushSender {
     } catch (e) {
       return { status: 0, reason: e instanceof Error ? e.name : "network" };
     }
-    if (res.ok) return { status: res.status };
+    const apnsId = res.headers.get("apns-id") ?? undefined;
+    const id = apnsId ? { apnsId } : {};
+    if (res.ok) return { status: res.status, ...id };
     const body = (await res.json().catch(() => ({}))) as { reason?: unknown };
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     if (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") this.provider = undefined;
-    return { status: res.status, ...(reason ? { reason } : {}) };
+    return { status: res.status, ...(reason ? { reason } : {}), ...id };
   }
+}
+
+type ApnsEnvVars = { APNS_KEY_P8?: string; APNS_KEY_ID?: string; APPLE_TEAM_ID?: string; APPLE_CLIENT_IDS?: string };
+
+/** The names of the APNs settings that aren't set (names only, never values). Empty when pushes can be sent. */
+export function apnsMissing(env: ApnsEnvVars): string[] {
+  const names = ["APNS_KEY_P8", "APNS_KEY_ID", "APPLE_TEAM_ID", "APPLE_CLIENT_IDS"] as const;
+  return names.filter((n) => !(env[n] ?? "").trim());
 }
 
 /** The APNs client, or undefined when the APNs secrets or the bundle id aren't set (pushes are then skipped). */

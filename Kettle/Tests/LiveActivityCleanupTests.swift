@@ -44,4 +44,13 @@ struct LiveActivityCleanupTests {
         guard case .end = LiveActivityCleanup.decide(sams, trips: [try trip("enRoute", traveller: "u_kim")])
         else { Issue.record("expected an end"); return }
     }
+
+    @Test("A test activity matches no trip: it stays 10 minutes, then goes")
+    func testActivity() {
+        let test = KettleTripAttributes(travellerId: "test", travellerName: "Sam", mode: .walk, leftAt: leftAt)
+        #expect(LiveActivityCleanup.decide(test, trips: [], now: Date(timeIntervalSince1970: leftAt + 60)) == .keep)
+        guard case .end(_, let after) = LiveActivityCleanup.decide(test, trips: [], now: Date(timeIntervalSince1970: leftAt + 600))
+        else { Issue.record("expected an end"); return }
+        #expect(after == nil)
+    }
 }

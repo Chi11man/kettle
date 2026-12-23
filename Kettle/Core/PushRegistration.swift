@@ -106,3 +106,33 @@ struct PushStatus: Equatable, Sendable {
         return "sending to server…"
     }
 }
+
+/// The Worker's answer to a test push (`POST /v2/push/test`): one result per phone of this person.
+struct TestPushAnswer: Decodable, Equatable, Sendable {
+    struct Result: Decodable, Equatable, Sendable {
+        let device: String
+        let token: String
+        let status: Int
+        let reason: String?
+        let apnsId: String?
+    }
+    let sent: Int
+    let results: [Result]
+
+    /// One line for an alert: what Apple said for each phone.
+    var summary: String {
+        if results.isEmpty { return "The server has no push-to-start token for you yet, so nothing was sent." }
+        return results.map { r in
+            let outcome = r.status == 200 ? "accepted by Apple" : "refused: \(r.status) \(r.reason ?? "")"
+            return "Phone \(r.device) (token \(r.token)): \(outcome)"
+        }.joined(separator: "\n")
+    }
+}
+
+extension KettleAPI {
+    /// Asks the Worker to send a test Live Activity, by push-to-start, to this person's own phones.
+    func sendTestLiveActivity() async throws -> TestPushAnswer {
+        struct Empty: Encodable {}
+        return try await sendAuthorised("POST", "/v2/push/test", body: Empty())
+    }
+}

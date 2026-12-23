@@ -38,6 +38,7 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
 | `POST /v2/push/register` | `{ deviceId, env, kind: "start", token }` or `{ deviceId, env, kind: "activity", token, travellerId, leftAt }` | `{ ok }` · 403 if `travellerId` isn't another member of your household |
 | `POST /v2/push/unregister` | `{ deviceId }` | `{ ok }`: this phone gets no more Live Activities (the app calls it on sign-out) |
+| `POST /v2/push/test` | `{}` | `{ sent, results: [{ device, token: "…abcd", env, status, reason?, apnsId? }] }`: a test push-to-start (travellerId `test`) to the caller's **own** phones; 503 naming the missing settings if APNs isn't configured |
 | `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
 
 A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).

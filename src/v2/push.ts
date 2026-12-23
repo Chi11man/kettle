@@ -1,7 +1,7 @@
 import { HttpError, json, readJson } from "../http";
 import { formatWindow } from "../tripMath";
 import { bad, obj } from "../validate";
-import { tokenIsDead, type PushRequest, type PushSender } from "./apns";
+import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
 import type { ActivityRecord, Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
 import { publicTrip } from "./tripView";
 
@@ -112,12 +112,31 @@ export function updatePriority(trip: V2Trip, previous: V2Trip | null): 5 | 10 {
   return moved(previous.etaEarly, trip.etaEarly) || moved(previous.etaLate, trip.etaLate) ? 10 : 5;
 }
 
-async function deliver(sender: PushSender, request: PushRequest, what: string): Promise<boolean | "dead"> {
+/** A token as it may appear in logs: its last 4 characters only. */
+export const tokenTail = (token: string) => `…${token.slice(-4)}`;
+const deviceTag = (device: PushDevice) => `device ${device.id.slice(0, 8)}`;
+
+/** Sends one push and logs the outcome: kind, token tail, APNs status, apns-id and Apple's reason. */
+async function sendLogged(sender: PushSender, request: PushRequest, what: string, device: PushDevice): Promise<PushResult> {
   const result = await sender.send(request);
+  const line =
+    `APNs ${what} → ${deviceTag(device)} token ${tokenTail(request.token)} (${request.env}, priority ${request.priority}): ` +
+    `${result.status}${result.reason ? ` ${result.reason}` : ""} apns-id=${result.apnsId ?? "none"}`;
+  if (result.status === 200) console.log(line);
+  else console.warn(line);
+  return result;
+}
+
+async function deliver(sender: PushSender, request: PushRequest, what: string, device: PushDevice): Promise<boolean | "dead"> {
+  const result = await sendLogged(sender, request, what, device);
   if (result.status === 200) return true;
-  // Status and Apple's reason only: never the token.
-  console.warn(`APNs ${what}: ${result.status}${result.reason ? ` ${result.reason}` : ""}`);
   return tokenIsDead(result) ? "dead" : false;
+}
+
+/** Why no push went out: names the missing settings (never their values). */
+export function logPushSkipped(missing: string[] | undefined, why: string): void {
+  const names = missing?.length ? missing.join(", ") : "APNs settings";
+  console.warn(`push skipped (${why}): APNs isn't configured on the Worker; missing ${names}`);
 }
 
 /**
@@ -134,9 +153,16 @@ export async function notifyTrip(
   now: number,
 ): Promise<void> {
   if (!sender) return;
-  for (const memberId of household.members) {
-    if (memberId === traveller.id) continue;
-    const record = await store.pushDevices(memberId);
+  const others = household.members.filter((id) => id !== traveller.id);
+  const records = await Promise.all(others.map((id) => store.pushDevices(id)));
+  const devices = records.flatMap((r) => r.devices);
+  const activityTokens = devices.filter((d) => d.activities.some((a) => a.travellerId === traveller.id && a.leftAt === trip.leftAt && a.token)).length;
+  console.log(
+    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${devices.length} device(s), ` +
+      `${devices.filter((d) => d.startToken).length} start token(s), ${activityTokens} update token(s) for this trip`,
+  );
+  for (const [i, memberId] of others.entries()) {
+    const record = records[i];
     if (!record.devices.length) continue;
     const before = JSON.stringify(record);
     for (const device of record.devices) {
@@ -158,25 +184,65 @@ async function notifyDevice(
   const mine = (a: ActivityRecord) => a.travellerId === traveller.id;
   // An activity left over from this traveller's earlier trip (e.g. one that expired unseen): end it now.
   for (const old of device.activities.filter((a) => mine(a) && a.leftAt !== trip.leftAt)) {
-    if (old.token) await deliver(sender, endRequest(old.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)");
+    if (old.token) await deliver(sender, endRequest(old.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
   }
   device.activities = device.activities.filter((a) => !mine(a) || a.leftAt === trip.leftAt);
   const activity = device.activities.find(mine);
 
   if (trip.status === "enRoute") {
     if (activity?.token) {
-      const ok = await deliver(sender, updateRequest(activity.token, device, trip, traveller, now, updatePriority(trip, previous)), "update");
+      const ok = await deliver(sender, updateRequest(activity.token, device, trip, traveller, now, updatePriority(trip, previous)), "update", device);
       if (ok === "dead") delete activity.token;
     } else if (!activity && device.startToken) {
       // Started once per trip: until the phone reports the activity's token, updates wait for it.
-      const ok = await deliver(sender, startRequest(device, trip, traveller, now), "start");
+      const ok = await deliver(sender, startRequest(device, trip, traveller, now), "start", device);
       if (ok === true) device.activities.push({ travellerId: traveller.id, leftAt: trip.leftAt, startedAt: now });
       if (ok === "dead") delete device.startToken;
+    } else if (activity) {
+      console.log(`push: ${deviceTag(device)}: activity started, waiting for its update token; nothing sent`);
+    } else {
+      console.log(`push: ${deviceTag(device)}: no start token; nothing sent`);
     }
     return;
   }
-  if (activity?.token) await deliver(sender, endRequest(activity.token, device, trip, traveller, now), "end");
+  if (activity?.token) await deliver(sender, endRequest(activity.token, device, trip, traveller, now), "end", device);
+  else console.log(`push: ${deviceTag(device)}: trip ${trip.status} but no update token for its activity; nothing sent`);
   device.activities = device.activities.filter((a) => a !== activity);
+}
+
+// ---- test push
+
+/** The travellerId of a test Live Activity: the app keeps it for 10 minutes instead of matching it to a trip. */
+export const TEST_TRAVELLER_ID = "test";
+
+/**
+ * POST /v2/push/test → { sent, results: [{ device, token, status, reason?, apnsId? }] }
+ * A push-to-start to the caller's *own* phones, with a made-up 10–15 minute trip, so the Live Activity can be
+ * checked without a real trip. Records nothing: the test activity gets no updates and ends on the phone.
+ */
+export async function sendTestStart(user: User, store: V2Store, sender: PushSender, now: number): Promise<Response> {
+  const record = await store.pushDevices(user.id);
+  const devices = record.devices.filter((d) => d.startToken);
+  console.log(`push decision: test for one person: ${record.devices.length} device(s), ${devices.length} start token(s)`);
+  const trip: V2Trip = {
+    householdId: user.householdId ?? "",
+    travellerId: TEST_TRAVELLER_ID,
+    destinationName: "Test",
+    mode: "walk",
+    status: "enRoute",
+    leftAt: now,
+    updatedAt: now,
+    etaEarly: Math.floor((now + 10 * 60) / 60) * 60,
+    etaLate: Math.ceil((now + 15 * 60) / 60) * 60,
+    statusText: "Test Live Activity",
+  };
+  const traveller: User = { ...user, id: TEST_TRAVELLER_ID };
+  const results = [];
+  for (const device of devices) {
+    const result = await sendLogged(sender, startRequest(device, trip, traveller, now), "start (test)", device);
+    results.push({ device: device.id.slice(0, 8), token: tokenTail(device.startToken!), env: device.env, ...result });
+  }
+  return json({ sent: results.length, results });
 }
 
 // ---- registration

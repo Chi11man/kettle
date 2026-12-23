@@ -14,7 +14,17 @@ enum LiveActivityCleanup {
     /// Arrived stays a little while, as the Worker's own end push does; anything else goes at once.
     static let arrivedDismissAfter: Double = 5 * 60
 
-    static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip]) -> Decision {
+    /// A test activity (Account → Send me a test Live Activity, travellerId "test") matches no trip: it stays
+    /// this long after it started, then goes.
+    static let testTravellerId = "test"
+    static let testLifetime: Double = 10 * 60
+
+    static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip], now: Date = Date()) -> Decision {
+        if activity.travellerId == testTravellerId {
+            guard now.timeIntervalSince1970 >= activity.leftAt + testLifetime else { return .keep }
+            return .end(LiveTripState(destinationName: "Test", etaEarly: nil, etaLate: nil, state: .cancelled,
+                                      statusText: "Test finished", updatedAt: activity.leftAt), dismissAfter: nil)
+        }
         let cancelled = LiveTripState(destinationName: "", etaEarly: nil, etaLate: nil, state: .cancelled,
                                       statusText: "Cancelled", updatedAt: activity.leftAt)
         // The same person's same trip: a newer trip (another leftAt) means this one is over.

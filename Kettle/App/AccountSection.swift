@@ -9,6 +9,7 @@ struct AccountSection: View {
     @State private var newName = ""
     @State private var confirmLeave = false
     @State private var confirmDelete = false
+    @State private var testPushResult: String?
 
     var body: some View {
         Section {
@@ -26,6 +27,9 @@ struct AccountSection: View {
                     await session.signOut()
                 }
             }
+            Button("Send me a test Live Activity") {
+                Task { testPushResult = await session.sendTestLiveActivity() }
+            }
             Button("Delete account", role: .destructive) { confirmDelete = true }
         } header: {
             Text("Account")
@@ -41,6 +45,11 @@ struct AccountSection: View {
             }
         }
         .disabled(session.isBusy)
+        .alert("Test Live Activity", isPresented: Binding(get: { testPushResult != nil }, set: { if !$0 { testPushResult = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(testPushResult ?? "")
+        }
         .alert("Your name", isPresented: $renaming) {
             TextField("First name", text: $newName)
             Button("Save") { Task { await session.rename(to: newName) } }

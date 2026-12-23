@@ -8,7 +8,7 @@ import { errorResponse, HttpError } from "./http";
 import { noPlaces } from "./places";
 import { rttSource } from "./rtt";
 import type { Env } from "./types";
-import { apnsFromEnv } from "./v2/apns";
+import { apnsFromEnv, apnsMissing } from "./v2/apns";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { v2Routes } from "./v2/handlers";
 import { joinPage } from "./v2/joinPage";
@@ -75,6 +75,7 @@ function depsFor(env: Env): Deps {
   const audiences = (env.APPLE_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (audiences.length) deps.identity = new AppleIdVerifier(audiences, appleKeysFromNetwork(), deps.now);
   deps.push = apnsFromEnv(env);
+  deps.pushMissing = apnsMissing(env);
   return deps;
 }
 

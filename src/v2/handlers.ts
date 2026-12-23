@@ -4,7 +4,7 @@ import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
-import { notifyTrip, registerPush, unregisterPush } from "./push";
+import { logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
 
@@ -203,7 +203,7 @@ async function inBackground(deps: Deps, task: Promise<void>): Promise<void> {
 
 /** Sends the trip as just saved to the rest of the household's phones. */
 async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<void> {
-  if (!deps.push) return;
+  if (!deps.push) return logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
   const h = await store.household(trip.householdId);
   if (h) await inBackground(deps, notifyTrip(store, deps.push, h, user, trip, previous, deps.now()));
 }
@@ -318,6 +318,18 @@ export const pushRegister: V2Handler = async (request, _env, deps, store) => {
   return registerPush(user, store, request, deps.now());
 };
 
+// POST /v2/push/test → a push-to-start to the caller's own phones (see push.ts). Rate-limited like sign-in.
+export const pushTest: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  if (!deps.push) {
+    logPushSkipped(deps.pushMissing, "test");
+    const missing = deps.pushMissing?.length ? ` (missing ${deps.pushMissing.join(", ")})` : "";
+    return errorResponse(503, `Live Activity pushes aren't set up on the server${missing}.`);
+  }
+  if (await limited(env.AUTH_LIMITER, `pushtest:${user.id}`)) return errorResponse(429, "Too many test pushes. Wait a minute.");
+  return sendTestStart(user, store, deps.push, deps.now());
+};
+
 // POST /v2/push/unregister { deviceId }
 export const pushUnregister: V2Handler = async (request, _env, _deps, store) => {
   const { user } = await requireUser(request, store);
@@ -339,4 +351,5 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/trips": { GET: listTrips },
   "/v2/push/register": { POST: pushRegister },
   "/v2/push/unregister": { POST: pushUnregister },
+  "/v2/push/test": { POST: pushTest },
 };

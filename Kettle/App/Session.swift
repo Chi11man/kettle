@@ -169,6 +169,21 @@ final class Session {
         } catch {}
     }
 
+    /// Account → Send me a test Live Activity: the Worker pushes one to this person's own phones.
+    /// Returns what to show (Apple's answer per phone, or why it couldn't be sent).
+    func sendTestLiveActivity() async -> String {
+        guard let api = tripAPI() else { return APIError.unauthorised.localizedDescription }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let answer = try await api.sendTestLiveActivity()
+            return answer.summary + (answer.results.contains { $0.status == 200 }
+                ? "\n\nLock this phone: the Live Activity should appear within a few seconds." : "")
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     /// The API with this device's session, for TripController. nil when signed out.
     func tripAPI() -> KettleAPI? {
         guard let api, api.token != nil else { return nil }

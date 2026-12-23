@@ -246,6 +246,62 @@ describe("v2 Live Activity pushes", () => {
   });
 });
 
+describe("Live Activity push logs and the test push", () => {
+  it("logs the decision and each send with the token's last 4 characters, the status and apns-id, never the token", async () => {
+    const { s, push, alex, sam } = await pair();
+    await startToken(s, alex, "0123456789abcdef".repeat(4));
+    push.answers.set("0123456789abcdef".repeat(4), { status: 200, apnsId: "A1B2-C3" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    const lines = log.mock.calls.map((c) => c.join(" "));
+    log.mockRestore();
+    expect(lines).toContainEqual(expect.stringContaining("push decision: trip enRoute"));
+    expect(lines).toContainEqual(expect.stringContaining("1 start token(s), 0 update token(s)"));
+    const sent = lines.find((l) => l.startsWith("APNs start"))!;
+    expect(sent).toContain("token …cdef");
+    expect(sent).toContain(": 200 apns-id=A1B2-C3");
+    expect(lines.join("\n")).not.toContain("0123456789abcdef0123");
+  });
+
+  it("says why nothing was sent when APNs isn't configured, naming only the missing settings", async () => {
+    const { s, alex, sam } = await pair();
+    s.deps.push = undefined;
+    s.deps.pushMissing = ["APNS_KEY_P8"];
+    await startToken(s, alex);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    expect(warn.mock.calls.map((c) => c.join(" "))).toContainEqual(expect.stringContaining("missing APNS_KEY_P8"));
+    const test = await v2(s, sam, "/v2/push/test", {});
+    warn.mockRestore();
+    expect(test.status).toBe(503);
+    expect(test.body.error).toContain("APNS_KEY_P8");
+  });
+
+  it("sends a test push-to-start to the caller's own phones only, recording nothing", async () => {
+    const { s, push, alex, sam } = await pair();
+    await startToken(s, alex);
+    await startToken(s, sam, hex("c"), { deviceId: "sam-phone-1", env: "production" });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const res = await v2(s, alex, "/v2/push/test", {});
+    vi.restoreAllMocks();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ sent: 1, results: [{ device: "alex-pho", token: "…aaaa", env: "production", status: 200 }] });
+    const [only, ...rest] = push.take();
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ token: hex("a"), priority: 10, env: "production" });
+    expect(only.payload.aps).toMatchObject({
+      event: "start",
+      "attributes-type": "KettleTripAttributes",
+      attributes: { travellerId: "test", travellerName: "Alex", mode: "walk", leftAt: T0 },
+      "content-state": { destinationName: "Test", state: "enRoute", statusText: "Test Live Activity", updatedAt: T0 },
+    });
+    // A real trip afterwards still starts normally on Alex's phone.
+    await v2(s, sam, "/v2/trip", drive(40, 55));
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["start"]);
+    expect((await v2(s, "kt2_nope", "/v2/push/test", {})).status).toBe(401);
+  });
+});
+
 describe("Live Activity payload contract (fixtures/live-activity.json, also decoded by the iOS tests)", () => {
   const f = fixture as unknown as {
     trip: { travellerId: string; travellerName: string; destinationName: string; mode: "drive"; leftAt: number; etaEarly: number; etaLate: number; now: number };
