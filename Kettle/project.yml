@@ -26,6 +26,7 @@ targets:
     platform: iOS
     sources:
       - App
+      - Core # app logic (API client, sign-in nonce, invites, places): not in the widgets extension
       - Shared
     dependencies:
       - target: KettleWidgets # embedded in the app
@@ -88,6 +89,7 @@ targets:
     platform: iOS
     sources:
       - Tests
+      - Core
       - Shared
       - path: ../fixtures/trip-math.json
         buildPhase: resources
