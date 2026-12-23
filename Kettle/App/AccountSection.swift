@@ -30,7 +30,15 @@ struct AccountSection: View {
         } header: {
             Text("Account")
         } footer: {
-            Text("Signed in with Apple as \(me.user.displayName).")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Signed in with Apple as \(me.user.displayName).")
+                // Debug: whether the Worker can start Live Activities on this phone.
+                Text(pushStatus.summary)
+                    .foregroundStyle(pushStatus.isRegistered ? Color.secondary : Color.orange)
+                if pushStatus.notificationsAllowed == false {
+                    Text("Notifications are off for \(Config.appName) in Settings.")
+                }
+            }
         }
         .disabled(session.isBusy)
         .alert("Your name", isPresented: $renaming) {
@@ -62,6 +70,8 @@ struct AccountSection: View {
             Text("This takes you out of your household and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
         }
     }
+
+    private var pushStatus: PushStatus { session.liveActivities.status }
 
     private var leaveTitle: String { "Leave \(me.household?.name ?? "the household")?" }
 

@@ -242,6 +242,8 @@ export async function registerPush(user: User, store: V2Store, request: Request,
     bad('kind must be "start" or "activity"');
   }
   await store.savePushDevices(user.id, record);
+  // The token itself is never logged: only that one arrived, and which kind.
+  console.log(`push register: ${body.kind} token, ${body.env}, device ${deviceId.slice(0, 8)}`);
   return json({ ok: true });
 }
 

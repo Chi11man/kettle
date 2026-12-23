@@ -65,3 +65,44 @@ extension KettleAPI {
         let _: OK = try await sendAuthorised("POST", "/v2/push/unregister", body: Body(deviceId: device.id))
     }
 }
+
+/// Where this phone's Live Activity registration has got to, for the Account screen's debug line.
+/// Each step is filled in as it happens; `summary` names the first thing that's missing.
+struct PushStatus: Equatable, Sendable {
+    enum Step: Equatable, Sendable {
+        case waiting
+        case done
+        case failed(String)
+    }
+
+    /// Settings → Two Sugars → Live Activities. nil until checked.
+    var activitiesEnabled: Bool?
+    /// Notification permission (asked once, after sign-in). nil until answered.
+    var notificationsAllowed: Bool?
+    /// `registerForRemoteNotifications`: iOS hands over a device token, or says why not.
+    var remote: Step = .waiting
+    /// Whether iOS has given a push-to-start token yet (`pushToStartTokenUpdates`).
+    var startTokenReceived = false
+    /// Sending that token to the Worker.
+    var sent: Step = .waiting
+    var signedIn = false
+
+    var isRegistered: Bool { sent == .done }
+
+    var summary: String {
+        if isRegistered { return "Push token: registered ✓" }
+        return "Push token: not registered (\(reason))"
+    }
+
+    private var reason: String {
+        if activitiesEnabled == false { return "Live Activities are off in Settings" }
+        if case .failed(let why) = remote { return "APNs registration failed: \(why)" }
+        if case .failed(let why) = sent { return "sending to server failed: \(why)" }
+        if !signedIn { return "not signed in" }
+        if !startTokenReceived {
+            if remote == .waiting { return "waiting for APNs registration" }
+            return "waiting for iOS to give a push-to-start token"
+        }
+        return "sending to server…"
+    }
+}

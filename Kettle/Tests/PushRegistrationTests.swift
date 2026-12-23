@@ -67,3 +67,29 @@ struct PushRegistrationTests {
         #expect(["production", "development"].contains(first.env))
     }
 }
+
+@Suite("Push status: the Account screen's debug line")
+struct PushStatusTests {
+    @Test func registeredOnceSent() {
+        var status = PushStatus(activitiesEnabled: true, remote: .done, startTokenReceived: true, signedIn: true)
+        status.sent = .done
+        #expect(status.summary == "Push token: registered ✓")
+    }
+
+    @Test func namesTheFirstThingMissing() {
+        var status = PushStatus()
+        #expect(status.summary == "Push token: not registered (not signed in)")
+        status.signedIn = true
+        #expect(status.summary == "Push token: not registered (waiting for APNs registration)")
+        status.remote = .done
+        #expect(status.summary == "Push token: not registered (waiting for iOS to give a push-to-start token)")
+        status.startTokenReceived = true
+        #expect(status.summary == "Push token: not registered (sending to server…)")
+        status.sent = .failed("Not Found")
+        #expect(status.summary == "Push token: not registered (sending to server failed: Not Found)")
+        status.remote = .failed("no aps-environment")
+        #expect(status.summary == "Push token: not registered (APNs registration failed: no aps-environment)")
+        status.activitiesEnabled = false
+        #expect(status.summary == "Push token: not registered (Live Activities are off in Settings)")
+    }
+}

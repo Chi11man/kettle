@@ -12,6 +12,15 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] On **both** phones, open Two Sugars once after installing the M4 build (that registers the phone). Settings → Two Sugars → **Live Activities** is on (and **More Frequent Updates**).
 - [ ] In a second terminal, keep `npx wrangler tail` running. It shows `APNs start: …` / `APNs update: …` lines only when a push fails, with Apple's reason.
 
+## 0. Check registration first
+
+- [ ] On **both** phones: open Two Sugars, allow notifications when asked, then scroll to **Account**. The line under it says **Push token: registered ✓**. If it says *not registered*, the reason in brackets is the first thing missing:
+  - *Live Activities are off in Settings*: Settings → Two Sugars → Live Activities.
+  - *APNs registration failed: …*: the build's push entitlement or the App ID's Push Notifications (see Before you start).
+  - *waiting for APNs registration* / *waiting for iOS to give a push-to-start token*: give it a minute, then force-quit and reopen. If it stays there, note which one.
+  - *sending to server failed: …*: the Worker refused or couldn't be reached; the message is the Worker's.
+- [ ] `npx wrangler tail` shows **`push register: start token, production, device xxxxxxxx`** once per phone.
+
 ## 1. Start: the watcher doesn't open anything (a short walk)
 
 - [ ] Watcher: lock the phone and put it down. Don't open Two Sugars.

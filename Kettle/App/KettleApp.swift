@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct KettleApp: App {
+    /// APNs registration at launch: Live Activity push-to-start tokens depend on it.
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session: Session
     @State private var trips: TripController
 
