@@ -31,16 +31,16 @@ struct TripTests {
         #expect(TripRules.shouldRecompute(t, at: LocationFix(coordinate: moved, accuracy: 65, time: t0 + 120)))
     }
 
-    @Test("Arrival: within 150 m, with an accurate enough fix")
-    func arrival() {
-        let t = trip(eta: t0 + 600, from: north(of: home, 3000))
-        #expect(TripRules.hasArrived(t, at: LocationFix(coordinate: north(of: home, 120), accuracy: 30, time: t0)))
-        #expect(!TripRules.hasArrived(t, at: LocationFix(coordinate: north(of: home, 200), accuracy: 30, time: t0)))
-        // A coarse fix (Precise Location off, or a poor signal) can't end a trip.
-        #expect(!TripRules.hasArrived(t, at: LocationFix(coordinate: home, accuracy: 1500, time: t0)))
-        #expect(!TripRules.hasArrived(t, at: LocationFix(coordinate: home, accuracy: -1, time: t0)))
-        #expect(TripRules.isApproaching(t, at: LocationFix(coordinate: north(of: home, 900), accuracy: 65, time: t0)))
-        #expect(!TripRules.isApproaching(t, at: LocationFix(coordinate: north(of: home, 1100), accuracy: 65, time: t0)))
+    @Test("Location works harder only near the destination")
+    func precision() {
+        let walk = trip(eta: t0 + 600, from: north(of: home, 3000), mode: .walk)
+        let fix = { (metres: Double) in LocationFix(coordinate: north(of: home, metres), accuracy: 65, time: t0) }
+        #expect(TripRules.precision(walk, at: fix(1100)) == .low)
+        #expect(TripRules.precision(walk, at: fix(900)) == .approach)
+        #expect(TripRules.precision(walk, at: fix(90)) == .approach)
+        #expect(TripRules.precision(walk, at: fix(80)) == .doorstep) // twice the 40 m walking radius
+        let drive = trip(eta: t0 + 600, from: north(of: home, 3000), mode: .drive)
+        #expect(TripRules.precision(drive, at: fix(150)) == .doorstep)
     }
 
     @Test("The window narrows on the way, and is sent only when it changes")

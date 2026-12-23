@@ -47,16 +47,17 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     }
 }
 
-/// When to recompute, send and arrive. Mirrors the Worker's v1 rules (CLAUDE.md, ETA engine).
+/// How hard the phone's location works during a trip.
+enum LocationPrecision: Sendable {
+    case low, approach, doorstep
+}
+
+/// When to recompute and send. Arrival has its own, stricter rules (Arrival.swift).
 enum TripRules {
     /// Recompute the ETA at most this often…
     static let recomputeInterval: Double = 120
     /// …and only after moving at least this far since the last ETA.
     static let recomputeDistance: Double = 200
-    /// Arrived: this close to the destination…
-    static let arrivalRadius: Double = 150
-    /// …with a fix at least this accurate (so a coarse fix can't end a trip early).
-    static let arrivalAccuracy: Double = 100
     /// Within this distance, location switches to finer updates so the arrival isn't missed.
     static let approachRadius: Double = 1000
 
@@ -65,13 +66,12 @@ enum TripRules {
             && fix.coordinate.distance(to: trip.etaComputedFrom) >= recomputeDistance
     }
 
-    static func hasArrived(_ trip: ActiveTrip, at fix: LocationFix) -> Bool {
-        fix.accuracy >= 0 && fix.accuracy <= arrivalAccuracy
-            && fix.coordinate.distance(to: trip.destination.coordinate) <= arrivalRadius
-    }
-
-    static func isApproaching(_ trip: ActiveTrip, at fix: LocationFix) -> Bool {
-        fix.coordinate.distance(to: trip.destination.coordinate) <= approachRadius
+    /// How hard location should work: low power on the way, finer within 1 km, and every fix near the door
+    /// (twice the arrival radius), so arrival can be confirmed by consecutive fixes (see `ArrivalCheck`).
+    static func precision(_ trip: ActiveTrip, at fix: LocationFix) -> LocationPrecision {
+        let distance = fix.coordinate.distance(to: trip.destination.coordinate)
+        if distance <= 2 * ArrivalRules.radius(for: trip.mode) { return .doorstep }
+        return distance <= approachRadius ? .approach : .low
     }
 
     /// Send only when the window (whole minutes) has changed since the Worker last accepted one.
