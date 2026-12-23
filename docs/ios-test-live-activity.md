@@ -20,7 +20,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
   - *waiting for APNs registration* / *waiting for iOS to give a push-to-start token*: give it a minute, then force-quit and reopen. If it stays there, note which one.
   - *sending to server failed: …*: the Worker refused or couldn't be reached; the message is the Worker's.
 - [ ] `npx wrangler tail` shows **`push register: start token …abcd, production, device xxxxxxxx`** once per phone.
-- [ ] Account → **Send me a test Live Activity**. The alert says *accepted by Apple* for each of your phones; lock the phone and a **Test** Live Activity appears within seconds (it goes by itself after 10 minutes). A *503 … missing APNS_KEY_P8* means the Worker can't push at all (Before you start).
+- [ ] Show the testing tools: tap **Signed in with Apple as…** under Account five times. Then Testing → **Send me a test Live Activity**. The alert says *accepted by Apple* for each of your phones; lock the phone and a **Test** Live Activity appears within seconds (it goes by itself after 10 minutes). A *503 … missing APNS_KEY_P8* means the Worker can't push at all (Before you start).
 - [ ] `wrangler tail` lines to look for, on every trip change:
   - `push decision: trip enRoute (leftAt …): 1 other member(s), 1 device(s), 1 start token(s)`
   - `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…` (a refusal shows Apple's reason, e.g. `400 BadDeviceToken`)

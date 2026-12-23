@@ -98,6 +98,8 @@ The widget can't hold a secret. Default: `GET /status` is unauthenticated with m
 
 `src/v2/`: Sign in with Apple (identity tokens verified in the Worker: RS256 against Apple's keys, issuer, audience = `APPLE_CLIENT_IDS`, expiry, single-use nonce), per-person session tokens (`kt2_…`, only hashes stored), households with single-use invite codes, household-scoped trips (times only, no coordinates). Endpoints, separation rules, live tests and the v1 → households migration plan: `docs/households.md`. **Rules:** a request's household always comes from the caller's account, never from the request; v2 keys live under `v2:`; v1 endpoints stay unchanged until the app replaces them.
 
+v2 trains (M5): `docs/households.md` → Trains. The cron makes one request per service, writes live data beside the trip and never into it, and never starts a Live Activity. Replay mode (`trainReplay`, off by default) plays `fixtures/rtt`. Realtime Trains data is for personal use only: a public release needs a commercial licence.
+
 ## Window maths (`src/tripMath.ts`, unit tested)
 
 ```

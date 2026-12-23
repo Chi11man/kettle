@@ -28,7 +28,7 @@ ETAs come from the [Apple Maps Server API](https://developer.apple.com/documenta
 
 - A **Cloudflare** account (the free plan should be enough for a household) and a current Node.js LTS
 - An **Apple Developer** account for a Maps ID and private key (.p8): Apple Maps gives every drive, walk and transit ETA and geocodes saved places. Without it, the web app can't start trips (only API clients that send their own `travelSeconds` can).
-- Optional: a **Realtime Trains** API token (free for personal use, from api-portal.rtt.io) for train trips
+- Optional: a **Realtime Trains** API token (free for personal use only, from api-portal.rtt.io; a public release needs their commercial licence) for train trips
 - iPhones with OwnTracks, plus Scriptable for the widget
 
 ## Set up

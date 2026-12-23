@@ -33,6 +33,11 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/households/join` | `{ code }` (case, spaces and dashes don't matter) | as `GET /v2/me` · 404 invalid or expired · 409 · 429 |
 | `POST /v2/households/leave` | | as `GET /v2/me` (an empty household is deleted) |
 | `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText? }` | `{ trip }` (starts or updates; keeps `leftAt`) |
+| `POST /v2/trip` (a train) | `{ destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }` | `{ trip }`: the Worker follows the train from here · 404 / 409 with the reason if it can't |
+| `GET /v2/trains/stations` | | `{ stations: [{ crs, name }] }` (kept 7 days) |
+| `GET /v2/trains/departures?from=XXX` | | `{ departures: [{ serviceId, runDate, destination, scheduled, expected, platform, cancelled, statusText }] }` |
+| `GET /v2/trains/calls?serviceId=…&runDate=…&from=XXX` | | `{ calls: [{ crs, name, scheduled, expected, platform, cancelled }] }`: the stops after `from` |
+| `POST /v2/debug/replay` | `{ scenario }`: `on-time`, `delayed`, `platform-change`, `cancelled` or `part-cancelled` | `{ trip }`: a made-up train as your trip · 404 unless `trainReplay` is on |
 | `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
@@ -47,6 +52,19 @@ A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks f
 
 Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
 
+## Trains
+
+`src/v2/trains.ts` (endpoints), `trainParse.ts` (reads Realtime Trains), `trainRide.ts` (window and wording), `trainCron.ts` (follows them).
+
+- **Every minute**, the cron asks Realtime Trains about each train being followed: **one request per service**, however many people are on it or watching. At most 10 services a minute (600 an hour, of the 750 allowed); above that they take turns. A 429 stops all requests until its `Retry-After` has passed (remembered in KV). Station boards are cached for 60 s, and each person is limited to 15 look-ups a minute (`TRAIN_LIMITER`).
+- **Window:** from the expected arrival to a margin after it: 2 minutes plus a fifth of the delay, at most 10 minutes. A final leg (`lastLegSeconds`) moves both ends. This maths is only in the Worker, so it isn't in `fixtures/trip-math.json`.
+- **Status line:** `On time` or `5 min late`, then the **arrival** platform when it's known (`5 min late · Platform 3`). Amber from 3 minutes late. A new platform, or turning late, is a high-priority push; a minute's drift is a routine one.
+- **Endings:** the train's actual arrival (or 10 minutes after it was expected, if no arrival is ever reported). With a final leg, the trip carries on as `Train in at …` until the phone arrives. `Cancelled`, `Train now ends at …` or `Not stopping at …` ends the trip, and the message stays on the Lock Screen for 15 minutes.
+- **Storage:** the cron writes the live train beside the trip (`v2:hh:…:train:…`), never into it, so a poll can't undo a cancel.
+- **Replay** (testing): `"trainReplay": true` in `config.local.json`, then deploy. It plays `fixtures/rtt/*.json` through a real trip, 6 times faster than the clock. It's off by default, and makes no Realtime Trains requests.
+
+**Licence:** Realtime Trains data is free for **personal use only**. Any public release needs their commercial licence first (or another feed, such as National Rail's).
+
 ## Live Activity pushes
 
 `src/v2/push.ts` and `src/v2/apns.ts`. Each phone registers, under the signed-in person: its **push-to-start token** (`kind: "start"`), and each running Live Activity's own **token** (`kind: "activity"`, with whose trip it shows and that trip's `leftAt`). `deviceId` is a random id the app makes on first launch; `env` is `production` for TestFlight and App Store builds, `development` for builds from Xcode, and picks the APNs host.
@@ -58,7 +76,7 @@ On every trip change (`POST /v2/trip`, `/cancel`, `/arrived`, or leaving the hou
 | en route | no activity for this trip yet | `start` to the push-to-start token, with an alert ("Sam's heading home", the window). Once per trip. |
 | en route | the activity's token | `update` if the window moved by a minute or the status or destination changed (otherwise nothing); priority 5, or 10 for a move of 5 min or more or a new status or destination |
 | en route | an activity started, token not yet reported | nothing yet: when the phone reports the token, the Worker sends the missed `update` (or `end`, if the trip finished meanwhile) |
-| arrived / cancelled | the activity's token | `end`, dismissed after 5 min (arrived) or at once (cancelled) |
+| arrived / cancelled | the activity's token | `end`, dismissed after 5 min (arrived) or at once (cancelled), or after 15 min when the train itself was cancelled or cut short |
 | any | an activity for this traveller's *earlier* trip | `end` it at once first |
 
 Every push carries `stale-date` = the window's end, so the activity turns amber ("Running late") by itself if no newer window arrives. Recipients come from the household's member list only: never the traveller, never another household. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. An `end` that can't reach Apple is tried once more. Every push is logged with its status, reason and `apns-id`, and only the last 4 characters of the token. Failures never fail the traveller's request. The Worker's "started" mark and the phone's token are separate KV keys, so neither write can erase the other. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
@@ -130,6 +148,7 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 - **Invite links** go to the Worker's `/join/<code>` page; its button opens the app (custom URL scheme = bundle id), which fills in the code. Joining always takes a tap on **Join**, so a link alone can't put anyone in a household. Universal Links (opening the app straight from the link) need an Associated Domains capability and a domain of our own: later.
 - **Saved places** live in a file on the phone. **Import from the Kettle web app** does migration step 3 below.
 - **Trips** (M3): **Go somewhere** → a saved place or **Somewhere else…** (Apple Maps search) → Drive, Walk or Transit → **Go**. The phone takes a location fix (only during the trip, "While Using", about 100 m accuracy, finer within 1 km of the destination), asks MapKit for the journey time, and sends `POST /v2/trip` with the destination's name, the mode and the window. It recomputes at most every 2 minutes after moving 200 m and sends only when the window's minutes change. Arrival is automatic only when all of these hold: within the mode's radius (walk 40 m, drive 80 m, transit 60 m), on fixes accurate to 25 m, two in a row or 30 s there, and MapKit saying under a minute of the journey is left (so a street behind the destination doesn't count). Location takes every fix at best accuracy only within twice that radius. **I've arrived** is the manual override. The others' trips show under **On the way**, refreshed every 30 s while the app is open. On-phone tests: [ios-test-trips.md](ios-test-trips.md).
+- **Trains** (M5): **Go somewhere** → **Train** → station → train → where to get off → **Go**. Without a final leg the trip follows the train alone and location is never used. With **Then walk or drive home**, it adds a fixed buffer (10 minutes, changed under **Trains**), and location runs at its coarsest (about 1 km) until the train is due in, then as for other trips, to notice arriving home. It has to run from the start because iOS doesn't let an app with "While Using" permission turn it on in the background. On-phone tests: [ios-test-trains.md](ios-test-trains.md).
 - **Live Activity** (M4): the others' trips appear on the Lock Screen and in the Dynamic Island without opening the app: a ring that fills from departure to the start of the window (the window's start inside it), name · destination, the window and the status, on deep teal with a mint ring and bar, amber when late. Compact Dynamic Island: ring + `18:40–55`; minimal: ring; expanded: name · destination, the big window, the road bar. A small layout for the Apple Watch Smart Stack. The app sends its tokens at launch (also when iOS wakes it in the background for a new activity), unregisters on sign-out, and ends any activity whose trip has finished when it next loads trips (in case an end push was missed). Two-phone tests: [ios-test-live-activity.md](ios-test-live-activity.md).
 
 ## Known limits
@@ -137,4 +156,4 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 - **Before an App Store release**: an app with Sign in with Apple must revoke the user's Apple tokens when they delete their account (Apple's `/auth/revoke`). That needs a Sign in with Apple key on the Worker and the authorization code from the app. Not needed for TestFlight.
 
 - Workers KV is eventually consistent: a new invite code can take up to about a minute to work if the joiner's request lands in a different Cloudflare location. Two people joining at the very same moment could race on the members list; with households this small, that's an acceptable risk. Durable Objects would remove both if it ever matters.
-- Train trips on v2 carry the phone's times only for now. The Worker following live trains (v1's cron) moves to v2 in a later milestone.
+- Trains: direct services only, no changes.
