@@ -276,3 +276,19 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     expect(headingText("Alex", "Mum's")).toBe("Alex's heading to Mum's");
   });
 });
+
+describe("Live Activity pushes and KV", () => {
+  it("doesn't rewrite a member's tokens on an update that changes nothing in them", async () => {
+    const s = setup();
+    s.deps.push = { send: async () => ({ status: 200 }) };
+    const [alex, sam] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"]]);
+    const samId = (await v2(s, sam, "/v2/me")).body.user.id;
+    await register(s, alex, { ...ALEX_PHONE, kind: "start", token: hex("a") });
+    await v2(s, sam, "/v2/trip", drive(20, 25));
+    await register(s, alex, { ...ALEX_PHONE, kind: "activity", token: hex("b"), travellerId: samId, leftAt: T0 });
+    const writes = s.kv.writes;
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(21, 26));
+    expect(s.kv.writes - writes).toBe(1); // the trip itself, nothing else
+  });
+});

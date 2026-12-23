@@ -138,10 +138,12 @@ export async function notifyTrip(
     if (memberId === traveller.id) continue;
     const record = await store.pushDevices(memberId);
     if (!record.devices.length) continue;
+    const before = JSON.stringify(record);
     for (const device of record.devices) {
       await notifyDevice(sender, device, traveller, trip, previous, now);
     }
-    await store.savePushDevices(memberId, record);
+    // Most updates change nothing here (same activity, same tokens): write only when something did.
+    if (JSON.stringify(record) !== before) await store.savePushDevices(memberId, record);
   }
 }
 
