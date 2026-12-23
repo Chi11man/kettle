@@ -17,15 +17,16 @@ typealias Geocoder = @Sendable (String) async throws -> (latitude: Double, longi
 enum PlaceImport {
     struct Outcome: Equatable, Sendable {
         /// Every saved place after the import.
-        var places: [SavedPlace]
+        var places: PlaceList
         var imported: Int
         /// Names of imported places whose address wasn't found on the map. They're kept, without a location.
         var notFound: [String]
     }
 
     /// Finds each place's address on the map and merges the places into `existing`: a place imported before
-    /// (same id) is replaced where it stands, new ones are added at the end.
-    static func run(_ v1Places: [V1Place], into existing: [SavedPlace], geocode: Geocoder) async -> Outcome {
+    /// (same id) is updated where it stands, keeping what the web app doesn't have (its emoji, and being Home),
+    /// and new ones are added at the end.
+    static func run(_ v1Places: [V1Place], into existing: PlaceList, geocode: Geocoder) async -> Outcome {
         var places = existing
         var notFound: [String] = []
         for v1 in v1Places {
@@ -39,17 +40,19 @@ enum PlaceImport {
                 latitude: nil,
                 longitude: nil
             )
+            let before = places.places.first { $0.id == v1.id }
+            place.emoji = before?.emoji
+            place.isHome = before?.isHome ?? false
             if let found = try? await geocode(v1.address) {
                 place.latitude = found.latitude
                 place.longitude = found.longitude
+            } else if let before, before.isOnMap, before.address == v1.address {
+                place.latitude = before.latitude // offline, say: the same address is still where it was
+                place.longitude = before.longitude
             } else {
                 notFound.append(v1.name)
             }
-            if let index = places.firstIndex(where: { $0.id == place.id }) {
-                places[index] = place
-            } else {
-                places.append(place)
-            }
+            places.save(place)
         }
         return Outcome(places: places, imported: v1Places.count, notFound: notFound)
     }

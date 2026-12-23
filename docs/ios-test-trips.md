@@ -6,7 +6,7 @@ Trips use real location, Apple Maps and the phone being locked, so this can't be
 
 ## 1. A short walk (10–15 minutes)
 
-Pick somewhere 5–10 minutes' walk away and back, e.g. a saved place, or a shop found with **Somewhere else…**.
+Pick somewhere 5–10 minutes' walk away and back, e.g. a saved place, or a shop found with **Search for an address**.
 
 - [ ] Traveller: **Go somewhere** → choose the destination → **Walk** → **Go**. The first time, iOS asks for location: choose **Allow While Using App**.
 - [ ] Within a few seconds the traveller sees **You · \<place\>** and a window like `18:12–18:16`.

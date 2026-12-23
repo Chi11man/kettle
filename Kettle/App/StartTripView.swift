@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// How (Drive, Walk, Transit, Train), then where to: a saved place or "Somewhere else…", or for a train, which one.
+/// How (Drive, Walk, Transit, Train), then where to: a saved place or an address, or for a train, which one.
 struct StartTripView: View {
     @Environment(TripController.self) private var trips
     @Environment(\.dismiss) private var dismiss
-    @State private var places: [SavedPlace] = []
+    @Environment(Places.self) private var places
     @State private var destination: Destination?
+    /// The saved place `destination` came from. nil: it was searched for.
+    @State private var chosenPlace: SavedPlace.ID?
     @State private var mode: TravelMode = .drive
 
     // Train
@@ -17,7 +19,7 @@ struct StartTripView: View {
     @State private var finalLegMode: TravelMode = .walk
     @AppStorage(FinalLeg.minutesKey) private var finalLegMinutes = FinalLeg.defaultMinutes
 
-    private var placesOnMap: [SavedPlace] { places.filter(\.isOnMap) }
+    private var placesOnMap: [SavedPlace] { places.list.places.filter(\.isOnMap) }
 
     var body: some View {
         NavigationStack {
@@ -37,30 +39,33 @@ struct StartTripView: View {
                                   finalLegPlace: $finalLegPlace, finalLegMode: $finalLegMode, places: placesOnMap)
                 } else {
                 Section("Where to?") {
-                    ForEach(places.filter(\.isOnMap)) { place in
+                    ForEach(placesOnMap) { place in
                         Button {
                             choose(place)
                         } label: {
                             HStack {
-                                Label(place.name, systemImage: place.mode.symbol).foregroundStyle(.primary)
+                                PlaceIcon(place: place)
+                                Text(place.name).foregroundStyle(Color.primary)
                                 Spacer()
-                                if destination?.name == place.name { Image(systemName: "checkmark") }
+                                if chosenPlace == place.id { Image(systemName: "checkmark") }
                             }
                         }
                     }
                     NavigationLink {
-                        PlaceSearchView { result in
-                            destination = result
+                        AddressSearchView(title: "Where to?") { result in
+                            guard let name = DisplayName.shortened(result.name) else { return }
+                            destination = Destination(name: name, coordinate: result.coordinate)
+                            chosenPlace = nil
                         }
                     } label: {
-                        if let destination, !places.contains(where: { $0.name == destination.name && $0.isOnMap }) {
+                        if let destination, chosenPlace == nil {
                             HStack {
                                 Label(destination.name, systemImage: "mappin")
                                 Spacer()
                                 Image(systemName: "checkmark")
                             }
                         } else {
-                            Label("Somewhere else…", systemImage: "magnifyingglass")
+                            Label("Search for an address", systemImage: "magnifyingglass")
                         }
                     }
                 }
@@ -95,18 +100,16 @@ struct StartTripView: View {
                 }
             }
             .onAppear {
-                places = PlaceStore.onThisPhone.load()
-                if finalLegPlace == nil {
-                    finalLegPlace = placesOnMap.first { $0.name.lowercased() == "home" } ?? placesOnMap.first
-                }
+                places.load()
+                if finalLegPlace == nil { finalLegPlace = placesOnMap.first } // Home, once it's set up
             }
         }
     }
 
     private func choose(_ place: SavedPlace) {
-        guard let latitude = place.latitude, let longitude = place.longitude,
-              let name = DisplayName.shortened(place.name) else { return }
-        destination = Destination(name: name, coordinate: Coordinate(latitude: latitude, longitude: longitude))
+        guard let chosen = place.destination else { return }
+        destination = chosen
+        chosenPlace = place.id
         mode = place.mode
         if place.mode == .train { // its usual way is by train: pick one, then on to the place
             finalLegPlace = place
@@ -120,66 +123,9 @@ struct StartTripView: View {
         guard let from, let train, let to else { return nil }
         var leg: FinalLeg?
         if finalLegOn {
-            guard let place = finalLegPlace, let latitude = place.latitude, let longitude = place.longitude,
-                  let name = DisplayName.shortened(place.name) else { return nil }
-            let end = Destination(name: name, coordinate: Coordinate(latitude: latitude, longitude: longitude))
+            guard let end = finalLegPlace?.destination else { return nil }
             leg = FinalLeg(place: end, mode: finalLegMode, minutes: finalLegMinutes)
         }
         return TrainChoice(serviceId: train.serviceId, runDate: train.runDate, from: from, to: to, finalLeg: leg)
-    }
-}
-
-/// "Somewhere else…": search Apple Maps for a place or address.
-struct PlaceSearchView: View {
-    let onPick: (Destination) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var results: [PlaceResult] = []
-    @State private var searching = false
-    @State private var searched = false
-
-    var body: some View {
-        List {
-            Section {
-                TextField("Place or address", text: $query)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit { Task { await search() } }
-            } footer: {
-                Text("Search runs on Apple Maps, as in the Maps app.")
-            }
-            if searching {
-                ProgressView()
-            } else if searched && results.isEmpty {
-                Text("Nothing found. Try adding the town or postcode.").foregroundStyle(.secondary)
-            }
-            ForEach(results) { result in
-                Button {
-                    guard let name = DisplayName.shortened(result.name) else { return }
-                    onPick(Destination(name: name, coordinate: result.coordinate))
-                    dismiss()
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(result.name).foregroundStyle(.primary)
-                        if !result.address.isEmpty {
-                            Text(result.address).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Somewhere else")
-    }
-
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        searching = true
-        // No location is asked for just to search: results are ranked near the last saved place, if any.
-        let near = PlaceStore.onThisPhone.load().first(where: \.isOnMap)
-            .map { Coordinate(latitude: $0.latitude!, longitude: $0.longitude!) }
-        results = await PlaceSearch.find(text, near: near)
-        searching = false
-        searched = true
     }
 }

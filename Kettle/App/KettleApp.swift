@@ -6,6 +6,7 @@ struct KettleApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session: Session
     @State private var trips: TripController
+    @State private var places = Places()
 
     init() {
         let session = Session()
@@ -18,6 +19,7 @@ struct KettleApp: App {
             RootView()
                 .environment(session)
                 .environment(trips)
+                .environment(places)
                 // Invite links: the Worker's /join page opens <bundle id>://join?code=… (see project.yml).
                 .onOpenURL { session.open($0) }
         }

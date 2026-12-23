@@ -1,6 +1,7 @@
 import CoreLocation
 
-/// The phone's location, only while a trip is under way (v2 decision 5). Low power by default: about 100 m
+/// The phone's location, only while a trip is under way (v2 decision 5), or once when saving a place as "my
+/// current location". Low power by default: about 100 m
 /// accuracy and a fix only after moving 100 m. Finer (10 m / 25 m) within 1 km, and every fix at the best
 /// accuracy just round the destination, so arrival can be confirmed. Locations go to the trip, never anywhere else, and are never logged.
 @MainActor
@@ -58,6 +59,13 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
         #endif
         manager.startUpdatingLocation()
+    }
+
+    /// One fix, then location is off again. For saving a place, never for trips.
+    func singleFix(timeout: Double) async -> LocationFix? {
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.requestLocation()
+        return await currentFix(timeout: timeout)
     }
 
     func stop() {

@@ -34,30 +34,20 @@ enum JourneyTime {
     }
 }
 
-/// A search result for "Somewhere else…".
-struct PlaceResult: Hashable, Sendable, Identifiable {
+/// A place found on the map, by search or as where the phone is.
+struct PlaceResult: Hashable, Sendable {
     let name: String
     let address: String
     let coordinate: Coordinate
-    var id: String { "\(name)|\(coordinate.latitude),\(coordinate.longitude)" }
+
+    /// Whether `name` is a name ("Waitrose") rather than the address's first line, or nothing.
+    var isNamed: Bool { !name.isEmpty && !address.hasPrefix(name) }
 }
 
-enum PlaceSearch {
-    /// Places and addresses matching `query`, nearest `near` first when it's known.
-    static func find(_ query: String, near: Coordinate?) async -> [PlaceResult] {
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-        request.resultTypes = [.address, .pointOfInterest]
-        if let near {
-            request.region = MKCoordinateRegion(center: near.clCoordinate,
-                                                latitudinalMeters: 50_000, longitudinalMeters: 50_000)
-        }
-        guard let response = try? await MKLocalSearch(request: request).start() else { return [] }
-        return response.mapItems.prefix(15).map { item in
-            let placemark = item.placemark
-            return PlaceResult(name: item.name ?? placemark.title ?? query,
-                               address: placemark.title ?? "",
-                               coordinate: Coordinate(placemark.coordinate))
-        }
+extension PlaceResult {
+    /// `title`: what the person tapped, for when Apple Maps gives no name.
+    init(_ item: MKMapItem, title: String) {
+        self.init(name: item.name ?? title, address: item.placemark.title ?? title,
+                  coordinate: Coordinate(item.placemark.coordinate))
     }
 }

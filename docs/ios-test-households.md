@@ -36,9 +36,9 @@ Phone A is whoever starts the household, phone B whoever joins.
 
 **Saved places** (once on each phone)
 - [ ] **Saved places → Import from the Kettle web app**. Paste the household token from the web app's setup and tap **Import**. It says **Imported N places**, and the list matches the web app's places with their usual modes.
-- [ ] Any place marked **not found on the map**: note its address (fixing it comes in a later version).
+- [ ] Any place marked **Not found on the map**: tap it and set its address.
 - [ ] Import again: no duplicates. A wrong token says **That household token wasn't accepted** and doesn't sign you out.
-- [ ] Swipe left on a place to delete it. Reopen Saved places: it's gone. (This only affects this phone.)
+- [ ] The rest of Saved places: [ios-test-places.md](ios-test-places.md).
 
 **Account**
 - [ ] **Change name**: the new name shows on the other phone after a refresh.

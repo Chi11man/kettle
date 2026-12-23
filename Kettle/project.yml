@@ -53,6 +53,7 @@ targets:
         # Location only during a trip ("While Using"), carrying on with the phone locked (blue pill).
         NSLocationWhenInUseUsageDescription: >-
           During a trip, Two Sugars uses your location on this phone to work out when you'll arrive.
+          It's also used once if you save a place as your current location.
           Only the arrival times are shared, never where you are.
         UIBackgroundModes:
           - location

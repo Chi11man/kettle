@@ -5,6 +5,7 @@ import SwiftUI
 /// The token is used for that one request and not kept; the Worker never sends coordinates.
 struct ImportPlacesView: View {
     @Environment(Session.self) private var session
+    @Environment(Places.self) private var places
     @Environment(\.dismiss) private var dismiss
     @State private var householdToken = ""
     @State private var working = false
@@ -19,7 +20,7 @@ struct ImportPlacesView: View {
                     Section {
                         Text(outcome.imported == 1 ? "Imported 1 place." : "Imported \(outcome.imported) places.")
                         if !outcome.notFound.isEmpty {
-                            Text("Not found on the map: \(outcome.notFound.joined(separator: ", ")). They're saved without a location for now.")
+                            Text("Not found on the map: \(outcome.notFound.joined(separator: ", ")). They're saved: tap one in Saved places to set its address.")
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -72,10 +73,9 @@ struct ImportPlacesView: View {
         }
         do {
             let v1Places = try await KettleAPI(server: server).v1Places(householdToken: token)
-            let store = PlaceStore.onThisPhone
-            let result = await PlaceImport.run(v1Places, into: store.load(), geocode: PhoneGeocoder.find)
-            try store.save(result.places)
-            outcome = result
+            let result = await PlaceImport.run(v1Places, into: places.list, geocode: PhoneGeocoder.find)
+            places.replace(with: result.places)
+            if let problem = places.problem { failure = problem } else { outcome = result }
         } catch {
             failure = error.localizedDescription
         }

@@ -10,10 +10,10 @@ struct PlaceImportTests {
     let geocode: Geocoder = { address in address == "1 High St" ? (latitude: 51.45, longitude: -0.97) : nil }
 
     @Test func placesAreFoundOnTheMapOnThePhone() async {
-        let outcome = await PlaceImport.run([home, gym], into: [], geocode: geocode)
+        let outcome = await PlaceImport.run([home, gym], into: PlaceList(), geocode: geocode)
         #expect(outcome.imported == 2)
         #expect(outcome.notFound == ["Gym"])
-        let saved = outcome.places
+        let saved = outcome.places.places
         #expect(saved.map(\.name) == ["Home", "Gym"])
         #expect(saved[0].isOnMap && saved[0].latitude == 51.45)
         #expect(saved[0].mode == .drive && saved[0].station == "RDG" && saved[0].lastLeg == .walk)
@@ -23,36 +23,42 @@ struct PlaceImportTests {
 
     @Test func importingAgainReplacesRatherThanDuplicates() async {
         let mine = SavedPlace(id: "local-1", name: "Mum's", address: "3 Lane", mode: .drive)
-        let first = await PlaceImport.run([home], into: [mine], geocode: geocode)
+        let first = await PlaceImport.run([home], into: PlaceList([mine]), geocode: geocode)
         let renamed = V1Place(id: "p1", name: "Home sweet home", address: "1 High St", mode: "walk",
                               station: nil, lastLeg: nil)
         let second = await PlaceImport.run([renamed, gym], into: first.places, geocode: geocode)
-        #expect(second.places.map(\.id) == ["local-1", "p1", "p2"])
-        #expect(second.places[1].name == "Home sweet home")
-        #expect(second.places[1].mode == .walk)
+        #expect(second.places.places.map(\.id) == ["p1", "local-1", "p2"])
+        #expect(second.places.places[0].name == "Home sweet home")
+        #expect(second.places.places[0].mode == .walk)
     }
 
     @Test func aGeocoderErrorCountsAsNotFound() async {
         let failing: Geocoder = { _ in throw URLError(.notConnectedToInternet) }
-        let outcome = await PlaceImport.run([home], into: [], geocode: failing)
+        let outcome = await PlaceImport.run([home], into: PlaceList(), geocode: failing)
         #expect(outcome.notFound == ["Home"])
-        #expect(outcome.places.count == 1)
+        #expect(outcome.places.places.count == 1)
     }
 
     @Test func unknownModesFallBackToDrive() async {
         let odd = V1Place(id: "p3", name: "Odd", address: "1 High St", mode: "hovercraft", station: nil, lastLeg: "jetpack")
-        let place = await PlaceImport.run([odd], into: [], geocode: geocode).places[0]
+        let place = await PlaceImport.run([odd], into: PlaceList(), geocode: geocode).places.places[0]
         #expect(place.mode == .drive)
         #expect(place.lastLeg == nil)
     }
 
-    @Test func theStoreKeepsPlacesInAFileOnThePhone() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = PlaceStore(fileURL: folder.appendingPathComponent("places.json"))
-        #expect(store.load().isEmpty)
-        let places = [SavedPlace(id: "p1", name: "Home", address: "1 High St", mode: .drive, latitude: 51.45, longitude: -0.97)]
-        try store.save(places)
-        #expect(store.load() == places)
+    @Test("Importing again keeps the emoji, Home, and a location already found when the lookup fails")
+    func importingAgainLosesNothing() async {
+        var first = await PlaceImport.run([home], into: PlaceList(), geocode: geocode).places
+        var edited = first.places[0]
+        edited.emoji = "🏡"
+        first.save(edited)
+        let offline: Geocoder = { _ in throw URLError(.notConnectedToInternet) }
+        let again = await PlaceImport.run([home], into: first, geocode: offline)
+        #expect(again.places == first)
+        #expect(again.notFound.isEmpty)
+        // A changed address that can't be found really has no location.
+        let moved = V1Place(id: "p1", name: "Home", address: "9 New Road", mode: "drive", station: nil, lastLeg: nil)
+        let after = await PlaceImport.run([moved], into: first, geocode: offline)
+        #expect(after.notFound == ["Home"] && after.places.home?.isOnMap == false)
     }
 }

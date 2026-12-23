@@ -7,4 +7,13 @@ enum PhoneGeocoder {
         guard let coordinate = placemarks.first?.location?.coordinate else { return nil }
         return (latitude: coordinate.latitude, longitude: coordinate.longitude)
     }
+
+    /// The address at a point, to name a place saved from where the phone is. Apple's geocoder, as in Maps.
+    static func address(at point: Coordinate) async -> String? {
+        let location = CLLocation(latitude: point.latitude, longitude: point.longitude)
+        guard let found = try? await CLGeocoder().reverseGeocodeLocation(location).first else { return nil }
+        let street = [found.subThoroughfare, found.thoroughfare].compactMap { $0 }.joined(separator: " ")
+        let parts = [street, found.locality, found.postalCode].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
 }
