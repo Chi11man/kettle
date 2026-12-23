@@ -5,6 +5,8 @@ import { RttError } from "../src/rtt";
 import type { Deps } from "../src/handlers";
 import { handle } from "../src/index";
 import type { Env, KV } from "../src/types";
+import { AppleIdVerifier } from "../src/v2/appleId";
+import { TEST_CLIENT_ID, testKeys } from "./appleTestKeys";
 
 export const TOKEN = "test-household-token";
 // 2026-12-20 18:00:00 Europe/London (GMT in winter)
@@ -82,10 +84,11 @@ export function setup(envOverrides: Partial<Env> = {}) {
   const engine = new FakeEta();
   const rail = new FakeRail();
   const places = new FakePlaces();
-  const deps: Deps = { engine, rail, places, now: () => clock.t };
+  const identity = new AppleIdVerifier([TEST_CLIENT_ID], async () => [(await testKeys()).apple.jwk], () => clock.t);
+  const deps: Deps = { engine, rail, places, now: () => clock.t, identity };
   const call = (path: string, init: RequestInit = {}) =>
     handle(new Request(`https://kettle.test${path}`, init), env, deps);
-  return { kv, env, clock, engine, rail, places, deps, call };
+  return { kv, env, clock, engine, rail, places, deps, call, identity };
 }
 
 export const bearer = (token = TOKEN) => ({ authorization: `Bearer ${token}`, "content-type": "application/json" });

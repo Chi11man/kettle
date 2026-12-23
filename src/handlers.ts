@@ -1,5 +1,6 @@
 import { basicTraveller, hasBearer } from "./auth";
 import type { EtaEngine } from "./eta";
+import type { IdentityVerifier } from "./v2/appleId";
 import { errorResponse, HttpError, json, readJson } from "./http";
 import { applyLocation } from "./locationReport";
 import { estimateLastLeg, type PlaceFinder } from "./places";
@@ -19,6 +20,8 @@ export interface Deps {
   places: PlaceFinder;
   rail: RailSource;
   now: () => number;
+  /** v2: Sign in with Apple. Absent when APPLE_CLIENT_IDS isn't configured (sign-in then answers 503). */
+  identity?: IdentityVerifier;
 }
 
 function requireBearer(request: Request, env: Env): void {

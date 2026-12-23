@@ -1,0 +1,50 @@
+#!/bin/bash
+# Live checks for the v2 (households) API against a deployed Worker. Read-only: it creates nothing.
+# Usage: scripts/live-v2-test.sh https://kettle.<your-subdomain>.workers.dev
+# A real sign-in needs an identity token from the iOS app, so this checks everything up to that point:
+# v1 still answers, v2 refuses missing/forged credentials, the Worker reaches Apple's key server,
+# and sign-in attempts are rate-limited.
+set -euo pipefail
+URL="${1:-}"; URL="${URL%/}"
+[[ "$URL" == https://* || "$URL" == http://localhost* || "$URL" == http://127.0.0.1* ]] || { echo "Usage: $0 https://kettle.<subdomain>.workers.dev" >&2; exit 2; }
+command -v jq >/dev/null || { echo "Needs jq" >&2; exit 2; }
+PASS=0; FAIL=0
+check() { # check NAME EXPECTED ACTUAL
+  if [[ "$3" == "$2" ]]; then echo "  ✓ $1"; PASS=$((PASS+1)); else echo "  ✗ $1: expected $2, got $3"; FAIL=$((FAIL+1)); fi
+}
+code() { curl -s -o /tmp/kettle-v2-body.$$ -w '%{http_code}' "$@"; }
+body() { cat /tmp/kettle-v2-body.$$; }
+trap 'rm -f /tmp/kettle-v2-body.$$' EXIT
+b64url() { printf '%s' "$1" | base64 | tr '+/' '-_' | tr -d '=\n'; }
+
+echo "1. v1 still answers"
+check "GET /status is 200" 200 "$(code "$URL/status")"
+check "GET /status has trips" true "$(body | jq 'has("trips")')"
+
+echo "2. v2 needs a per-person token"
+check "GET /v2/me without a token → 401" 401 "$(code "$URL/v2/me")"
+check "GET /v2/trips with a made-up token → 401" 401 "$(code -H 'Authorization: Bearer kt2_madeup' "$URL/v2/trips")"
+check "POST /v2/households/join with a made-up token → 401" 401 "$(code -X POST -H 'Authorization: Bearer kt2_madeup' -H 'content-type: application/json' --data '{"code":"ABCD-EFGH"}' "$URL/v2/households/join")"
+
+echo "3. Sign in with Apple refuses bad tokens"
+check "junk token → 401" 401 "$(code -X POST -H 'content-type: application/json' --data '{"identityToken":"junk","nonce":"0123456789abcdef0123"}' "$URL/v2/auth/apple")"
+check "  reason malformed" malformed "$(body | jq -r .reason)"
+# A well-formed token signed by nobody, naming a key Apple doesn't have: the Worker must fetch Apple's keys to say so.
+FAKE="$(b64url '{"alg":"RS256","kid":"not-an-apple-key"}').$(b64url '{"iss":"https://appleid.apple.com","aud":"x","exp":9999999999,"sub":"x"}').AAAA"
+DATA="$(jq -cn --arg t "$FAKE" '{identityToken: $t, nonce: "0123456789abcdef0123"}')"
+check "unknown signing key → 401 (Worker reached Apple's key server)" 401 "$(code -X POST -H 'content-type: application/json' --data "$DATA" "$URL/v2/auth/apple")"
+check "  reason unknownKey" unknownKey "$(body | jq -r '.reason // .error')"
+[[ "$(body | jq -r .reason)" == unknownKey ]] || echo "    (503 here means the Worker couldn't fetch https://appleid.apple.com/auth/keys: see wrangler tail)"
+check "missing fields → 400" 400 "$(code -X POST -H 'content-type: application/json' --data '{}' "$URL/v2/auth/apple")"
+
+echo "4. Sign-in attempts are rate-limited (10 a minute per IP)"
+seen429=no
+for i in $(seq 1 15); do
+  c=$(code -X POST -H 'content-type: application/json' --data '{}' "$URL/v2/auth/apple")
+  [[ "$c" == 429 ]] && { seen429=yes; break; }
+done
+check "a 429 within 15 quick attempts" yes "$seen429"
+
+echo
+echo "$PASS passed, $FAIL failed"
+[[ $FAIL -eq 0 ]]

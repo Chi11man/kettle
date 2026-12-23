@@ -1,0 +1,99 @@
+# Households (v2 API)
+
+The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sign in with Apple**, a **per-person token** for each device, and **households** that people join with an invite code. Each household's data is kept apart from every other's. The v1 endpoints (`/trip`, `/status`, `/owntracks`, `/places`, `/go`…) are unchanged and keep working with the household token until the native app replaces them.
+
+## How it works
+
+- **Sign in with Apple.** The app sends Apple's identity token and a nonce to `POST /v2/auth/apple`. The Worker checks the token itself:
+  - the RS256 signature, against Apple's published keys (`https://appleid.apple.com/auth/keys`, cached and refreshed when Apple rotates them)
+  - the issuer, `https://appleid.apple.com`
+  - the audience, one of `appleClientIds` in `config.local.json` (the app's bundle id)
+  - the expiry
+  - the nonce: the app puts `SHA-256(hex)` of a random nonce in the Apple request, then sends the raw nonce to the Worker. Each nonce works once, so a captured token can't be replayed.
+- **Per-person tokens.** Sign-in returns a session token, `kt2_…`, kept in the app's Keychain and sent as `Authorization: Bearer kt2_…`. One per device, up to 10 per person. Signing out ends that device's session only.
+- **Households.** Someone creates one and invites people with a single-use code like `K7PQ-M2XD` (valid 48 h). A person is in one household at a time; a household holds up to 10 people.
+- **Separation.** Every v2 request finds the caller's household from their own account, never from the request. Trips are stored under their household's id, and nothing lists keys, so no request can read or write another household's data. Tests cover a second household trying to reach the first.
+- **Trips.** The phone works out the ETA with MapKit and sends only times (`etaEarly`, `etaLate`), never places or coordinates. Others in the household see the trip in `GET /v2/trips`.
+- **Privacy.** KV stores no Apple user id (only its SHA-256), no session tokens (only their SHA-256), no email and no coordinates. `POST /v2/me/delete` deletes the account, its sessions and its trip.
+
+## Endpoints
+
+All JSON. Times are Unix seconds. Every route except sign-in needs `Authorization: Bearer kt2_…`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /v2/auth/apple` | `{ identityToken, nonce, displayName? }` (`displayName` is required the first time) | `{ token, user, household }` · 401 `{ error, reason }` · 429 |
+| `POST /v2/auth/signout` | | `{ ok }` |
+| `GET /v2/me` | | `{ user: { id, displayName }, household: { id, name, members: [{ id, displayName }] } \| null }` |
+| `POST /v2/me` | `{ displayName }` | as `GET /v2/me` |
+| `POST /v2/me/delete` | | `{ ok }`: leaves the household and deletes the account |
+| `POST /v2/households` | `{ name }` | as `GET /v2/me` · 409 if already in one |
+| `POST /v2/households/invites` | | `{ code, expiresAt }` |
+| `POST /v2/households/join` | `{ code }` (case, spaces and dashes don't matter) | as `GET /v2/me` · 404 invalid or expired · 409 · 429 |
+| `POST /v2/households/leave` | | as `GET /v2/me` (an empty household is deleted) |
+| `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText? }` | `{ trip }` (starts or updates; keeps `leftAt`) |
+| `POST /v2/trip/cancel` | | `{ ok }` |
+| `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
+| `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
+
+`status` is `enRoute`, `late` (past `etaLate`) or `arrived`. A trip disappears 45 min after `etaLate`.
+
+Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
+
+## Configuration
+
+`config.local.json` → `"appleClientIds": ["<the app's bundle id>"]`. `npm run configure` turns it into the `APPLE_CLIENT_IDS` var. With an empty list, sign-in answers 503 and the rest of v2 is unreachable (no one can get a token).
+
+## Live tests
+
+A real sign-in needs an identity token from the iOS app, so these check everything up to that point. They create nothing.
+
+```sh
+scripts/live-v2-test.sh "$KETTLE_URL"
+```
+
+It checks:
+
+- v1 `/status` still answers
+- v2 refuses missing and made-up tokens (401)
+- a junk Apple token gets 401 `malformed`
+- a well-formed token naming a key Apple doesn't have gets 401 `unknownKey`. That proves the Worker can fetch Apple's keys; a 503 means it couldn't.
+- sign-in is rate-limited (a 429 within 15 quick attempts)
+
+The same by hand:
+
+```sh
+curl -s "$KETTLE_URL/v2/me"                                                       # {"error":"Unauthorised"} (401)
+curl -s -X POST "$KETTLE_URL/v2/auth/apple" -H 'content-type: application/json' \
+  --data '{"identityToken":"junk","nonce":"0123456789abcdef0123"}'                # {"error":"Sign in with Apple failed","reason":"malformed"}
+curl -s "$KETTLE_URL/status"                                                      # v1, unchanged
+```
+
+Once the app can sign in, the full flow is: sign in on each phone → the first person creates the household → **Invite** → the other enters the code → a trip on one phone appears in `GET /v2/trips` on the other.
+
+## Moving from v1 to households
+
+What v1 holds in KV:
+
+| Key | What | Moves to |
+|---|---|---|
+| `trip:<traveller>` | trips under way (expire within hours), with the destination's coordinates and the latest location | nothing: trips are short-lived, so there's a cut-over, not a copy |
+| `places` | saved places: name, address, usual mode, station, last leg, and coordinates | each phone, imported by the app (v2: coordinates stay on the phone) |
+
+The plan, in order:
+
+1. **Deploy v2 alongside v1.** Nothing changes for the web app, OwnTracks or the widgets. v2 sits unused until the app signs in.
+2. **Make the household.** When the app has Sign in with Apple, the first person signs in and creates the household (e.g. "Home"), taps **Invite**, and the other person joins with the code.
+3. **Import saved places on each phone.** A one-off **Import from the Kettle web app** step in the app. The person pastes the household token; the app calls v1 `GET /places` once, which returns names, addresses, modes, stations and last legs but never coordinates. The app then finds each address on the phone with MapKit and saves the places in the phone's own storage. The token isn't kept afterwards. Run it on each phone.
+4. **Cut over trips.** v1 and v2 trips are separate: a trip shows only to whoever uses the same version. Switch both phones to the app together, at a moment when nobody's travelling (`GET /status` shows `"trips": []`). From then on, start trips only in the app.
+5. **Retire v1** after a week or so of the app working:
+   - remove the Kettle web app from the Home Screens; delete OwnTracks (retired in v2) and any Scriptable widget (the Live Activity replaces it)
+   - set `"statusPublic": false` (v2 decision 3) and redeploy
+   - remove the v1 routes and the `TRAVELLERS` setting; delete the KV keys `places` and any `trip:*`; delete the `HOUSEHOLD_TOKEN` secret
+
+If the overlap in step 4 has to last longer, a small bridge could be added then: a one-time claim that links each v1 traveller id to a household member, so `GET /v2/trips` also shows v1 trips. It isn't built, because a same-day cut-over doesn't need it.
+
+## Known limits
+
+- Workers KV is eventually consistent: a new invite code can take up to about a minute to work if the joiner's request lands in a different Cloudflare location. Two people joining at the very same moment could race on the members list; with households this small, that's an acceptable risk. Durable Objects would remove both if it ever matters.
+- Train trips on v2 carry the phone's times only for now. The Worker following live trains (v1's cron) moves to v2 in a later milestone.

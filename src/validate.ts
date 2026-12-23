@@ -4,11 +4,11 @@ import { MODES, type LastLegMode, type LatLon, type Mode, type TrainRef, type Tr
 export const MAX_TRAVEL_SECONDS = 6 * 3600;
 export const MAX_DESTINATION_NAME = 30;
 
-function bad(message: string): never {
+export function bad(message: string): never {
   throw new HttpError(400, message);
 }
 
-function obj(v: unknown, what: string): Record<string, unknown> {
+export function obj(v: unknown, what: string): Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) bad(`${what} must be an object`);
   return v as Record<string, unknown>;
 }
@@ -32,14 +32,14 @@ function parseLatLon(v: unknown, name: string): LatLon {
   return { lat: o.lat as number, lon: o.lon as number };
 }
 
-function parseName(v: unknown, field: string): string {
+export function parseName(v: unknown, field: string): string {
   const s = typeof v === "string" ? v.trim() : "";
   if (!s) bad(`${field} is required`);
   if ([...s].length > MAX_DESTINATION_NAME) bad(`${field} must be at most ${MAX_DESTINATION_NAME} characters`);
   return s;
 }
 
-function parseMode(v: unknown): Mode {
+export function parseMode(v: unknown): Mode {
   if (!(MODES as readonly unknown[]).includes(v)) bad(`mode must be one of ${MODES.join(", ")}`);
   return v as Mode;
 }

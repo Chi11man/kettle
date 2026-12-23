@@ -49,7 +49,8 @@ cp config.example.json config.local.json       # fill in: Worker name and URL, K
   "workerUrl": "https://kettle.<your-subdomain>.workers.dev",
   "kvNamespaceId": "<id from: npx wrangler kv namespace create KETTLE>",
   "travellers": ["alex", "sam"],
-  "statusPublic": true
+  "statusPublic": true,
+  "appleClientIds": ["com.example.kettle"]
 }
 ```
 
@@ -69,6 +70,8 @@ Deploy:
 ```sh
 npm run deploy      # runs `npm run configure` (writes wrangler.toml), then wrangler deploy
 ```
+
+`appleClientIds` is the iOS app's bundle id, for Sign in with Apple in the v2 households API (see [docs/households.md](docs/households.md)). Leave it `[]` if you only use the web app.
 
 Then follow **[docs/phone-setup.md](docs/phone-setup.md)** on each phone: OwnTracks, the web app, places, the widget, and curl tests for every endpoint.
 

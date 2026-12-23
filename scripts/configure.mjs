@@ -25,7 +25,7 @@ try {
   fail(`config.local.json isn't valid JSON: ${e.message}`);
 }
 
-const { workerName, workerUrl, kvNamespaceId, travellers, statusPublic = true } = config;
+const { workerName, workerUrl, kvNamespaceId, travellers, statusPublic = true, appleClientIds = [] } = config;
 if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(workerName ?? "")) fail("workerName must be lower-case letters, digits and dashes.");
 if (!/^https:\/\/[^\s<>/]+$/.test((workerUrl ?? "").replace(/\/+$/, ""))) fail("workerUrl must be your https://… Worker URL, no path.");
 if (!/^[0-9a-f]{32}$/.test(kvNamespaceId ?? "")) fail("kvNamespaceId must be the 32-character id from `npx wrangler kv namespace create KETTLE`.");
@@ -34,6 +34,9 @@ if (!Array.isArray(travellers) || travellers.length < 1 || travellers.length > 1
   fail('travellers must be 1–10 distinct lower-case ids, e.g. ["alex", "sam"].');
 }
 if (typeof statusPublic !== "boolean") fail("statusPublic must be true or false.");
+if (!Array.isArray(appleClientIds) || !appleClientIds.every((id) => /^[A-Za-z0-9.-]{3,155}$/.test(id))) {
+  fail('appleClientIds must be a list of bundle ids, e.g. ["com.example.kettle"] (or [] to turn Sign in with Apple off).');
+}
 
 const fill = (text, values) =>
   text.replace(/\{\{(\w+)\}\}/g, (_, k) => {
@@ -49,6 +52,7 @@ writeFileSync(
     kvNamespaceId,
     travellers: travellers.join(","),
     statusPublic: String(statusPublic),
+    appleClientIds: appleClientIds.join(","),
   }),
 );
 

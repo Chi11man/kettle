@@ -94,6 +94,10 @@ Writes need `Authorization: Bearer <HOUSEHOLD_TOKEN>` unless stated otherwise. A
 
 The widget can't hold a secret. Default: `GET /status` is unauthenticated with minimal fields (first name, destination display name, times, status), rate-limited, `Cache-Control: max-age=60`. Switchable with `statusPublic` in `config.local.json` (the `STATUS_PUBLIC` var). When false, it needs the Bearer token. Explain this trade-off to the user.
 
+## v2: households (for the native app)
+
+`src/v2/`: Sign in with Apple (identity tokens verified in the Worker: RS256 against Apple's keys, issuer, audience = `APPLE_CLIENT_IDS`, expiry, single-use nonce), per-person session tokens (`kt2_…`, only hashes stored), households with single-use invite codes, household-scoped trips (times only, no coordinates). Endpoints, separation rules, live tests and the v1 → households migration plan: `docs/households.md`. **Rules:** a request's household always comes from the caller's account, never from the request; v2 keys live under `v2:`; v1 endpoints stay unchanged until the app replaces them.
+
 ## Window maths (`src/tripMath.ts`, unit tested)
 
 ```

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { setup, T0 } from "./helpers";
+import { household, signIn, trip, v2 } from "./v2helpers";
+
+const MIN = 60;
+
+async function pair() {
+  const s = setup();
+  const [alex, sam] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"]]);
+  return { s, alex, sam };
+}
+
+describe("v2 trips", () => {
+  it("starts a trip from times only and shows it to the household", async () => {
+    const { s, alex, sam } = await pair();
+    const start = await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN }));
+    expect(start.status).toBe(200);
+    expect(start.body.trip).toMatchObject({ traveller: "Sam", window: "18:40–18:55", leftText: "left 18:00", status: "enRoute", statusText: "On the way" });
+
+    const { body } = await v2(s, alex, "/v2/trips");
+    expect(body.now).toBe(T0);
+    expect(body.trips).toEqual([{ ...start.body.trip, mine: false }]);
+    expect((await v2(s, sam, "/v2/trips")).body.trips[0].mine).toBe(true);
+  });
+
+  it("updates the window but keeps the departure time", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN }));
+    s.clock.t = T0 + 10 * MIN;
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 45 * MIN, etaLate: T0 + 52 * MIN, statusText: "Traffic on the M4" }));
+    const [t] = (await v2(s, alex, "/v2/trips")).body.trips;
+    expect(t).toMatchObject({ window: "18:45–18:52", leftAt: T0, updatedAt: T0 + 10 * MIN, statusText: "Traffic on the M4" });
+  });
+
+  it("goes late after the window, and disappears 45 minutes later", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    s.clock.t = T0 + 26 * MIN;
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", statusText: "Running late" });
+    s.clock.t = T0 + 25 * MIN + 45 * MIN;
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("shows an arrival for 10 minutes", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    s.clock.t = T0 + 22 * MIN;
+    expect((await v2(s, sam, "/v2/trip/arrived", {})).status).toBe(200);
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "arrived", statusText: "Arrived 18:22" });
+    s.clock.t = T0 + 32 * MIN;
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("cancels straight away", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    await v2(s, sam, "/v2/trip/cancel", {});
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it.each([
+    ["late before early", { etaEarly: T0 + 30 * MIN, etaLate: T0 + 20 * MIN }],
+    ["more than 6 hours away", { etaEarly: T0 + 7 * 3600, etaLate: T0 + 7 * 3600 + 300 }],
+    ["long past", { etaEarly: T0 - 3 * 3600, etaLate: T0 - 2 * 3600 }],
+    ["times as strings", { etaEarly: "18:40", etaLate: "18:55" }],
+    ["an unknown mode", { mode: "rocket", etaEarly: T0 + 600, etaLate: T0 + 900 }],
+    ["a long destination name", { destinationName: "x".repeat(31), etaEarly: T0 + 600, etaLate: T0 + 900 }],
+    ["a long status line", { statusText: "x".repeat(41), etaEarly: T0 + 600, etaLate: T0 + 900 }],
+  ])("refuses %s", async (_name, body) => {
+    const { s, sam } = await pair();
+    expect((await v2(s, sam, "/v2/trip", trip(body))).status).toBe(400);
+  });
+
+  it("never stores or returns coordinates, even if the app sends some", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 600, etaLate: T0 + 900, destination: { lat: 51.46, lon: -0.97 }, origin: { lat: 51.5, lon: -0.9 } }));
+    expect([...s.kv.data.values()].join()).not.toMatch(/51\.46|-0\.97|"lat"|"lon"/);
+    expect(JSON.stringify((await v2(s, alex, "/v2/trips")).body)).not.toMatch(/lat|lon/);
+  });
+
+  it("needs a household for trips", async () => {
+    const s = setup();
+    const { token } = await signIn(s, "apple-solo", "Solo");
+    expect((await v2(s, token, "/v2/trip", trip({ etaEarly: T0 + 600, etaLate: T0 + 900 }))).status).toBe(409);
+    expect((await v2(s, token, "/v2/trips")).status).toBe(409);
+  });
+
+  it("expires trip keys in KV", async () => {
+    const { s, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    const key = [...s.kv.data.keys()].find((k) => k.includes(":trip:"))!;
+    expect(s.kv.ttls.get(key)).toBeGreaterThanOrEqual(4 * 3600);
+  });
+});

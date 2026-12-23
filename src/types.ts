@@ -78,6 +78,10 @@ export interface Env {
   TRAVELLERS?: string;
   STATUS_PUBLIC?: string;
   STATUS_LIMITER?: RateLimiter;
+  /** v2: Sign in with Apple audiences (the app's bundle id), comma-separated. Set from config.local.json. */
+  APPLE_CLIENT_IDS?: string;
+  /** v2: per-IP sign-in and per-person invite-code attempts. */
+  AUTH_LIMITER?: RateLimiter;
   RTT_TOKEN?: string;
   APPLE_MAPS_KEY_P8?: string;
   APPLE_MAPS_KEY_ID?: string;

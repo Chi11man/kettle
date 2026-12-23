@@ -8,6 +8,9 @@ import { errorResponse, HttpError } from "./http";
 import { noPlaces } from "./places";
 import { rttSource } from "./rtt";
 import type { Env } from "./types";
+import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
+import { v2Routes } from "./v2/handlers";
+import { V2Store } from "./v2/store";
 
 type Handler = (request: Request, env: Env, deps: Deps) => Promise<Response>;
 
@@ -35,11 +38,14 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     }
   }
   const route = routes[path];
-  if (!route) return errorResponse(404, "Not found");
-  const handler = route[request.method];
-  if (!handler) return errorResponse(405, "Method not allowed");
+  const v2Route = v2Routes[path];
+  if (!route && !v2Route) return errorResponse(404, "Not found");
+  const handler = route?.[request.method];
+  const v2Handler = v2Route?.[request.method];
+  if (!handler && !v2Handler) return errorResponse(405, "Method not allowed");
   try {
-    return await handler(request, env, deps);
+    if (v2Handler) return await v2Handler(request, env, deps, new V2Store(env.KETTLE));
+    return await handler!(request, env, deps);
   } catch (e) {
     if (e instanceof HttpError) return errorResponse(e.status, e.message);
     // Never log request bodies: they can contain coordinates.
@@ -59,6 +65,8 @@ function depsFor(env: Env): Deps {
     rail: rttSource(env),
     now: () => Math.floor(Date.now() / 1000),
   };
+  const audiences = (env.APPLE_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (audiences.length) deps.identity = new AppleIdVerifier(audiences, appleKeysFromNetwork(), deps.now);
   return deps;
 }
 

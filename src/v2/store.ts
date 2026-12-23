@@ -1,0 +1,213 @@
+import type { KV, Mode } from "../types";
+import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
+
+/**
+ * v2 storage: accounts, sessions, households, invites and household-scoped trips.
+ *
+ * KV keys (all under "v2:", so they never collide with v1's `trip:<name>` and `places`):
+ *   v2:apple:<sha256(apple sub)>       → user id          (Apple's id is never stored in the clear)
+ *   v2:user:<userId>                   → User
+ *   v2:session:<sha256(token)>         → Session          (tokens are never stored in the clear)
+ *   v2:household:<householdId>         → Household
+ *   v2:invite:<code>                   → Invite           (expires)
+ *   v2:hh:<householdId>:trip:<userId>  → V2Trip           (expires)
+ *   v2:nonce:<sha256(nonce)>           → "1"              (expires; Sign in with Apple replay guard)
+ *
+ * Separation rule: a trip key is always built from the *caller's own* household id (read from their user
+ * record), never from anything in the request. Nothing lists keys, so one household can't enumerate another.
+ */
+
+export const SESSION_TTL = 365 * 24 * 3600;
+export const MAX_SESSIONS_PER_USER = 10;
+export const INVITE_TTL = 48 * 3600;
+export const MAX_MEMBERS = 10;
+export const TRIP_TTL = 4 * 3600;
+
+export interface User {
+  id: string;
+  displayName: string;
+  householdId: string | null;
+  /** Hashes of this user's session tokens, newest last, so sign-out-everywhere and deletion can find them. */
+  sessions: string[];
+  appleKey: string;
+  createdAt: number;
+}
+
+export interface Session {
+  userId: string;
+  createdAt: number;
+}
+
+export interface Household {
+  id: string;
+  name: string;
+  /** User ids, in joining order. */
+  members: string[];
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface Invite {
+  householdId: string;
+  createdBy: string;
+  expiresAt: number;
+}
+
+export type V2TripStatus = "enRoute" | "arrived";
+
+/** A v2 trip. The phone computes the ETA (MapKit) and sends only times: no coordinates ever reach the Worker. */
+export interface V2Trip {
+  householdId: string;
+  travellerId: string;
+  destinationName: string;
+  mode: Mode;
+  status: V2TripStatus;
+  leftAt: number;
+  updatedAt: number;
+  etaEarly: number | null;
+  etaLate: number | null;
+  /** Optional ready-made status line from the phone, e.g. "Running late". */
+  statusText?: string;
+  arrivedAt?: number;
+}
+
+const newId = (prefix: string) => `${prefix}_${base64urlEncode(randomBytes(12))}`;
+
+export class V2Store {
+  constructor(private kv: KV) {}
+
+  private async getJson<T>(key: string): Promise<T | null> {
+    const raw = await this.kv.get(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  }
+
+  private put(key: string, value: unknown, ttl?: number): Promise<void> {
+    return this.kv.put(key, JSON.stringify(value), ttl ? { expirationTtl: ttl } : undefined);
+  }
+
+  // ---- users
+
+  appleKey(sub: string): Promise<string> {
+    return sha256Hex(`apple:${sub}`);
+  }
+
+  async userForApple(sub: string): Promise<User | null> {
+    const id = await this.kv.get(`v2:apple:${await this.appleKey(sub)}`);
+    return id ? this.user(id) : null;
+  }
+
+  user(id: string): Promise<User | null> {
+    return this.getJson<User>(`v2:user:${id}`);
+  }
+
+  saveUser(user: User): Promise<void> {
+    return this.put(`v2:user:${user.id}`, user);
+  }
+
+  async createUser(sub: string, displayName: string, now: number): Promise<User> {
+    const user: User = { id: newId("u"), displayName, householdId: null, sessions: [], appleKey: await this.appleKey(sub), createdAt: now };
+    await this.saveUser(user);
+    await this.kv.put(`v2:apple:${user.appleKey}`, user.id);
+    return user;
+  }
+
+  async deleteUser(user: User): Promise<void> {
+    for (const hash of user.sessions) await this.kv.delete(`v2:session:${hash}`);
+    await this.kv.delete(`v2:apple:${user.appleKey}`);
+    await this.kv.delete(`v2:user:${user.id}`);
+  }
+
+  // ---- sessions (per-person tokens)
+
+  /** A new session token for this user. Returned once; only its hash is stored. */
+  async createSession(user: User, now: number): Promise<string> {
+    const token = `kt2_${base64urlEncode(randomBytes(32))}`;
+    const hash = await sha256Hex(token);
+    await this.put(`v2:session:${hash}`, { userId: user.id, createdAt: now } satisfies Session, SESSION_TTL);
+    user.sessions.push(hash);
+    while (user.sessions.length > MAX_SESSIONS_PER_USER) {
+      await this.kv.delete(`v2:session:${user.sessions.shift()}`);
+    }
+    await this.saveUser(user);
+    return token;
+  }
+
+  async userForToken(token: string): Promise<{ user: User; sessionHash: string } | null> {
+    if (!token.startsWith("kt2_") || token.length > 100) return null;
+    const hash = await sha256Hex(token);
+    const session = await this.getJson<Session>(`v2:session:${hash}`);
+    if (!session) return null;
+    const user = await this.user(session.userId);
+    // A session whose user record is gone, or no longer lists it, is dead.
+    if (!user || !user.sessions.includes(hash)) return null;
+    return { user, sessionHash: hash };
+  }
+
+  async deleteSession(user: User, hash: string): Promise<void> {
+    await this.kv.delete(`v2:session:${hash}`);
+    user.sessions = user.sessions.filter((h) => h !== hash);
+    await this.saveUser(user);
+  }
+
+  // ---- Sign in with Apple replay guard
+
+  /** True the first time a nonce is seen; false if it was already used. */
+  async claimNonce(nonceHash: string, ttl: number): Promise<boolean> {
+    const key = `v2:nonce:${nonceHash}`;
+    if (await this.kv.get(key)) return false;
+    await this.kv.put(key, "1", { expirationTtl: Math.max(60, ttl) });
+    return true;
+  }
+
+  // ---- households
+
+  household(id: string): Promise<Household | null> {
+    return this.getJson<Household>(`v2:household:${id}`);
+  }
+
+  saveHousehold(h: Household): Promise<void> {
+    return this.put(`v2:household:${h.id}`, h);
+  }
+
+  async createHousehold(name: string, creator: User, now: number): Promise<Household> {
+    const h: Household = { id: newId("h"), name, members: [creator.id], createdBy: creator.id, createdAt: now };
+    await this.saveHousehold(h);
+    return h;
+  }
+
+  deleteHousehold(id: string): Promise<void> {
+    return this.kv.delete(`v2:household:${id}`);
+  }
+
+  // ---- invites
+
+  saveInvite(code: string, invite: Invite): Promise<void> {
+    return this.put(`v2:invite:${code}`, invite, INVITE_TTL);
+  }
+
+  invite(code: string): Promise<Invite | null> {
+    return this.getJson<Invite>(`v2:invite:${code}`);
+  }
+
+  deleteInvite(code: string): Promise<void> {
+    return this.kv.delete(`v2:invite:${code}`);
+  }
+
+  // ---- trips, always inside one household
+
+  private tripKey(householdId: string, userId: string): string {
+    return `v2:hh:${householdId}:trip:${userId}`;
+  }
+
+  trip(householdId: string, userId: string): Promise<V2Trip | null> {
+    return this.getJson<V2Trip>(this.tripKey(householdId, userId));
+  }
+
+  saveTrip(trip: V2Trip, ttl = TRIP_TTL): Promise<void> {
+    return this.put(this.tripKey(trip.householdId, trip.travellerId), trip, ttl);
+  }
+
+  deleteTrip(householdId: string, userId: string): Promise<void> {
+    return this.kv.delete(this.tripKey(householdId, userId));
+  }
+}

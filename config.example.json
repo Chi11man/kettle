@@ -3,5 +3,6 @@
   "workerUrl": "https://kettle.<your-subdomain>.workers.dev",
   "kvNamespaceId": "<id from: npx wrangler kv namespace create KETTLE>",
   "travellers": ["alex", "sam"],
-  "statusPublic": true
+  "statusPublic": true,
+  "appleClientIds": ["com.example.kettle"]
 }
