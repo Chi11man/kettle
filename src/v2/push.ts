@@ -27,7 +27,7 @@ const TOKEN = /^[0-9a-f]{64,512}$/;
 const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /** The phone's KettleTripAttributes: fixed for the activity's life. Must match the Swift struct exactly. */
-function attributes(trip: V2Trip, traveller: User) {
+export function attributes(trip: V2Trip, traveller: User) {
   return { travellerId: traveller.id, travellerName: traveller.displayName, mode: trip.mode, leftAt: trip.leftAt };
 }
 

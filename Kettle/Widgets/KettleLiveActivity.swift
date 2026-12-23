@@ -2,48 +2,89 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// M0 placeholder Live Activity: plain text in every presentation. The ring design comes in M5.
+/// The Live Activity for someone else's trip. Started, updated and ended by the Worker's pushes; this phone's own
+/// trips never get one. Layout pieces are in LiveActivityViews.swift, wording and timing in LiveTripDisplay.
 struct KettleLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: KettleTripAttributes.self) { context in
-            // Lock Screen and banner
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(context.attributes.travellerName) · \(context.state.destinationName)")
-                    .font(.headline)
-                Text(windowText(context.state))
-                    .font(.title2.bold())
-                Text(context.state.statusText)
-                    .font(.subheadline)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .foregroundStyle(.white)
-            .activityBackgroundTint(Self.teal)
-            .activitySystemActionForegroundColor(.white)
+            LiveBannerContent(display: Self.display(context))
+                .activityBackgroundTint(LivePalette.teal)
+                .activitySystemActionForegroundColor(LivePalette.ink)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let display = Self.display(context)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(context.attributes.travellerName)
+                    TripRing(display: display, lineWidth: 5)
+                        .frame(width: 52, height: 52)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(spacing: 2) {
+                        Text(display.title)
+                            .font(.subheadline)
+                            .foregroundStyle(LivePalette.quiet)
+                            .lineLimit(1)
+                        Text(display.window)
+                            .font(.title.weight(.bold).monospacedDigit())
+                            .foregroundStyle(LivePalette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(windowText(context.state))
+                    Image(systemName: context.attributes.mode.liveSymbol)
+                        .font(.title3)
+                        .foregroundStyle(LivePalette.mint)
+                        .frame(width: 52, height: 52)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.destinationName)
+                    VStack(spacing: 6) {
+                        StatusLine(display: display)
+                        RoadBar(display: display)
+                    }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Image(systemName: "clock")
+                TripRing(display: display, lineWidth: 3, showsTime: false)
+                    .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text(windowText(context.state))
+                Text(display.compactWindow)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(display.tone == .late ? LivePalette.amber : LivePalette.ink)
             } minimal: {
-                Image(systemName: "clock")
+                TripRing(display: display, lineWidth: 3, showsTime: false)
+                    .frame(width: 20, height: 20)
             }
+            .keylineTint(LivePalette.mint)
         }
+        // Apple Watch Smart Stack uses the small layout; StandBy scales the Lock Screen banner.
+        .supplementalActivityFamilies([.small, .medium])
     }
 
-    private static let teal = Color(red: 0.06, green: 0.46, blue: 0.43)
+    static func display(_ context: ActivityViewContext<KettleTripAttributes>) -> LiveTripDisplay {
+        LiveTripDisplay(attributes: context.attributes, state: context.state, isStale: context.isStale)
+    }
+}
 
-    private func windowText(_ state: KettleTripAttributes.ContentState) -> String {
-        TripMath.formatWindow(etaEarly: state.etaEarly, etaLate: state.etaLate) ?? "–"
+/// The banner, or its small form on the Apple Watch Smart Stack.
+private struct LiveBannerContent: View {
+    let display: LiveTripDisplay
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .small: SmallBanner(display: display)
+        default: LockScreenBanner(display: display)
+        }
+    }
+}
+
+private extension TravelMode {
+    var liveSymbol: String {
+        switch self {
+        case .drive: "car.fill"
+        case .walk: "figure.walk"
+        case .transit: "bus.fill"
+        case .train: "tram.fill"
+        }
     }
 }

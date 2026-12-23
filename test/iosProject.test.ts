@@ -83,7 +83,7 @@ describe("Codemagic (codemagic.yaml)", () => {
   });
 
   it("skips Worker-only commits: builds only when the iOS app, its fixtures or this file change", () => {
-    expect(codemagic).toMatch(/when:\n\s+changeset:\n\s+includes:\n\s+- 'Kettle\/'\n\s+- 'codemagic\.yaml'\n\s+- 'fixtures\/trip-math\.json'/);
+    expect(codemagic).toMatch(/when:\n\s+changeset:\n\s+includes:\n\s+- 'Kettle\/'\n\s+- 'codemagic\.yaml'\n\s+- 'fixtures\/'/);
   });
 
   it("runs on every push to main and uploads to App Store Connect", () => {

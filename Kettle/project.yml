@@ -107,6 +107,8 @@ targets:
       - Shared
       - path: ../fixtures/trip-math.json
         buildPhase: resources
+      - path: ../fixtures/live-activity.json
+        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

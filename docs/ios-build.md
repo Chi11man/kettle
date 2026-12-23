@@ -2,7 +2,7 @@
 
 The native app (plan: `NATIVE_APP_SPEC.md`) is built by **Codemagic**, not a local Xcode: a push to `main` generates the project with XcodeGen, runs the unit tests in an iOS simulator, signs, and uploads to **TestFlight**. See `codemagic.yaml`.
 
-Builds run only when `Kettle/`, `codemagic.yaml` or `fixtures/trip-math.json` changed since the last *successful* build, so Worker-only commits don't use build minutes. To build anyway, start the workflow by hand in Codemagic.
+Builds run only when `Kettle/`, `codemagic.yaml` or `fixtures/` changed since the last *successful* build, so Worker-only commits don't use build minutes. To build anyway, start the workflow by hand in Codemagic.
 
 Each build log has a **Report signing capabilities** step: the capabilities Apple has for both App IDs, and whether each installed profile includes Sign in with Apple and App Groups. If an entitlement the app asks for is missing from a profile, delete that profile on the Apple Developer site so the next build creates a fresh one.
 
@@ -15,6 +15,7 @@ Each build log has a **Report signing capabilities** step: the capabilities Appl
 | `Kettle/Shared/` | Models, `TripMath`, `Config`: compiled into the app, the extension and the tests |
 | `Kettle/Tests/` | Swift Testing unit tests |
 | `fixtures/trip-math.json` | Window-maths fixtures shared with the Worker's tests, generated from `src/tripMath.ts` |
+| `fixtures/live-activity.json` | One Live Activity push as the Worker builds it; the Swift tests decode it into `KettleTripAttributes` |
 
 Identifiers: app `com.callum.kettle`, extension `com.callum.kettle.widgets`, App Group `group.com.callum.kettle`, team `A5BDLJ24M8`.
 

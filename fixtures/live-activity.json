@@ -1,0 +1,43 @@
+{
+  "_comment": "One Live Activity push, as the Worker builds it (src/v2/push.ts) and the app decodes it (KettleTripAttributes, LiveTripState). Both test suites check against this file.",
+  "trip": {
+    "travellerId": "u_sam",
+    "travellerName": "Sam",
+    "destinationName": "Home",
+    "mode": "drive",
+    "leftAt": 1766253600,
+    "etaEarly": 1766256000,
+    "etaLate": 1766256900,
+    "now": 1766253600
+  },
+  "attributes": {
+    "travellerId": "u_sam",
+    "travellerName": "Sam",
+    "mode": "drive",
+    "leftAt": 1766253600
+  },
+  "content-state": {
+    "destinationName": "Home",
+    "etaEarly": 1766256000,
+    "etaLate": 1766256900,
+    "state": "enRoute",
+    "statusText": "On the way",
+    "updatedAt": 1766253600
+  },
+  "arrived-content-state": {
+    "destinationName": "Home",
+    "etaEarly": 1766256000,
+    "etaLate": 1766256900,
+    "state": "arrived",
+    "statusText": "Arrived 18:38",
+    "updatedAt": 1766255880
+  },
+  "no-window-content-state": {
+    "destinationName": "Home",
+    "etaEarly": null,
+    "etaLate": null,
+    "state": "cancelled",
+    "statusText": "Cancelled",
+    "updatedAt": 1766253900
+  }
+}

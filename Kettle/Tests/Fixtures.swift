@@ -12,22 +12,25 @@ struct TripMathFixtures: Decodable {
 
     static let shared: TripMathFixtures = {
         do {
-            return try JSONDecoder().decode(TripMathFixtures.self, from: Data(contentsOf: url()))
+            return try JSONDecoder().decode(TripMathFixtures.self, from: Data(contentsOf: FixtureFile.url("trip-math")))
         } catch {
             fatalError("Can't load trip-math.json: \(error)")
         }
     }()
+}
 
-    private static func url() -> URL {
+/// A file from the repo's fixtures/ folder.
+enum FixtureFile {
+    static func url(_ name: String) -> URL {
         #if SWIFT_PACKAGE
         // Local check with `swift test`: read it from the repo.
         return URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("fixtures/trip-math.json")
+            .appendingPathComponent("fixtures/\(name).json")
         #else
         // Xcode: copied into the test bundle as a resource (see project.yml).
-        guard let url = Bundle(for: BundleToken.self).url(forResource: "trip-math", withExtension: "json") else {
-            fatalError("trip-math.json is missing from the test bundle")
+        guard let url = Bundle(for: BundleToken.self).url(forResource: name, withExtension: "json") else {
+            fatalError("\(name).json is missing from the test bundle")
         }
         return url
         #endif

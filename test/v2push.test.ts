@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import fixture from "../fixtures/live-activity.json";
 import type { PushRequest, PushResult, PushSender } from "../src/v2/apns";
+import { attributes, contentState, headingText } from "../src/v2/push";
+import type { User, V2Trip } from "../src/v2/store";
 import { setup, T0 } from "./helpers";
 import { household, trip, v2, type Setup } from "./v2helpers";
 
@@ -240,5 +243,36 @@ describe("v2 Live Activity pushes", () => {
     s.deps.push = undefined;
     await startToken(s, alex);
     expect((await v2(s, sam, "/v2/trip", drive(20, 25))).status).toBe(200);
+  });
+});
+
+describe("Live Activity payload contract (fixtures/live-activity.json, also decoded by the iOS tests)", () => {
+  const f = fixture as unknown as {
+    trip: { travellerId: string; travellerName: string; destinationName: string; mode: "drive"; leftAt: number; etaEarly: number; etaLate: number; now: number };
+    attributes: unknown;
+    "content-state": unknown;
+    "arrived-content-state": { updatedAt: number };
+    "no-window-content-state": { updatedAt: number };
+  };
+  const user: User = { id: f.trip.travellerId, displayName: f.trip.travellerName, householdId: "h_1", sessions: [], appleKey: "k", createdAt: 0 };
+  const base: V2Trip = {
+    householdId: "h_1", travellerId: f.trip.travellerId, destinationName: f.trip.destinationName, mode: f.trip.mode,
+    status: "enRoute", leftAt: f.trip.leftAt, updatedAt: f.trip.now, etaEarly: f.trip.etaEarly, etaLate: f.trip.etaLate,
+  };
+
+  it("builds exactly the attributes and content state the app decodes", () => {
+    expect(attributes(base, user)).toEqual(f.attributes);
+    expect(contentState(base, user, f.trip.now)).toEqual(f["content-state"]);
+    const at = f["arrived-content-state"].updatedAt;
+    expect(contentState({ ...base, status: "arrived", arrivedAt: at, updatedAt: at }, user, at)).toEqual(f["arrived-content-state"]);
+    const c = f["no-window-content-state"].updatedAt;
+    expect(contentState({ ...base, status: "cancelled", etaEarly: null, etaLate: null, cancelledAt: c, updatedAt: c }, user, c))
+      .toEqual(f["no-window-content-state"]);
+  });
+
+  it("words the start alert plainly", () => {
+    expect(headingText("Sam", "Home")).toBe("Sam's heading home");
+    expect(headingText("Sam", "home")).toBe("Sam's heading home");
+    expect(headingText("Alex", "Mum's")).toBe("Alex's heading to Mum's");
   });
 });

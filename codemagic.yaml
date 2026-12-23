@@ -31,7 +31,7 @@ workflows:
         includes:
           - 'Kettle/'
           - 'codemagic.yaml'
-          - 'fixtures/trip-math.json' # read by the Swift tests
+          - 'fixtures/' # trip-math.json and live-activity.json, read by the Swift tests
     scripts:
       - name: Install XcodeGen
         script: |

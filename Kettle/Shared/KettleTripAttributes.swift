@@ -1,24 +1,31 @@
+import Foundation
 #if canImport(ActivityKit)
 import ActivityKit
-import Foundation
+#endif
 
-/// The Live Activity shown on the *other* members' phones while someone travels.
-/// Fixed part: who and when they left. ContentState: everything that changes, including the destination
-/// (so a mid-trip change updates it). Times are Unix seconds, matching the Worker's push payloads.
-struct KettleTripAttributes: ActivityAttributes, Sendable {
-    struct ContentState: Codable, Hashable, Sendable {
-        var destinationName: String
-        var etaEarly: Double?
-        var etaLate: Double?
-        var state: TripState
-        var statusText: String
-        var updatedAt: Double
-    }
+/// The Live Activity shown on the *other* members' phones while someone travels. The Worker starts, updates and
+/// ends it by APNs (src/v2/push.ts), so these two types must match the Worker's JSON exactly: default decoding,
+/// times in Unix seconds. fixtures/live-activity.json is the shared example, checked on both sides.
+/// Fixed for the activity's life: who, how, and when they left (which identifies the trip).
+struct KettleTripAttributes: Codable, Hashable, Sendable {
+    typealias ContentState = LiveTripState
 
-    var householdId: String
     var travellerId: String
     var travellerName: String
     var mode: TravelMode
     var leftAt: Double
 }
+
+/// Everything that changes during the trip, including the destination (so a mid-trip change updates it).
+struct LiveTripState: Codable, Hashable, Sendable {
+    var destinationName: String
+    var etaEarly: Double?
+    var etaLate: Double?
+    var state: TripState
+    var statusText: String
+    var updatedAt: Double
+}
+
+#if canImport(ActivityKit)
+extension KettleTripAttributes: ActivityAttributes {}
 #endif
