@@ -37,8 +37,12 @@ describe("iOS project (Kettle/project.yml)", () => {
 
   it("names no maps provider while getting started, and explains location in the same words as iOS's question", () => {
     expect(introSwift).toContain("Only when you start a trip, to work out when you'll arrive. It stops when you get there.");
-    const prompt = projectYml.slice(projectYml.indexOf("NSLocationWhenInUseUsageDescription"), projectYml.indexOf("UIBackgroundModes"));
+    const prompt = projectYml.slice(projectYml.indexOf("NSLocationWhenInUseUsageDescription"), projectYml.indexOf("LSApplicationQueriesSchemes"));
     for (const text of [introSwift, gettingStartedSwift, prompt]) expect(text).not.toMatch(/apple maps|google|waze|mapkit/i);
+  });
+
+  it("may ask iOS whether Google Maps and Waze are installed, for Navigate with", () => {
+    expect(projectYml).toMatch(/LSApplicationQueriesSchemes:\n\s+- comgooglemaps\n\s+- waze\n/);
   });
 
   it("keeps app logic (Core) out of the widgets extension", () => {

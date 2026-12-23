@@ -43,3 +43,17 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 ## What to send back
 
 For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: 2 min / 200 m between ETAs and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
+
+## Navigation
+
+Under **Navigation**, **Navigate with** lists only the apps on this phone, plus **Don't open navigation**.
+
+- [ ] Google Maps installed, nothing changed: **Drive** → **Go**. The trip starts, then a sheet asks **Open in Google Maps?** The watcher can already see the trip.
+- [ ] **Open**: Google Maps shows driving directions to the right place.
+- [ ] Without going back to Two Sugars, check the watcher: the window keeps updating as you move.
+- [ ] **Not now** (or swipe the sheet away): the trip carries on. **Navigate** on the trip opens the same directions.
+- [ ] **Walk** and **Transit** open the right kind of directions.
+- [ ] Repeat with **Apple Maps**, and **Waze** if you have it (for a walk, the sheet says Apple Maps).
+- [ ] **Don't open navigation**: no sheet. **Navigate** is still on the trip.
+- [ ] A phone without Google Maps: it isn't listed, and the sheet says Apple Maps.
+- [ ] No connection: the trip doesn't start, you're told why, and there's no sheet.

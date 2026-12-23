@@ -54,6 +54,10 @@ targets:
         NSLocationWhenInUseUsageDescription: >-
           Only when you start a trip, to work out when you'll arrive. It stops when you get there.
           Also used once if you save a place as your current location.
+        # "Navigate with": the apps iOS will say are installed or not (Core/Navigation.swift).
+        LSApplicationQueriesSchemes:
+          - comgooglemaps
+          - waze
         UIBackgroundModes:
           - location
           - remote-notification

@@ -14,7 +14,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 (location and Apple Maps)     times     follows live trains             times   (starts and ends by itself)
 ```
 
-- **Driving, walking, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself.
+- **Driving, walking, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself. Once the trip has started, it offers to open directions in Google Maps, Apple Maps or Waze.
 - **Trains:** the Worker follows the chosen service every minute. The phone's location isn't used at all, unless you add a last leg home from the station.
 - **Watching:** Apple's push service starts, updates and ends the Live Activity. The countdown runs on the phone, so few pushes are needed.
 - **Households:** sign in with Apple, create a household, and invite people with a single-use code.
@@ -31,6 +31,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 
 - Location is used only during a trip, or once if you save a place as "my current location". It stops when the trip ends.
 - Journey times and address searches use Apple Maps on the phone, so Apple handles those requests, as it does for the Maps app.
+- If you choose to open navigation, the destination is passed to the app you picked (Google Maps, Apple Maps or Waze) on the phone, never to our server. That app then handles it under its own privacy policy.
 - Trips expire by themselves. There's no trip history, no analytics and no third-party code in the app.
 - Each household's data is kept apart, and people can delete their account from the app.
 

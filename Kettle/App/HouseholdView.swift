@@ -77,6 +77,7 @@ struct HouseholdView: View {
                 }
 
                 PlacesSection()
+                NavigationSettingsSection()
                 TrainSettingsSection()
                 AccountSection(me: me)
             }
@@ -91,6 +92,7 @@ struct HouseholdView: View {
             .onChange(of: session.tripsLoadedAt) { trips.syncTrain() }
             .sheet(item: $invite) { InviteView(invite: $0) }
             .sheet(isPresented: $startingTrip) { StartTripView() }
+            .sheet(item: navigationOffer) { NavigationOfferView(app: $0) }
             .task {
                 // While this screen is open: the others' trips every 30 s (the Live Activity comes later).
                 while !Task.isCancelled {
@@ -112,6 +114,10 @@ struct HouseholdView: View {
                 Text("To join another household, leave this one first, then open the invite link again.")
             }
         }
+    }
+
+    private var navigationOffer: Binding<NavigationApp?> {
+        Binding(get: { trips.navigationOffer }, set: { trips.navigationOffer = $0 })
     }
 
     private var tripErrorShown: Binding<Bool> {

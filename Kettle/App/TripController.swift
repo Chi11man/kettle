@@ -23,6 +23,11 @@ final class TripController {
     /// Precise Location is off for Two Sugars: arrival can't be detected automatically.
     private(set) var preciseLocationOff = false
 
+    /// "Open in Google Maps?": asked once, when a trip has just started.
+    var navigationOffer: NavigationApp?
+    /// The navigation app didn't open. Shown on the trip, which carries on.
+    private(set) var navigationProblem: String?
+
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let feed = LocationFeed()
     @ObservationIgnored private let store = ActiveTripStore.onThisPhone
@@ -73,12 +78,34 @@ final class TripController {
             trip.sentWindow = window
             store.save(trip)
             phase = .active(trip)
+            // Only now that the others can see the trip: Two Sugars may not be on screen again.
+            navigationOffer = Navigator.chosen.offer(for: mode, installed: Navigator.installed)
             await session.refreshTrips()
         } catch {
             feed.stop()
             phase = .idle
             report(error)
         }
+    }
+
+    // MARK: Navigation
+
+    /// Opens directions for this trip (for a train, its last leg), in `offered` or the app chosen in settings.
+    /// The trip carries on whatever happens.
+    func navigate(with offered: NavigationApp? = nil) async {
+        let destination: Destination
+        let mode: TravelMode
+        switch phase {
+        case .active(let trip): (destination, mode) = (trip.destination, trip.mode)
+        case .train(let trip):
+            guard let leg = trip.finalLeg else { return }
+            (destination, mode) = (leg.place, leg.mode)
+        case .idle, .starting: return
+        }
+        guard let app = offered ?? Navigator.chosen.forButton(mode: mode, installed: Navigator.installed) else { return }
+        navigationProblem = nil
+        guard await !Navigator.open(app, to: destination.coordinate, mode: mode), phase != .idle else { return }
+        navigationProblem = "\(app.label) didn't open. Your trip is still running."
     }
 
     // MARK: Trains
@@ -281,6 +308,8 @@ final class TripController {
         trainStore.clear()
         trainWatch?.cancel()
         trainWatch = nil
+        navigationOffer = nil
+        navigationProblem = nil
         phase = .idle
     }
 

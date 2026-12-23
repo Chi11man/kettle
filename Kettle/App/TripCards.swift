@@ -50,6 +50,17 @@ struct SharedTripCard: View {
     }
 }
 
+/// A small note on the trip when the navigation app didn't open.
+struct NavigationProblemText: View {
+    @Environment(TripController.self) private var trips
+
+    var body: some View {
+        if let problem = trips.navigationProblem {
+            Text(problem).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// This phone's trip: the window the others see, and Cancel / I've arrived.
 struct MyTripCard: View {
     let trip: ActiveTrip
@@ -70,6 +81,11 @@ struct MyTripCard: View {
                 Text("Precise Location is off, so arrival isn't detected. Tap I've arrived when you get there.")
                     .font(.footnote).foregroundStyle(Color.kettleAmber)
             }
+            Button { Task { await trips.navigate() } } label: {
+                Label("Navigate", systemImage: "arrow.triangle.turn.up.right.diamond")
+            }
+            .buttonStyle(.bordered)
+            NavigationProblemText()
             HStack {
                 Button("I've arrived") { Task { await trips.arrive() } }
                     .buttonStyle(.borderedProminent)

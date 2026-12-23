@@ -23,6 +23,11 @@ Pick a train leaving within 10 minutes, ideally with a journey of 20–40 minute
 - [ ] The train arrives: **Arrived 12:34** on the watcher, gone about 5 minutes later. Open the traveller's app: the trip has ended by itself.
 - [ ] Start another and **Cancel trip**: the watcher's Live Activity goes at once and doesn't come back in the next few minutes.
 
+**Last leg button** (any train): start one with **Then walk or drive home** on.
+
+- [ ] **Go** starts the trip without asking about navigation.
+- [ ] The trip has **Navigate home** (or **Navigate to …** for another place). It opens directions there from where you are, walking or driving as chosen.
+
 ## (b) Replay each fixture (no train needed)
 
 1. In `config.local.json` set `"trainReplay": true`, then `npm run deploy`.
