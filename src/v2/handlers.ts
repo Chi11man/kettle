@@ -241,10 +241,15 @@ export const putTrip: V2Handler = async (request, _env, deps, store) => {
   return json({ trip: publicTrip(trip, user, now) });
 };
 
-// POST /v2/trip/cancel → { ok }
-export const cancelTrip: V2Handler = async (request, _env, _deps, store) => {
+// POST /v2/trip/cancel → { ok }. The others see "Cancelled" for 10 minutes, then the trip is gone.
+export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
-  await store.deleteTrip(inHousehold(user), user.id);
+  const householdId = inHousehold(user);
+  const trip = await store.trip(householdId, user.id);
+  if (trip?.status === "enRoute") {
+    const now = deps.now();
+    await store.saveTrip({ ...trip, status: "cancelled", cancelledAt: now, updatedAt: now }, ARRIVED_VISIBLE + 60);
+  }
   return json({ ok: true });
 };
 
@@ -253,7 +258,7 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
   const trip = await store.trip(householdId, user.id);
-  if (!trip) return errorResponse(404, "No trip to finish");
+  if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
   const now = deps.now();
   await store.saveTrip({ ...trip, status: "arrived", arrivedAt: now, updatedAt: now }, ARRIVED_VISIBLE + 60);
   return json({ ok: true });
@@ -277,14 +282,17 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
 
 function isGone(trip: V2Trip, now: number): boolean {
   if (trip.status === "arrived") return now >= (trip.arrivedAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
+  if (trip.status === "cancelled") return now >= (trip.cancelledAt ?? trip.updatedAt) + ARRIVED_VISIBLE;
   return trip.etaLate != null && now >= trip.etaLate + EXPIRE_AFTER_LATE;
 }
 
 function publicTrip(trip: V2Trip, traveller: User, now: number) {
   const late = trip.status === "enRoute" && trip.etaLate != null && now > trip.etaLate;
-  const status = trip.status === "arrived" ? "arrived" : late ? "late" : "enRoute";
+  const status = trip.status === "enRoute" ? (late ? "late" : "enRoute") : trip.status;
   const statusText =
-    status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}` : (trip.statusText ?? (late ? "Running late" : "On the way"));
+    status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}`
+    : status === "cancelled" ? "Cancelled"
+    : (trip.statusText ?? (late ? "Running late" : "On the way"));
   return {
     travellerId: traveller.id,
     traveller: traveller.displayName,

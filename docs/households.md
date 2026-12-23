@@ -32,14 +32,14 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/households/join` | `{ code }` (case, spaces and dashes don't matter) | as `GET /v2/me` · 404 invalid or expired · 409 · 429 |
 | `POST /v2/households/leave` | | as `GET /v2/me` (an empty household is deleted) |
 | `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText? }` | `{ trip }` (starts or updates; keeps `leftAt`) |
-| `POST /v2/trip/cancel` | | `{ ok }` |
+| `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Kettle** button (`<bundle id>://join?code=…`). It never looks the code up. |
 | `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine }] }` |
 
 A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).
 
-`status` is `enRoute`, `late` (past `etaLate`) or `arrived`. A trip disappears 45 min after `etaLate`.
+`status` is `enRoute`, `late` (past `etaLate`), `arrived` or `cancelled`. Arrived and cancelled trips show for 10 min; an unfinished trip disappears 45 min after `etaLate`. The phone sends a trip only when its window changes, so `updatedAt` is the last change, not the last sign of life.
 
 Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
 

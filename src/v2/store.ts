@@ -53,7 +53,7 @@ export interface Invite {
   expiresAt: number;
 }
 
-export type V2TripStatus = "enRoute" | "arrived";
+export type V2TripStatus = "enRoute" | "arrived" | "cancelled";
 
 /** A v2 trip. The phone computes the ETA (MapKit) and sends only times: no coordinates ever reach the Worker. */
 export interface V2Trip {
@@ -69,6 +69,7 @@ export interface V2Trip {
   /** Optional ready-made status line from the phone, e.g. "Running late". */
   statusText?: string;
   arrivedAt?: number;
+  cancelledAt?: number;
 }
 
 const newId = (prefix: string) => `${prefix}_${base64urlEncode(randomBytes(12))}`;

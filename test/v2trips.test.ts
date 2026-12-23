@@ -51,11 +51,30 @@ describe("v2 trips", () => {
     expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
   });
 
-  it("cancels straight away", async () => {
+  it("shows a cancelled trip as Cancelled for 10 minutes, then drops it", async () => {
+    const { s, alex, sam } = await pair();
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
+    s.clock.t = T0 + 5 * MIN;
+    expect((await v2(s, sam, "/v2/trip/cancel", {})).status).toBe(200);
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "cancelled", statusText: "Cancelled" });
+    expect((await v2(s, sam, "/v2/trip/arrived", {})).status).toBe(404); // nothing left to finish
+    s.clock.t = T0 + 15 * MIN;
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("cancelling twice, or with no trip, is fine and changes nothing", async () => {
+    const { s, alex, sam } = await pair();
+    expect((await v2(s, sam, "/v2/trip/cancel", {})).status).toBe(200);
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("a new trip after a cancelled one starts afresh", async () => {
     const { s, alex, sam } = await pair();
     await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
     await v2(s, sam, "/v2/trip/cancel", {});
-    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+    s.clock.t = T0 + 3 * MIN;
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 30 * MIN, etaLate: T0 + 35 * MIN }));
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "enRoute", leftAt: T0 + 3 * MIN });
   });
 
   it.each([
