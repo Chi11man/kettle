@@ -29,10 +29,11 @@ enum LiveActivityCleanup {
         if activity.travellerId == testTravellerId {
             guard now.timeIntervalSince1970 >= activity.leftAt + testLifetime else { return .keep }
             return .end(LiveTripState(destinationName: "Test", etaEarly: nil, etaLate: nil, state: .cancelled,
-                                      statusText: "Test finished", updatedAt: activity.leftAt), dismissAfter: nil)
+                                      statusText: "Test finished", updatedAt: activity.leftAt,
+                                      headline: "Test"), dismissAfter: nil)
         }
         let cancelled = LiveTripState(destinationName: "", etaEarly: nil, etaLate: nil, state: .cancelled,
-                                      statusText: "Cancelled", updatedAt: activity.leftAt)
+                                      statusText: "Trip ended", updatedAt: activity.leftAt)
         // The same person's same trip: a newer trip (another leftAt) means this one is over.
         guard let trip = trips.first(where: { $0.travellerId == activity.travellerId && $0.leftAt == activity.leftAt })
         else { return .end(cancelled, dismissAfter: nil) }
@@ -48,6 +49,7 @@ enum LiveActivityCleanup {
         case .cancelled:
             var ended = state
             ended.state = .cancelled
+            ended.statusText = "Trip ended"
             return .end(ended, dismissAfter: nil)
         }
     }

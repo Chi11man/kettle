@@ -31,14 +31,15 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] Watcher: lock the phone and put it down. Don't open Two Sugars.
 - [ ] Traveller: **Go somewhere** → a place 5–10 minutes' walk away → **Walk** → **Go**.
 - [ ] Watcher, within a few seconds: an alert, **"\<name\>'s heading to \<place\>"** (or **"…heading home"**) with the window, and a Live Activity on the Lock Screen:
-  - [ ] **Left**: a mint ring with the window's start inside it (e.g. `18:12`), barely filled.
+  - [ ] **Left**: a mint ring with the minutes left until the window starts inside it (e.g. `7m`), barely filled.
   - [ ] **Right**: **\<name\> · \<place\>**, the window in large type (`18:12–18:16`), and **On the way**.
   - [ ] **Bottom**: the mint road bar. Deep teal ground, white text.
 - [ ] Watcher, unlocked, on the Home Screen (iPhones with a Dynamic Island):
-  - [ ] **Compact**: the ring on the left, `18:12–16` on the right.
+  - [ ] **Compact**: the ring on the left with the minutes inside, readable at that size; `18:12–16` on the right.
   - [ ] **Long-press** it, for the expanded view: the ring, **\<name\> · \<place\>**, the big window, a mode icon, the status and the road bar.
-  - [ ] With another app's Live Activity running too (a timer from Clock, say), the **minimal** view: just the ring.
+  - [ ] With another app's Live Activity running too (a timer from Clock, say), the **minimal** view: just the ring, with the minutes.
 - [ ] Over the walk, without any update arriving, the ring and the bar fill a little more each time you look. They're full at the window's start.
+- [ ] **The minutes count down by themselves**, `3m`, `2m`, `1m`, changing on the clock's minute with no `APNs update` line in between, on the Lock Screen and in the Dynamic Island. Then **Now** at the window's start. (If it stops at a number, or says `0m` instead of **Now**, note which.)
 - [ ] The traveller's own phone shows **no** Live Activity for their own trip.
 
 ## 2. Updates
@@ -58,18 +59,18 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 
 ## 3. End on arrival
 
-- [ ] The traveller arrives (automatically, or with **I've arrived**). The watcher's Live Activity changes to **Arrived 18:15**, with a full mint ring and a tick.
+- [ ] The traveller arrives (automatically, or with **I've arrived**). The watcher's Live Activity changes to **Arrived**, with **At 18:15** under it, a full mint ring and a tick.
 - [ ] About **5 minutes** later it leaves the Lock Screen by itself.
 
 ## 4. End at once on cancel
 
 - [ ] Traveller: start another trip; the watcher gets the Live Activity again (a new one, not the old one back).
-- [ ] Traveller: **Cancel trip** → confirm. The watcher's Live Activity disappears straight away.
+- [ ] Traveller: **Cancel trip** → confirm. The watcher's Live Activity disappears straight away (if you catch it, it says **Trip cancelled** · **Trip ended**).
 
 ## 5. A drive, and running late
 
 - [ ] Passenger or driver *before setting off*: a **Drive** trip. Watcher: the alert and the Live Activity, the car icon in the expanded view.
-- [ ] If you're held up past the window's end without a new window (e.g. stop for a few minutes just before arriving): the watcher's status turns **Running late** in amber, and the ring and the compact window turn amber, with no push needed (the stale date does it).
+- [ ] If you're held up past the window's end without a new window (e.g. stop for a few minutes just before arriving): the ring says **Now**. It turns amber with **Running late** the next time iOS redraws it, not necessarily at once: the one redraw it does without a push is used for **Now**.
 - [ ] When a new window arrives, it goes back to mint.
 
 ## 6. Both travelling, and other places

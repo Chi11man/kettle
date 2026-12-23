@@ -14,8 +14,7 @@ struct KettleLiveActivity: Widget {
             let display = Self.display(context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    TripRing(display: display, lineWidth: 5)
-                        .frame(width: 52, height: 52)
+                    TripRing(display: display, size: 52, lineWidth: 5)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
@@ -23,7 +22,7 @@ struct KettleLiveActivity: Widget {
                             .font(.subheadline)
                             .foregroundStyle(LivePalette.quiet)
                             .lineLimit(1)
-                        Text(display.window)
+                        Text(display.mainLine)
                             .font(.title.weight(.bold).monospacedDigit())
                             .foregroundStyle(LivePalette.ink)
                             .lineLimit(1)
@@ -44,15 +43,13 @@ struct KettleLiveActivity: Widget {
                     .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                TripRing(display: display, lineWidth: 3, showsTime: false)
-                    .frame(width: 20, height: 20)
+                TripRing(display: display, size: 24, lineWidth: 2.5)
             } compactTrailing: {
-                Text(display.compactWindow)
+                Text(display.compactLine)
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(display.tone == .late ? LivePalette.amber : LivePalette.ink)
             } minimal: {
-                TripRing(display: display, lineWidth: 3, showsTime: false)
-                    .frame(width: 20, height: 20)
+                TripRing(display: display, size: 24, lineWidth: 2.5)
             }
             .keylineTint(LivePalette.mint)
         }

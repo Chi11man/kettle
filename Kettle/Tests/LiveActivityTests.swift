@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 /// fixtures/live-activity.json is what the Worker sends (checked in test/v2push.test.ts). ActivityKit decodes push
@@ -11,8 +12,11 @@ struct LiveActivityTests {
         let lateTrain: LiveTripState
         let arrived: LiveTripState
         let noWindow: LiveTripState
+        let trainCancelled: LiveTripState
+        let trainChanged: LiveTripState
         enum CodingKeys: String, CodingKey {
             case attributes, contentState = "content-state", lateTrain = "late-train-content-state", arrived = "arrived-content-state", noWindow = "no-window-content-state"
+            case trainCancelled = "train-cancelled-content-state", trainChanged = "train-changed-content-state"
         }
     }
 
@@ -39,22 +43,49 @@ struct LiveActivityTests {
     func onTheWay() {
         let d = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(10))
         #expect(d.title == "Sam · Home")
-        #expect(d.window == "18:40–18:55")
-        #expect(d.compactWindow == "18:40–55")
-        #expect(d.windowStart == "18:40")
+        #expect(d.mainLine == "18:40–18:55")
+        #expect(d.compactLine == "18:40–55")
+        #expect(d.centre == .minutes(left: 30, zero: at(40).addingTimeInterval(59)))
         #expect(d.status == "On the way")
         #expect(d.tone == .onTheWay)
         #expect(d.progress == at(0)...at(40))
     }
 
-    @Test("Late once stale (the window's end passed without an update), or past the window when drawn")
+    @Test("The ring counts whole minutes to the window's start, then says Now")
+    func minutesLeft() {
+        func centre(_ minutes: Double, isStale: Bool = false) -> LiveTripDisplay.Centre {
+            LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: isStale, now: at(minutes)).centre
+        }
+        let zero = at(40).addingTimeInterval(59)
+        #expect(centre(0) == .minutes(left: 40, zero: zero))
+        #expect(centre(38.5) == .minutes(left: 2, zero: zero))
+        #expect(centre(39.9) == .minutes(left: 1, zero: zero))
+        #expect(centre(40) == .now)
+        #expect(centre(50) == .now)
+        #expect(centre(39.99, isStale: true) == .now) // iOS redraws at the stale date, perhaps a moment early
+        var noTimes = fixture.contentState
+        noTimes.etaEarly = nil
+        #expect(LiveTripDisplay(attributes: fixture.attributes, state: noTimes, isStale: false, now: at(0)).centre == .unknown)
+    }
+
+    @Test("The system's own countdown reads the same minutes, rounded up")
+    func countdownFormat() {
+        let format = SystemFormatStyle.DateOffset(to: at(40).addingTimeInterval(59), allowedFields: [.minute], maxFieldCount: 1, sign: .never)
+            .locale(Locale(identifier: "en_GB"))
+        #expect(String(format.format(at(10)).characters) == "30 minutes")
+        #expect(String(format.format(at(38.5)).characters) == "2 minutes")
+        #expect(String(format.format(at(39.5)).characters) == "1 minute")
+    }
+
+    @Test("Late past the window's end; stale only means the window has started")
     func late() {
-        let stale = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: true, now: at(50))
-        #expect(stale.tone == .late)
-        #expect(stale.status == "Running late")
-        #expect(stale.progress == nil)
+        let stale = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: true, now: at(40))
+        #expect(stale.tone == .onTheWay)
+        #expect(stale.status == "On the way")
         let past = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(56))
         #expect(past.tone == .late)
+        #expect(past.status == "Running late")
+        #expect(past.progress == nil)
         let inWindow = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(55))
         #expect(inWindow.tone == .onTheWay)
     }
@@ -71,12 +102,19 @@ struct LiveActivityTests {
     @Test func arrivedAndCancelled() {
         let arrived = LiveTripDisplay(attributes: fixture.attributes, state: fixture.arrived, isStale: true, now: at(70))
         #expect(arrived.tone == .arrived)
-        #expect(arrived.status == "Arrived 18:38")
+        #expect(arrived.mainLine == "Arrived" && arrived.compactLine == "Arrived")
+        #expect(arrived.centre == .tick)
+        #expect(arrived.status == "At 18:38")
         #expect(arrived.progress == nil)
         let cancelled = LiveTripDisplay(attributes: fixture.attributes, state: fixture.noWindow, isStale: false, now: at(5))
         #expect(cancelled.tone == .cancelled)
-        #expect(cancelled.window == "–" && cancelled.compactWindow == "–" && cancelled.windowStart == nil)
-        #expect(cancelled.status == "Cancelled")
+        #expect(cancelled.mainLine == "Trip cancelled" && cancelled.compactLine == "Ended")
+        #expect(cancelled.centre == .cross)
+        #expect(cancelled.status == "Trip ended")
+        for (state, line) in [(fixture.trainCancelled, "Train cancelled"), (fixture.trainChanged, "Train changed")] {
+            let d = LiveTripDisplay(attributes: fixture.attributes, state: state, isStale: false, now: at(5))
+            #expect(d.mainLine == line && d.status == "Trip ended" && d.tone == .cancelled)
+        }
     }
 
     @Test("Compact window: shortened within an hour, full across hours")

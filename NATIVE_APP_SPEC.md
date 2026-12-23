@@ -20,8 +20,8 @@ Two iPhones, both on current iOS. It's a personal project, so keep it simple and
 3. **The repo is public.** No URLs, names, home details, station codes or secrets in code, tests or docs: use a gitignored `config.local` with a committed example. Once the app holds a token, set `STATUS_PUBLIC=false`.
 4. **Live Activity only. No Home Screen or Lock Screen widgets.** Like a food-delivery app, it appears only while someone's travelling and disappears after arrival.
    - It's started on the **other** person's phone by APNs push-to-start, so they don't need to open the app. Updated by push; ended a few minutes after arrival, or straight away on cancel.
-   - **Ring design (the "little clock")**: a ring that fills from departure to arrival, with the start of the window inside it.
-   - **Dynamic Island minimal:** the ring only.
+   - **Ring design (the "little clock")**: a ring that fills from departure to arrival, with the minutes left until the start of the window inside it ("30m", "1m", then "Now"), and a tick on arrival.
+   - **Dynamic Island minimal:** the ring only, minutes included.
    - **Dynamic Island compact:** the ring on the left, the window on the right (`18:40–55`).
    - **Dynamic Island expanded:** name · destination, the window in large type, the road progress bar.
    - **Lock Screen banner:** the ring on the left; on the right "Sam · Home", `18:40–18:55` and a status line ("On the way", "Running late" in amber, "Train cancelled"); the road bar along the bottom.

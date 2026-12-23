@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../fixtures/live-activity.json";
 import type { PushRequest, PushResult, PushSender } from "../src/v2/apns";
-import { attributes, contentState, headingText } from "../src/v2/push";
+import { attributes, contentState, headingText, TIMED_OUT } from "../src/v2/push";
 import type { User, V2Trip } from "../src/v2/store";
 import { setup, T0 } from "./helpers";
 import { household, trip, v2, type Setup } from "./v2helpers";
@@ -62,7 +62,7 @@ describe("v2 Live Activity pushes", () => {
         destinationName: "Home", etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN,
         state: "enRoute", statusText: "On the way", updatedAt: T0,
       },
-      "stale-date": T0 + 55 * MIN,
+      "stale-date": T0 + 40 * MIN,
       alert: { title: "Sam's heading home", body: "18:40–18:55" },
     });
   });
@@ -85,7 +85,7 @@ describe("v2 Live Activity pushes", () => {
     await v2(s, sam, "/v2/trip", drive(42, 53));
     const [small] = push.take();
     expect(small).toMatchObject({ token: hex("b"), priority: 5 });
-    expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 53 * MIN });
+    expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 42 * MIN });
     expect(small.payload.aps["content-state"]).toMatchObject({ etaEarly: T0 + 42 * MIN, etaLate: T0 + 53 * MIN, updatedAt: T0 + 4 * MIN });
     expect(small.payload.aps).not.toHaveProperty("alert");
 
@@ -126,7 +126,7 @@ describe("v2 Live Activity pushes", () => {
     await v2(s, sam, "/v2/trip/cancel", {});
     const [end] = push.take();
     expect(end.payload.aps).toMatchObject({ event: "end", "dismissal-date": T0 + 5 * MIN - 1 });
-    expect(end.payload.aps["content-state"]).toMatchObject({ state: "cancelled", statusText: "Cancelled" });
+    expect(end.payload.aps["content-state"]).toMatchObject({ state: "cancelled", headline: "Trip cancelled", statusText: "Trip ended" });
   });
 
   it("reaches every phone of every other member", async () => {
@@ -312,6 +312,8 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     "late-train-content-state": unknown;
     "arrived-content-state": { updatedAt: number };
     "no-window-content-state": { updatedAt: number };
+    "train-cancelled-content-state": unknown;
+    "train-changed-content-state": unknown;
   };
   const user: User = { id: f.trip.travellerId, displayName: f.trip.travellerName, householdId: "h_1", sessions: [], appleKey: "k", createdAt: 0 };
   const base: V2Trip = {
@@ -326,8 +328,12 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     const at = f["arrived-content-state"].updatedAt;
     expect(contentState({ ...base, status: "arrived", arrivedAt: at, updatedAt: at }, user, at)).toEqual(f["arrived-content-state"]);
     const c = f["no-window-content-state"].updatedAt;
-    expect(contentState({ ...base, status: "cancelled", etaEarly: null, etaLate: null, cancelledAt: c, updatedAt: c }, user, c))
-      .toEqual(f["no-window-content-state"]);
+    const ended: V2Trip = { ...base, status: "cancelled", etaEarly: null, etaLate: null, cancelledAt: c, updatedAt: c };
+    expect(contentState(ended, user, c)).toEqual(f["no-window-content-state"]);
+    expect(contentState({ ...ended, endText: "Cancelled" }, user, c)).toEqual(f["train-cancelled-content-state"]);
+    expect(contentState({ ...ended, endText: "Train now ends at Weston Junction" }, user, c)).toEqual(f["train-changed-content-state"]);
+    expect(contentState({ ...ended, endText: "Not stopping at Weston Junction" }, user, c)).toEqual(f["train-changed-content-state"]);
+    expect(contentState({ ...ended, endText: TIMED_OUT }, user, c)).toMatchObject({ headline: "Trip timed out", statusText: "Trip ended" });
   });
 
   it("words the start alert plainly", () => {

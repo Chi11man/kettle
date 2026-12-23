@@ -26,6 +26,8 @@ struct LiveTripState: Codable, Hashable, Sendable {
     var updatedAt: Double
     /// A late train (its status line says by how much). Absent otherwise.
     var late: Bool? = nil
+    /// The main line of a trip that ended early, in place of the window: "Train cancelled". Absent otherwise.
+    var headline: String? = nil
 }
 
 #if canImport(ActivityKit)

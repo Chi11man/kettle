@@ -17,21 +17,21 @@ enum LivePalette {
     }
 }
 
-/// The "little clock": a ring that fills from departure to the start of the window, with that time inside.
-/// The fill follows the clock by itself (`ProgressView(timerInterval:)`), with no pushes needed.
+/// The "little clock": a ring that fills from departure to the start of the window, with the minutes left inside.
+/// The fill (`ProgressView(timerInterval:)`) and the minutes follow the clock by themselves, with no pushes needed.
 struct TripRing: View {
     let display: LiveTripDisplay
-    var lineWidth: CGFloat = 4
-    /// Minimal and compact presentations have no room for the time.
-    var showsTime = true
+    let size: CGFloat
+    let lineWidth: CGFloat
 
     var body: some View {
         ZStack {
             Circle().stroke(LivePalette.track, lineWidth: lineWidth)
             fill
-            if showsTime { centre }
+            centre
         }
         .padding(lineWidth / 2)
+        .frame(width: size, height: size)
     }
 
     @ViewBuilder private var fill: some View {
@@ -54,18 +54,44 @@ struct TripRing: View {
     }
 
     @ViewBuilder private var centre: some View {
-        switch display.tone {
-        case .arrived:
-            Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(LivePalette.mint)
-        case .cancelled:
-            Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(LivePalette.quiet)
-        case .onTheWay, .late:
-            Text(display.windowStart ?? "–")
-                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-                .foregroundStyle(LivePalette.ink)
+        switch display.centre {
+        case .tick:
+            Image(systemName: "checkmark").font(.system(size: size * 0.36, weight: .bold)).foregroundStyle(LivePalette.mint)
+        case .cross:
+            Image(systemName: "xmark").font(.system(size: size * 0.36, weight: .bold)).foregroundStyle(LivePalette.quiet)
+        case .now:
+            Text("Now").font(font(0.32)).lineLimit(1).foregroundStyle(LivePalette.ink)
+        case .minutes(let left, let zero):
+            MinutesLeft(zero: zero, font: font(left < 100 ? 0.32 : 0.25), width: size * 0.72 + 3) // small text is set wider
+        case .unknown:
+            Text("–").font(font(0.32)).foregroundStyle(LivePalette.ink)
         }
+    }
+
+    private func font(_ share: CGFloat) -> Font {
+        .system(size: size * share, weight: .semibold, design: .rounded).monospacedDigit()
+    }
+}
+
+/// "30m", counting down by itself between pushes. Change this with care, and check it on a phone:
+/// - The system redraws only its own formats in a Live Activity, so no custom `FormatStyle`.
+/// - `.offset` ticks on the minute. `Date.ComponentsFormatStyle` prints the same but never ticks, and
+///   `.timer(countingDownIn:)` in whole minutes is reported to stick.
+/// - `.sizeDependent` picks "30m" over "30 minutes" because the frame only has room for that.
+private struct MinutesLeft: View {
+    let zero: Date
+    let font: Font
+    let width: CGFloat
+
+    var body: some View {
+        Text(.currentDate, format: .offset(to: zero, allowedFields: [.minute], maxFieldCount: 1, sign: .never))
+            .textVariant(.sizeDependent)
+            .font(font)
+            .lineLimit(1)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(LivePalette.ink)
+            .frame(width: width)
+            .environment(\.locale, Locale(identifier: "en_GB"))
     }
 }
 
@@ -90,7 +116,7 @@ struct RoadBar: View {
     }
 }
 
-/// The status line: "On the way", "Running late" in amber, "Arrived 18:52".
+/// The status line: "On the way", "Running late" in amber, "At 18:52", "Trip ended".
 struct StatusLine: View {
     let display: LiveTripDisplay
 
@@ -103,7 +129,7 @@ struct StatusLine: View {
     }
 }
 
-/// Lock Screen banner (also StandBy): the ring on the left; name · destination, the window and the status on
+/// Lock Screen banner (also StandBy): the ring on the left; name · destination, the window (or how the trip ended) and the status on
 /// the right; the road bar along the bottom.
 struct LockScreenBanner: View {
     let display: LiveTripDisplay
@@ -111,16 +137,16 @@ struct LockScreenBanner: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 14) {
-                TripRing(display: display, lineWidth: 5)
-                    .frame(width: 56, height: 56)
+                TripRing(display: display, size: 56, lineWidth: 5)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(display.title)
                         .font(.headline)
                         .foregroundStyle(LivePalette.ink)
                         .lineLimit(1)
-                    Text(display.window)
+                    Text(display.mainLine)
                         .font(.title2.weight(.bold).monospacedDigit())
                         .foregroundStyle(LivePalette.ink)
+                        .lineLimit(1)
                     StatusLine(display: display)
                 }
                 Spacer(minLength: 0)
@@ -131,17 +157,16 @@ struct LockScreenBanner: View {
     }
 }
 
-/// Apple Watch Smart Stack (and other small places): the ring and the window.
+/// Apple Watch Smart Stack (and other small places): the ring and the main line.
 struct SmallBanner: View {
     let display: LiveTripDisplay
 
     var body: some View {
         HStack(spacing: 8) {
-            TripRing(display: display, lineWidth: 3, showsTime: false)
-                .frame(width: 26, height: 26)
+            TripRing(display: display, size: 28, lineWidth: 2.5)
             VStack(alignment: .leading, spacing: 0) {
                 Text(display.title).font(.caption2).foregroundStyle(LivePalette.quiet).lineLimit(1)
-                Text(display.window).font(.headline.monospacedDigit()).foregroundStyle(LivePalette.ink).lineLimit(1)
+                Text(display.mainLine).font(.headline.monospacedDigit()).foregroundStyle(LivePalette.ink).lineLimit(1)
             }
             Spacer(minLength: 0)
         }

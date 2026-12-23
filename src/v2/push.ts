@@ -42,11 +42,25 @@ export function contentState(trip: V2Trip, traveller: User, now: number) {
     etaEarly: trip.etaEarly,
     etaLate: trip.etaLate,
     state: trip.status,
-    statusText: publicTrip(trip, traveller, now).statusText,
+    statusText: trip.status === "cancelled" ? "Trip ended" : publicTrip(trip, traveller, now).statusText,
     updatedAt: trip.updatedAt,
     ...(trip.status === "enRoute" && trip.late ? { late: true } : {}), // a late train: amber
+    ...(trip.status === "cancelled" ? { headline: endedHeadline(trip) } : {}), // in place of the window
   };
 }
+
+/** The main line of a trip that ended without arriving. The details (where a train now ends) are in the alert. */
+function endedHeadline(trip: V2Trip): string {
+  if (!trip.endText) return "Trip cancelled";
+  if (trip.endText === TIMED_OUT) return TIMED_OUT;
+  return trip.endText.startsWith("Cancelled") ? "Train cancelled" : "Train changed";
+}
+
+/**
+ * The activity's stale date: the window's start. iOS redraws the activity then, with no push, and that is what
+ * turns the ring's last "1m" into "Now".
+ */
+const staleDate = (trip: V2Trip) => (trip.etaEarly != null ? { "stale-date": trip.etaEarly } : {});
 
 /** "Sam's heading home" / "Sam's heading to Mum's". */
 export function headingText(name: string, destination: string): string {
@@ -67,7 +81,7 @@ function startRequest(device: PushDevice, trip: V2Trip, traveller: User, now: nu
         "attributes-type": "KettleTripAttributes",
         attributes: attributes(trip, traveller),
         "content-state": contentState(trip, traveller, now),
-        ...(trip.etaLate != null ? { "stale-date": trip.etaLate } : {}),
+        ...staleDate(trip),
         alert: { title: headingText(traveller.displayName, trip.destinationName), body: formatWindow(trip) ?? "On the way" },
       },
     },
@@ -85,7 +99,7 @@ function updateRequest(token: string, device: PushDevice, trip: V2Trip, travelle
         timestamp: now,
         event: "update",
         "content-state": contentState(trip, traveller, now),
-        ...(trip.etaLate != null ? { "stale-date": trip.etaLate } : {}),
+        ...staleDate(trip),
       },
     },
   };

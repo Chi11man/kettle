@@ -247,9 +247,9 @@ describe("a train trip, from start to arrival", () => {
   });
 
   it("ends with a clear message when cancelled or cut short, with an alert, left on the Lock Screen for 5 minutes", async () => {
-    for (const [f, minute, text, title, body] of [
-      [cancelledJson, 9, "Cancelled", "Sam's train is cancelled", "The trip to Eastmere has ended."],
-      [partCancelledJson, 18, "Train now ends at Weston Junction", "Sam's train has changed", "Train now ends at Weston Junction. The trip to Eastmere has ended."],
+    for (const [f, minute, text, headline, title, body] of [
+      [cancelledJson, 9, "Cancelled", "Train cancelled", "Sam's train is cancelled", "The trip to Eastmere has ended."],
+      [partCancelledJson, 18, "Train now ends at Weston Junction", "Train changed", "Sam's train has changed", "Train now ends at Weston Junction. The trip to Eastmere has ended."],
     ] as const) {
       const { s, sam, seen, take, phoneReportsToken } = await pair();
       service(s, f, 0);
@@ -258,7 +258,7 @@ describe("a train trip, from start to arrival", () => {
       take();
       service(s, f, minute);
       await pollV2Trains(s.env, s.deps);
-      expect(take()).toMatchObject([{ event: "end", priority: 10, alert: { title, body, sound: "default" }, "dismissal-date": at(minute + 5), "content-state": { state: "cancelled", statusText: text } }]);
+      expect(take()).toMatchObject([{ event: "end", priority: 10, alert: { title, body, sound: "default" }, "dismissal-date": at(minute + 5), "content-state": { state: "cancelled", headline, statusText: "Trip ended" } }]);
       expect(await seen()).toMatchObject({ status: "cancelled", statusText: text, window: null });
     }
   });
@@ -332,7 +332,7 @@ describe("a train trip, from start to arrival", () => {
     s.clock.t = at(42 + 45);
     await pollV2Trains(s.env, s.deps);
     const pushes = take();
-    expect(pushes).toMatchObject([{ event: "end", "content-state": { statusText: "Trip timed out" } }]);
+    expect(pushes).toMatchObject([{ event: "end", "content-state": { headline: "Trip timed out", statusText: "Trip ended" } }]);
     expect(pushes[0]).not.toHaveProperty("alert");
   });
 
@@ -451,8 +451,8 @@ describe("replay mode (testing only)", () => {
     "on-time": ["Arrived 12:30"],
     delayed: ["2 min late · Platform 3", "5 min late · Platform 3", "12 min late · Platform 3", "9 min late · Platform 3", "Arrived 12:39"],
     "platform-change": ["On time · Platform 5", "Arrived 12:30"],
-    cancelled: ["4 min late · Platform 3", "Cancelled"],
-    "part-cancelled": ["3 min late · Platform 3", "Train now ends at Weston Junction"],
+    cancelled: ["4 min late · Platform 3", "Trip ended"],
+    "part-cancelled": ["3 min late · Platform 3", "Trip ended"],
   };
   it.each(Object.keys(REPLAYS))("plays %s through a real trip in under 7 minutes, asking Realtime Trains nothing", async (scenario) => {
     const { s, sam, seen, take, phoneReportsToken } = await pair({ TRAIN_REPLAY: "true" });

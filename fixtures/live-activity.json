@@ -46,7 +46,26 @@
     "etaEarly": null,
     "etaLate": null,
     "state": "cancelled",
-    "statusText": "Cancelled",
-    "updatedAt": 1766253900
+    "statusText": "Trip ended",
+    "updatedAt": 1766253900,
+    "headline": "Trip cancelled"
+  },
+  "train-cancelled-content-state": {
+    "destinationName": "Home",
+    "etaEarly": null,
+    "etaLate": null,
+    "state": "cancelled",
+    "statusText": "Trip ended",
+    "updatedAt": 1766253900,
+    "headline": "Train cancelled"
+  },
+  "train-changed-content-state": {
+    "destinationName": "Home",
+    "etaEarly": null,
+    "etaLate": null,
+    "state": "cancelled",
+    "statusText": "Trip ended",
+    "updatedAt": 1766253900,
+    "headline": "Train changed"
   }
 }

@@ -37,13 +37,13 @@ Wait for the watcher's `push register: activity token` line in `wrangler tail` b
 | **On time** | **On time · Platform 3**, then **Arrived …** | 5 min |
 | **Delayed** | 2, 5, **12** and 9 min late, amber from 5, the window wider at 12; then **Arrived …** 9 minutes after the first time shown | 7 min |
 | **Platform change** | **Platform 3** becomes **Platform 5** after 3 min; then **Arrived …** | 5 min |
-| **Cancelled** | 4 min late, then **Cancelled** with no window | 2 min |
-| **Cut short before my station** | 3 min late, then **Train now ends at Weston Junction** with no window | 3 min |
+| **Cancelled** | 4 min late, then **Train cancelled** · **Trip ended** in place of the window | 2 min |
+| **Cut short before my station** | 3 min late, then **Train changed** · **Trip ended** in place of the window (the alert and the app say **Train now ends at Weston Junction**) | 3 min |
 
 - [ ] On time
 - [ ] Delayed
 - [ ] Platform change
-- [ ] Cancelled, with the watcher's phone locked: it lights up and makes a sound, with **"\<name\>'s train is cancelled"**. The message stays on the Lock Screen for 5 minutes. (Apple's guide shows alerts on starts and updates but not on ends, so note it if there's no alert.)
+- [ ] Cancelled, with the watcher's phone locked: it lights up and makes a sound, with **"\<name\>'s train is cancelled"**. The Lock Screen says **Train cancelled** · **Trip ended** (**Train changed** when it's cut short) for 5 minutes. (Apple's guide shows alerts on starts and updates but not on ends, so note it if there's no alert.)
 - [ ] Replay **Cancelled** again, then within 5 minutes of the cancellation start **On time**: the old Live Activity goes at once, leaving only the new one.
 - [ ] Cut short: the same, and the traveller's app shows the reason
 - [ ] Swap phones and repeat **Delayed**, so both have been the watcher.
