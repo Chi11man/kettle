@@ -76,7 +76,7 @@ workflows:
               --strict-match-identifier \
               --create
           done
-      - name: Report signing capabilities (Sign in with Apple, App Groups)
+      - name: Report signing capabilities (Sign in with Apple, App Groups, Push)
         # Read-only and never fails the build: shows what the App IDs and the installed profiles allow,
         # so a missing capability is caught before the app asks for it.
         script: |
@@ -98,7 +98,8 @@ workflows:
             APP=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' /tmp/profile.plist 2>/dev/null)
             SIWA=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' /tmp/profile.plist >/dev/null 2>&1 && echo yes || echo NO)
             GROUPS=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.security.application-groups' /tmp/profile.plist >/dev/null 2>&1 && echo yes || echo NO)
-            echo "  $NAME ($APP): Sign in with Apple $SIWA, App Groups $GROUPS"
+            APS=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' /tmp/profile.plist 2>/dev/null || echo NO)
+            echo "  $NAME ($APP): Sign in with Apple $SIWA, App Groups $GROUPS, Push $APS"
           done
           rm -f /tmp/profile.plist
       - name: Add the certificate to the keychain

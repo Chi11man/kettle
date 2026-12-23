@@ -28,10 +28,16 @@ final class Session {
     let server: URL?
     @ObservationIgnored private var api: KettleAPI?
     @ObservationIgnored private var pendingSignIn: (identityToken: String, nonce: String)?
+    /// The others' trips as Live Activities: this phone's push tokens, and tidying up.
+    @ObservationIgnored private(set) var liveActivities: LiveActivities!
 
     init(server: URL? = ServerConfig.baseURL) {
         self.server = server
         if let server { api = KettleAPI(server: server, token: SessionKeychain.read()) }
+        liveActivities = LiveActivities { [weak self] in self?.tripAPI() }
+        // Straight away, not when a screen appears: a push-to-start wakes the app in the background, and the new
+        // activity's token must reach the Worker for its updates.
+        if api?.token != nil { liveActivities.signedIn() }
     }
 
     // MARK: Account
@@ -46,7 +52,13 @@ final class Session {
         do {
             let me = try await api.me()
             phase = .signedIn(me)
-            if me.household != nil { await refreshTrips() } else { trips = [] }
+            liveActivities.signedIn()
+            if me.household != nil {
+                await refreshTrips()
+            } else {
+                trips = []
+                await liveActivities.endFinished(given: []) // left the household: its trips' activities go
+            }
         } catch APIError.unauthorised {
             forgetSession()
         } catch {
@@ -73,6 +85,7 @@ final class Session {
                 self.api?.token = result.token
                 self.pendingSignIn = nil
                 self.phase = .signedIn(result.me)
+                self.liveActivities.signedIn()
             } catch APIError.nameNeeded {
                 self.phase = .needsName
             }
@@ -92,6 +105,7 @@ final class Session {
     /// Ends this device's session. The phone forgets the token even if the Worker can't be reached.
     func signOut() async {
         isBusy = true
+        await liveActivities.signOut(using: tripAPI())
         try? await api?.signOut()
         isBusy = false
         forgetSession()
@@ -130,7 +144,11 @@ final class Session {
     }
 
     func leaveHousehold() async {
-        await perform { self.phase = .signedIn(try await self.client().leaveHousehold()) }
+        await perform {
+            self.phase = .signedIn(try await self.client().leaveHousehold())
+            self.trips = []
+            await self.liveActivities.endFinished(given: [])
+        }
     }
 
     /// An invite link opened the app.
@@ -145,6 +163,7 @@ final class Session {
         guard let api = tripAPI(), case .signedIn(let me) = phase, me.household != nil else { return }
         do {
             trips = try await api.trips().trips
+            await liveActivities.endFinished(given: trips)
         } catch APIError.unauthorised {
             signedOutElsewhere()
         } catch {}
@@ -183,6 +202,7 @@ final class Session {
     }
 
     private func forgetSession() {
+        Task { await liveActivities.endAll() }
         SessionKeychain.delete()
         api?.token = nil
         pendingSignIn = nil

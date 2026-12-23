@@ -130,6 +130,11 @@ struct KettleAPI: Sendable {
 
     // MARK: Plumbing
 
+    /// A request with this device's session, for calls defined in other files (push registration).
+    func sendAuthorised<Answer: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> Answer {
+        try await send(method, path, body: body, bearer: try sessionToken())
+    }
+
     private func sessionToken() throws -> String {
         guard let token, !token.isEmpty else { throw APIError.unauthorised }
         return token

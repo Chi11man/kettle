@@ -20,6 +20,13 @@ describe("iOS project (Kettle/project.yml)", () => {
     expect(projectYml).toMatch(/CFBundleURLSchemes:\n\s+- \$\(PRODUCT_BUNDLE_IDENTIFIER\)/);
   });
 
+  it("has Push Notifications (production APNs) on the app only, for the Worker-driven Live Activities", () => {
+    expect(projectYml.match(/aps-environment: production\n/g)).toHaveLength(1);
+    expect(projectYml.indexOf("aps-environment")).toBeLessThan(projectYml.indexOf("KettleWidgets:\n    type"));
+    expect(projectYml).toMatch(/NSSupportsLiveActivities: true/);
+    expect(codemagic).toMatch(/Print :Entitlements:aps-environment/); // the signing report shows it
+  });
+
   it("asks for location only While Using, explains it, and may keep a trip going in the background", () => {
     expect(projectYml).toMatch(/NSLocationWhenInUseUsageDescription: >-\n\s+During a trip/);
     expect(projectYml).not.toMatch(/NSLocationAlways/); // no Always: location is for trips only
