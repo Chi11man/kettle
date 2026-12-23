@@ -158,6 +158,12 @@ final class LiveActivities {
         guard watched.insert(id).inserted else { return }
         let travellerId = activity.attributes.travellerId
         let leftAt = activity.attributes.leftAt
+        let attributes = activity.attributes
+        Task {
+            for old in Activity<KettleTripAttributes>.activities where LiveActivityCleanup.isReplaced(old.attributes, by: attributes) {
+                await old.end(nil, dismissalPolicy: .immediate)
+            }
+        }
         Task {
             for await token in activity.pushTokenUpdates {
                 guard travellerId != LiveActivityCleanup.testTravellerId else { continue } // no trip, so no updates

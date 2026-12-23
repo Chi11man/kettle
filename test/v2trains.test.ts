@@ -197,7 +197,7 @@ async function pair(env = {}) {
     register({ kind: "activity", token: "b".repeat(64), travellerId: samId, leftAt: (await seen()).leftAt });
   const seen = async () => (await v2(s, alex, "/v2/trips")).body.trips[0];
   const take = () => sent.splice(0).map((r) => ({ priority: r.priority, ...(r.payload.aps as any) }));
-  return { s, alex, sam, samId, seen, take, phoneReportsToken };
+  return { s, alex, sam, samId, sent, seen, take, phoneReportsToken };
 }
 const service = (s: Setup, f: ReplayFixture, minute: number, id = TRAIN.serviceId) => {
   s.clock.t = at(minute);
@@ -230,6 +230,7 @@ describe("a train trip, from start to arrival", () => {
     expect(await seen()).toMatchObject({ window: "12:42–12:47", statusText: "12 min late · Platform 3" });
     await poll(34);
     const [end] = await poll(39);
+    expect(end).not.toHaveProperty("alert");
     expect(end).toMatchObject({ event: "end", "dismissal-date": at(44), "content-state": { state: "arrived", statusText: "Arrived 12:39" } });
     expect(await poll(40)).toEqual([]);
   });
@@ -245,8 +246,11 @@ describe("a train trip, from start to arrival", () => {
     expect(take()).toMatchObject([{ event: "update", priority: 10, "content-state": { statusText: "On time · Platform 5" } }]);
   });
 
-  it("ends with a clear message when cancelled or cut short, left on the Lock Screen for 15 minutes", async () => {
-    for (const [f, minute, text] of [[cancelledJson, 9, "Cancelled"], [partCancelledJson, 18, "Train now ends at Weston Junction"]] as const) {
+  it("ends with a clear message when cancelled or cut short, with an alert, left on the Lock Screen for 5 minutes", async () => {
+    for (const [f, minute, text, title, body] of [
+      [cancelledJson, 9, "Cancelled", "Sam's train is cancelled", "The trip to Eastmere has ended."],
+      [partCancelledJson, 18, "Train now ends at Weston Junction", "Sam's train has changed", "Train now ends at Weston Junction. The trip to Eastmere has ended."],
+    ] as const) {
       const { s, sam, seen, take, phoneReportsToken } = await pair();
       service(s, f, 0);
       await start(s, sam);
@@ -254,9 +258,32 @@ describe("a train trip, from start to arrival", () => {
       take();
       service(s, f, minute);
       await pollV2Trains(s.env, s.deps);
-      expect(take()).toMatchObject([{ event: "end", "dismissal-date": at(minute + 15), "content-state": { state: "cancelled", statusText: text } }]);
+      expect(take()).toMatchObject([{ event: "end", priority: 10, alert: { title, body, sound: "default" }, "dismissal-date": at(minute + 5), "content-state": { state: "cancelled", statusText: text } }]);
       expect(await seen()).toMatchObject({ status: "cancelled", statusText: text, window: null });
     }
+  });
+
+  it("clears a cancelled train still on the Lock Screen when the traveller sets off again", async () => {
+    const { s, sam, alex, samId, sent, take, phoneReportsToken } = await pair();
+    service(s, cancelledJson, 0);
+    await start(s, sam);
+    await phoneReportsToken();
+    service(s, cancelledJson, 9);
+    await pollV2Trains(s.env, s.deps);
+    take();
+    // The app reporting the same token again doesn't repeat the alert.
+    await v2(s, alex, "/v2/push/register", { deviceId: "alex-phone-1", env: "production", kind: "activity", token: "b".repeat(64), travellerId: samId, leftAt: NOON });
+    expect(take()).toEqual([]);
+
+    service(s, onTimeJson, 0, "X10001");
+    s.clock.t = at(11);
+    expect((await start(s, sam, { train: { ...TRAIN, serviceId: "X10001" } })).status).toBe(200);
+    expect(sent.map((r) => r.token[0])).toEqual(["b", "a"]); // the old activity, then the start token
+    const [end, begin, ...rest] = take();
+    expect(rest).toEqual([]);
+    expect(end).toMatchObject({ event: "end", "dismissal-date": at(11) - 1 });
+    expect(end).not.toHaveProperty("alert");
+    expect(begin).toMatchObject({ event: "start", attributes: { leftAt: at(11) } });
   });
 
   it("with a final leg: adds it, stops asking once the train is in, and the phone says when it's home", async () => {
@@ -304,7 +331,9 @@ describe("a train trip, from start to arrival", () => {
     take();
     s.clock.t = at(42 + 45);
     await pollV2Trains(s.env, s.deps);
-    expect(take()).toMatchObject([{ event: "end", "content-state": { statusText: "Trip timed out" } }]);
+    const pushes = take();
+    expect(pushes).toMatchObject([{ event: "end", "content-state": { statusText: "Trip timed out" } }]);
+    expect(pushes[0]).not.toHaveProperty("alert");
   });
 
   it("says why a train can't be followed", async () => {

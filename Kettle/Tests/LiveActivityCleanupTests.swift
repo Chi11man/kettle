@@ -53,4 +53,15 @@ struct LiveActivityCleanupTests {
         else { Issue.record("expected an end"); return }
         #expect(after == nil)
     }
+
+    @Test("A new trip clears the same person's earlier one, never a newer one or someone else's")
+    func replaced() {
+        func activity(_ who: String, _ leftAt: Double) -> KettleTripAttributes {
+            KettleTripAttributes(travellerId: who, travellerName: "Sam", mode: .train, leftAt: leftAt)
+        }
+        #expect(LiveActivityCleanup.isReplaced(activity("u_sam", 1000), by: activity("u_sam", 2000)))
+        #expect(!LiveActivityCleanup.isReplaced(activity("u_sam", 2000), by: activity("u_sam", 1000)))
+        #expect(!LiveActivityCleanup.isReplaced(activity("u_sam", 1000), by: activity("u_sam", 1000)))
+        #expect(!LiveActivityCleanup.isReplaced(activity("u_kim", 1000), by: activity("u_sam", 2000)))
+    }
 }

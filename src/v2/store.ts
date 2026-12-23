@@ -291,8 +291,8 @@ export class V2Store {
     return this.getJson<ActivityToken>(`v2:activity-token:${userId}:${deviceId}:${travellerId}`);
   }
 
-  saveActivityToken(userId: string, deviceId: string, travellerId: string, value: ActivityToken): Promise<void> {
-    return this.put(`v2:activity-token:${userId}:${deviceId}:${travellerId}`, value, ACTIVITY_TTL);
+  saveActivityToken(userId: string, deviceId: string, travellerId: string, value: ActivityToken, ttl = ACTIVITY_TTL): Promise<void> {
+    return this.put(`v2:activity-token:${userId}:${deviceId}:${travellerId}`, value, ttl);
   }
 
   deleteActivityToken(userId: string, deviceId: string, travellerId: string): Promise<void> {

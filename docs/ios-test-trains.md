@@ -43,7 +43,8 @@ Wait for the watcher's `push register: activity token` line in `wrangler tail` b
 - [ ] On time
 - [ ] Delayed
 - [ ] Platform change
-- [ ] Cancelled: the message stays on the Lock Screen (15 minutes, or until the watcher opens the app)
+- [ ] Cancelled, with the watcher's phone locked: it lights up and makes a sound, with **"\<name\>'s train is cancelled"**. The message stays on the Lock Screen for 5 minutes. (Apple's guide shows alerts on starts and updates but not on ends, so note it if there's no alert.)
+- [ ] Replay **Cancelled** again, then within 5 minutes of the cancellation start **On time**: the old Live Activity goes at once, leaving only the new one.
 - [ ] Cut short: the same, and the traveller's app shows the reason
 - [ ] Swap phones and repeat **Delayed**, so both have been the watcher.
 

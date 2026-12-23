@@ -19,6 +19,12 @@ enum LiveActivityCleanup {
     static let testTravellerId = "test"
     static let testLifetime: Double = 10 * 60
 
+    /// Whether an activity already on this phone makes way for a new one: the same person's earlier trip, such as
+    /// a cancelled train still showing. The Worker ends it too; this doesn't depend on that push arriving.
+    static func isReplaced(_ old: KettleTripAttributes, by new: KettleTripAttributes) -> Bool {
+        old.travellerId == new.travellerId && old.leftAt < new.leftAt
+    }
+
     static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip], now: Date = Date()) -> Decision {
         if activity.travellerId == testTravellerId {
             guard now.timeIntervalSince1970 >= activity.leftAt + testLifetime else { return .keep }

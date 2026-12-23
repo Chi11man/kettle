@@ -1,7 +1,7 @@
 import type { Deps } from "../handlers";
 import { RttError } from "../rtt";
 import type { Env } from "../types";
-import { logPushSkipped, notifyTrip } from "./push";
+import { logPushSkipped, notifyTrip, TIMED_OUT } from "./push";
 import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
 import { V2Store, withLive, type TrackedTrain, type V2TrainState, type V2Trip } from "./store";
 import { parseRide } from "./trainParse";
@@ -33,7 +33,7 @@ export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): P
     const trip = await store.trip(entry.householdId, entry.userId);
     if (!trip?.train || trip.status !== "enRoute") continue;
     if (isGone(trip, now)) {
-      await update(store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: "Trip timed out", cancelledAt: now, updatedAt: now });
+      await update(store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: TIMED_OUT, cancelledAt: now, updatedAt: now });
       continue;
     }
     if (trip.offTrain) continue; // the final leg isn't followed

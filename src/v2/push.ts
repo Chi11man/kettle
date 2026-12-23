@@ -20,8 +20,10 @@ import { publicTrip } from "./tripView";
  */
 
 export const MAX_DEVICES = 10;
-export const ARRIVED_DISMISS_AFTER = 5 * 60;
-export const ENDED_EARLY_DISMISS_AFTER = 15 * 60;
+/** How long an arrival, or a train's bad news, stays on the Lock Screen after the end push. */
+export const DISMISS_AFTER = 5 * 60;
+/** The end text of a trip nobody finished: not news worth an alert. */
+export const TIMED_OUT = "Trip timed out";
 /** A window move this big is worth a high-priority (immediate) push; smaller ones go at priority 5. */
 const BIG_CHANGE = 5 * 60;
 
@@ -89,6 +91,23 @@ function updateRequest(token: string, device: PushDevice, trip: V2Trip, travelle
   };
 }
 
+/** The train itself was cancelled or cut short (not the traveller cancelling, or a trip timing out). */
+const trainFailed = (trip: V2Trip): boolean => trip.status === "cancelled" && !!trip.endText && trip.endText !== TIMED_OUT;
+
+/** For ending an older activity because of a newer trip: at once, and silently. */
+const replaced = (trip: V2Trip): V2Trip => ({ ...trip, status: "cancelled", endText: undefined });
+
+/** Lights up the watcher's phone, with the default sound. */
+export function trainFailedAlert(trip: V2Trip, traveller: User) {
+  const cancelled = trip.endText!.startsWith("Cancelled");
+  const over = `The trip to ${trip.destinationName} has ended.`;
+  return {
+    title: cancelled ? `${traveller.displayName}'s train is cancelled` : `${traveller.displayName}'s train has changed`,
+    body: trip.endText === "Cancelled" ? over : `${trip.endText}. ${over}`,
+    sound: "default",
+  };
+}
+
 function endRequest(token: string, device: PushDevice, trip: V2Trip, traveller: User, now: number): PushRequest {
   return {
     token,
@@ -100,12 +119,10 @@ function endRequest(token: string, device: PushDevice, trip: V2Trip, traveller: 
         timestamp: now,
         event: "end",
         "content-state": contentState(trip, traveller, now),
-        // Arrived stays on the Lock Screen for 5 minutes, a train's bad news for 15; anything else (cancelled by
-        // the traveller, replaced) goes at once.
-        "dismissal-date":
-          trip.status === "arrived" ? trip.updatedAt + ARRIVED_DISMISS_AFTER
-          : trip.status === "cancelled" && trip.endText ? trip.updatedAt + ENDED_EARLY_DISMISS_AFTER
-          : now - 1,
+        // Arrived, or ended by the train, stays on the Lock Screen for 5 minutes; anything else (cancelled by the
+        // traveller, replaced) goes at once.
+        "dismissal-date": trip.status === "arrived" || trip.endText ? trip.updatedAt + DISMISS_AFTER : now - 1,
+        ...(trainFailed(trip) ? { alert: trainFailedAlert(trip, traveller) } : {}),
       },
     },
   };
@@ -220,6 +237,8 @@ async function notifyDevice(
     if (token) await deliverEnd(sender, endRequest(token, device, trip, traveller, now), "end", device);
     else console.log(`push: ${deviceTag(device)}: trip ${trip.status} but no update token yet; it ends when the phone reports one`);
     if (started || known) await store.forgetActivity(userId, device.id, traveller.id);
+    // Still showing for a while: remember it, so that setting off again clears it at once.
+    if (token && trip.endText) await store.saveActivityToken(userId, device.id, traveller.id, { leftAt: trip.leftAt, token }, 2 * DISMISS_AFTER);
     return;
   }
   if (token) {
@@ -234,9 +253,10 @@ async function notifyDevice(
     return;
   }
   if (!canStart) return;
-  // An activity left over from this traveller's earlier trip (e.g. one that expired unseen): end it first.
+  // An activity left over from this traveller's earlier trip (a cancelled train still showing, or one that expired
+  // unseen): end it first.
   if (known) {
-    await deliverEnd(sender, endRequest(known.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
+    await deliverEnd(sender, endRequest(known.token, device, replaced(trip), traveller, now), "end (replaced)", device);
     await store.deleteActivityToken(userId, device.id, traveller.id);
   }
   if (!device.startToken) {
@@ -276,10 +296,11 @@ async function catchUp(
   const traveller = await store.user(travellerId);
   if (!traveller) return;
   if (trip.leftAt > activity.leftAt) {
-    await deliverEnd(sender, endRequest(activity.token, device, { ...trip, status: "cancelled" }, traveller, now), "end (replaced)", device);
+    await deliverEnd(sender, endRequest(activity.token, device, replaced(trip), traveller, now), "end (replaced)", device);
   } else if (trip.status !== "enRoute") {
     await deliverEnd(sender, endRequest(activity.token, device, trip, traveller, now), "end (catch-up)", device);
     await store.forgetActivity(user.id, device.id, travellerId);
+    if (trip.endText) await store.saveActivityToken(user.id, device.id, travellerId, activity, 2 * DISMISS_AFTER);
   } else if (trip.updatedAt > trip.leftAt) {
     await deliver(sender, updateRequest(activity.token, device, trip, traveller, now, 10), "update (catch-up)", device);
   }
