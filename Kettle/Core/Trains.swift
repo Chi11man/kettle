@@ -188,7 +188,7 @@ struct TrainTripStore: Sendable {
 
 /// The made-up trains the Worker can replay for testing (src/v2/replay.ts).
 enum ReplayScenario: String, CaseIterable, Sendable, Identifiable {
-    case onTime = "on-time", delayed, platformChange = "platform-change", cancelled, partCancelled = "part-cancelled"
+    case onTime = "on-time", delayed, platformChange = "platform-change", cancelled, partCancelled = "part-cancelled", overdue
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -197,6 +197,7 @@ enum ReplayScenario: String, CaseIterable, Sendable, Identifiable {
         case .platformChange: "Platform change"
         case .cancelled: "Cancelled"
         case .partCancelled: "Cut short before my station"
+        case .overdue: "Overdue"
         }
     }
 }

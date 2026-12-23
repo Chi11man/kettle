@@ -1,6 +1,7 @@
 import cancelled from "../../fixtures/rtt/cancelled.json";
 import delayed from "../../fixtures/rtt/delayed.json";
 import onTime from "../../fixtures/rtt/on-time.json";
+import overdue from "../../fixtures/rtt/overdue.json";
 import partCancelled from "../../fixtures/rtt/part-cancelled.json";
 import platformChange from "../../fixtures/rtt/platform-change.json";
 import type { Env, TrainRef } from "../types";
@@ -25,7 +26,7 @@ export interface ReplayFixture {
 }
 
 export const REPLAYS: Record<string, ReplayFixture> = {
-  "on-time": onTime, delayed, "platform-change": platformChange, cancelled, "part-cancelled": partCancelled,
+  "on-time": onTime, delayed, "platform-change": platformChange, cancelled, "part-cancelled": partCancelled, overdue,
 };
 
 export interface Replay {

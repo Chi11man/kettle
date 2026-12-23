@@ -90,6 +90,8 @@ export interface V2Trip {
   platform?: string;
   /** The train is in, and the traveller is on the final leg. */
   offTrain?: boolean;
+  /** The `etaLate` the others were already told has passed ("Running late"), so they're told once per window. */
+  lateToldFor?: number;
   /** Why a train trip ended early, e.g. "Train now ends at Weston Junction". */
   endText?: string;
 }
@@ -97,7 +99,7 @@ export interface V2Trip {
 /** The latest live train data for one trip: it applies only while the trip is still on this train. */
 export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
   Pick<V2Trip, "leftAt" | "status" | "updatedAt" | "etaEarly" | "etaLate" | "statusText" | "arrivedAt" | "cancelledAt" |
-    "late" | "platform" | "offTrain" | "endText">;
+    "late" | "platform" | "offTrain" | "lateToldFor" | "endText">;
 
 export interface TrackedTrain {
   householdId: string;

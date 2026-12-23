@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cancelledJson from "../fixtures/rtt/cancelled.json";
 import delayedJson from "../fixtures/rtt/delayed.json";
 import onTimeJson from "../fixtures/rtt/on-time.json";
+import overdueJson from "../fixtures/rtt/overdue.json";
 import partCancelledJson from "../fixtures/rtt/part-cancelled.json";
 import platformJson from "../fixtures/rtt/platform-change.json";
 import { everyMinute } from "../src/index";
@@ -235,6 +236,63 @@ describe("a train trip, from start to arrival", () => {
     expect(await poll(40)).toEqual([]);
   });
 
+  it("past its window with no arrival: one Running late update at priority 5, not repeated unless the window changes", async () => {
+    const { s, sam, seen, take, phoneReportsToken } = await pair();
+    service(s, overdueJson, 0);
+    await start(s, sam);
+    await phoneReportsToken();
+    take();
+    const poll = async (minute: number, f: ReplayFixture = overdueJson) => {
+      service(s, f, minute);
+      await pollV2Trains(s.env, s.deps);
+      return take();
+    };
+    expect(await poll(32)).toEqual([]); // the window's last minute
+    const told = await poll(33);
+    expect(told).toMatchObject([{ event: "update", priority: 5, "content-state": { statusText: "Running late", late: true, etaLate: at(32) } }]);
+    expect(told[0]).not.toHaveProperty("alert");
+    expect(await seen()).toMatchObject({ status: "late", statusText: "Running late", window: "12:30–12:32" });
+    expect(await poll(34)).toEqual([]);
+    expect(await poll(35)).toEqual([]);
+    // A new window is news as usual, and gets its own "Running late" if that passes too.
+    expect(await poll(36, delayedJson)).toMatchObject([{ "content-state": { statusText: "9 min late · Platform 3", etaEarly: at(39) } }]);
+    const late = (await seen()).etaLate;
+    s.rail.services.clear(); // and Realtime Trains has nothing more to say
+    s.clock.t = late + 1;
+    await pollV2Trains(s.env, s.deps);
+    expect(take()).toMatchObject([{ event: "update", priority: 5, "content-state": { statusText: "Running late", late: true } }]);
+    s.clock.t = late + MIN;
+    await pollV2Trains(s.env, s.deps);
+    expect(take()).toEqual([]);
+  });
+
+  it("says Running late once on the final leg too, and when Realtime Trains can't be reached", async () => {
+    const { s, sam, take, phoneReportsToken } = await pair();
+    service(s, onTimeJson, 0);
+    await start(s, sam, { lastLegSeconds: 600 });
+    await phoneReportsToken();
+    service(s, onTimeJson, 30);
+    await pollV2Trains(s.env, s.deps); // "Train in at Eastmere", window to 12:42
+    take();
+    for (const [minute, sent] of [[42, 0], [43, 1], [44, 0]]) {
+      s.clock.t = at(minute);
+      await pollV2Trains(s.env, s.deps);
+      expect(take()).toHaveLength(sent);
+    }
+
+    const other = await pair();
+    service(other.s, onTimeJson, 0);
+    await start(other.s, other.sam);
+    await other.phoneReportsToken();
+    other.take();
+    other.s.rail.fail = 429;
+    for (const [minute, sent] of [[33, 1], [34, 0]]) {
+      other.s.clock.t = at(minute);
+      await pollV2Trains(other.s.env, other.s.deps);
+      expect(other.take()).toHaveLength(sent);
+    }
+  });
+
   it("sends a platform change at high priority", async () => {
     const { s, sam, take, phoneReportsToken } = await pair();
     service(s, platformJson, 0);
@@ -453,6 +511,7 @@ describe("replay mode (testing only)", () => {
     "platform-change": ["On time · Platform 5", "Arrived 12:30"],
     cancelled: ["4 min late · Platform 3", "Trip ended"],
     "part-cancelled": ["3 min late · Platform 3", "Trip ended"],
+    overdue: ["Running late", "Arrived 12:37"],
   };
   it.each(Object.keys(REPLAYS))("plays %s through a real trip in under 7 minutes, asking Realtime Trains nothing", async (scenario) => {
     const { s, sam, seen, take, phoneReportsToken } = await pair({ TRAIN_REPLAY: "true" });

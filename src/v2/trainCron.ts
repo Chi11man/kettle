@@ -21,7 +21,8 @@ interface Followed {
 
 /**
  * Every minute: follows each v2 train trip, with one request per *service* however many people are on it or
- * watching. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
+ * watching. A trip past the end of its window with no arrival gets one "Running late" update, and no more unless
+ * the window changes. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
  */
 export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
   const now = deps.now();
@@ -29,6 +30,7 @@ export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): P
   const tracked = (await store.trackedTrains()).filter((t) => t.until > now && (!replaysOnly || t.replay));
 
   const services = new Map<string, Followed[]>();
+  const underWay = new Set<Followed>();
   for (const entry of tracked) {
     const trip = await store.trip(entry.householdId, entry.userId);
     if (!trip?.train || trip.status !== "enRoute") continue;
@@ -36,9 +38,11 @@ export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): P
       await update(store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: TIMED_OUT, cancelledAt: now, updatedAt: now });
       continue;
     }
+    const followed = { entry, trip };
+    underWay.add(followed);
     if (trip.offTrain) continue; // the final leg isn't followed
     const key = `${trip.train.serviceId}:${trip.train.runDate}`;
-    services.set(key, [...(services.get(key) ?? []), { entry, trip }]);
+    services.set(key, [...(services.get(key) ?? []), followed]);
   }
 
   for (const followed of thisMinutesTurn([...services.values()], now)) {
@@ -49,7 +53,7 @@ export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): P
       body = replay ? (replayEnabled(env) ? replayBody(replay, now) : null) : await deps.rail.service(serviceId, runDate);
     } catch (e) {
       console.warn(e instanceof RttError ? e.message : `Train poll failed: ${e instanceof Error ? e.name : "unknown"}`);
-      if (e instanceof RttError && e.status === 429) return; // told to slow down: leave the rest for later too
+      if (e instanceof RttError && e.status === 429) break; // told to slow down: leave the rest for later too
       continue;
     }
     if (body == null) continue; // vanished from RTT: keep the last known window
@@ -57,10 +61,26 @@ export async function pollV2Trains(env: Env, deps: Deps, replaysOnly = false): P
       const progress = parseRide(body, f.trip.train!.fromCrs, f.trip.train!.toCrs);
       if (!progress) continue;
       const live = rideState(progress, f.trip.lastLegSeconds ?? 0, now, replay ? replayClock(replay, now) : now);
-      if (rideChanged(f.trip, live)) await update(store, deps, f, live);
+      if (!rideChanged(f.trip, live)) continue;
+      underWay.delete(f);
+      await update(store, deps, f, live);
     }
   }
+
+  // The rest have no news. That includes trips on the final leg, and trains Realtime Trains couldn't tell us about.
+  for (const f of underWay) {
+    if (pastWindow(f.trip, now) && f.trip.lateToldFor !== f.trip.etaLate) await update(store, deps, f, { ...liveFields(f.trip), updatedAt: now });
+  }
 }
+
+/** Past the end of its window, by the train's clock (a replay's runs ahead of ours). */
+function pastWindow(trip: Pick<V2Trip, "train" | "etaLate">, now: number): boolean {
+  const replay = trip.train && replayOf(trip.train.serviceId);
+  return trip.etaLate != null && (replay ? replayClock(replay, now) : now) > trip.etaLate;
+}
+
+const liveFields = ({ status, etaEarly, etaLate, statusText, late, platform, offTrain, updatedAt }: V2Trip): Live =>
+  ({ status, etaEarly, etaLate, statusText, late, platform, offTrain, updatedAt });
 
 function thisMinutesTurn(services: Followed[][], now: number): Followed[][] {
   if (services.length <= MAX_SERVICES_PER_POLL) return services;
@@ -71,8 +91,10 @@ function thisMinutesTurn(services: Followed[][], now: number): Followed[][] {
 type Live = Omit<V2TrainState, "leftAt" | "serviceId" | "runDate" | "toCrs">;
 
 /** Saves the live state, then tells the others' phones. One trip's failure doesn't stop the rest. */
-async function update(store: V2Store, deps: Deps, { entry, trip }: Followed, live: Live): Promise<void> {
+async function update(store: V2Store, deps: Deps, { entry, trip }: Followed, change: Live): Promise<void> {
   try {
+    const late = change.status === "enRoute" && pastWindow({ train: trip.train, etaLate: change.etaLate }, deps.now());
+    const live: Live = late ? { ...change, lateToldFor: change.etaLate! } : change;
     const { serviceId, runDate, toCrs } = trip.train!;
     await store.saveTrainState(entry.householdId, entry.userId, { ...live, leftAt: trip.leftAt, serviceId, runDate, toCrs });
     // Read again, so a trip the traveller cancelled or restarted in the meantime isn't pushed as under way.

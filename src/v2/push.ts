@@ -37,14 +37,15 @@ export function attributes(trip: V2Trip, traveller: User) {
 
 /** KettleTripAttributes.ContentState. Must match the Swift struct exactly (default JSON decoding, Unix seconds). */
 export function contentState(trip: V2Trip, traveller: User, now: number) {
+  const shown = publicTrip(trip, traveller, now);
   return {
     destinationName: trip.destinationName,
     etaEarly: trip.etaEarly,
     etaLate: trip.etaLate,
     state: trip.status,
-    statusText: trip.status === "cancelled" ? "Trip ended" : publicTrip(trip, traveller, now).statusText,
+    statusText: trip.status === "cancelled" ? "Trip ended" : shown.statusText,
     updatedAt: trip.updatedAt,
-    ...(trip.status === "enRoute" && trip.late ? { late: true } : {}), // a late train: amber
+    ...(shown.status === "late" ? { late: true } : {}), // a late train, or past the window: amber
     ...(trip.status === "cancelled" ? { headline: endedHeadline(trip) } : {}), // in place of the window
   };
 }
@@ -144,11 +145,13 @@ function endRequest(token: string, device: PushDevice, trip: V2Trip, traveller: 
 
 /**
  * Whether an update is worth part of the phone's push budget: the window as shown (whole minutes) moved, or the
- * state, status line or destination changed. Compared with the trip as last saved.
+ * state, status line or destination changed, or the window has just been found to have passed with no arrival.
+ * Compared with the trip as last saved.
  */
 export function worthSending(trip: V2Trip, previous: V2Trip | null): boolean {
   if (!previous || previous.leftAt !== trip.leftAt || previous.status !== trip.status) return true;
   if (previous.statusText !== trip.statusText || previous.destinationName !== trip.destinationName) return true;
+  if (trip.lateToldFor != null && previous.lateToldFor !== trip.lateToldFor) return true;
   const minute = (t: number | null) => (t == null ? null : Math.floor(t / 60));
   return minute(previous.etaEarly) !== minute(trip.etaEarly) || minute(previous.etaLate) !== minute(trip.etaLate);
 }

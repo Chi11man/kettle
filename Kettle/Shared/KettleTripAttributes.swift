@@ -24,7 +24,7 @@ struct LiveTripState: Codable, Hashable, Sendable {
     var state: TripState
     var statusText: String
     var updatedAt: Double
-    /// A late train (its status line says by how much). Absent otherwise.
+    /// A late train (its status line says by how much), or a trip past its window ("Running late"). Absent otherwise.
     var late: Bool? = nil
     /// The main line of a trip that ended early, in place of the window: "Train cancelled". Absent otherwise.
     var headline: String? = nil

@@ -14,13 +14,14 @@ export function isGone(trip: V2Trip, now: number): boolean {
 }
 
 export function publicTrip(trip: V2Trip, traveller: User, now: number) {
-  const overdue = trip.status === "enRoute" && trip.etaLate != null && now > trip.etaLate;
+  // Told late: the cron has said so. In a replay its clock runs ahead of `now`.
+  const overdue = trip.status === "enRoute" && trip.etaLate != null && (now > trip.etaLate || trip.lateToldFor === trip.etaLate);
   const late = overdue || (trip.status === "enRoute" && trip.late === true);
   const status = trip.status === "enRoute" ? (late ? "late" : "enRoute") : trip.status;
   const statusText =
     status === "arrived" ? `Arrived ${formatTime(trip.arrivedAt ?? trip.updatedAt)}`
     : status === "cancelled" ? (trip.endText ?? "Cancelled")
-    : overdue && trip.train && !trip.late ? "Running late" // "On time" has stopped being true
+    : overdue && trip.train ? "Running late" // "On time", or "5 min late", has stopped being true
     : (trip.statusText ?? (late ? "Running late" : "On the way"));
   return {
     travellerId: traveller.id,

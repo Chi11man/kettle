@@ -39,7 +39,9 @@ Wait for the watcher's `push register: activity token` line in `wrangler tail` b
 | **Platform change** | **Platform 3** becomes **Platform 5** after 3 min; then **Arrived …** | 5 min |
 | **Cancelled** | 4 min late, then **Train cancelled** · **Trip ended** in place of the window | 2 min |
 | **Cut short before my station** | 3 min late, then **Train changed** · **Trip ended** in place of the window (the alert and the app say **Train now ends at Weston Junction**) | 3 min |
+| **Overdue** | **On time · Platform 3**; then **Running late** in amber, once; then **Arrived …** 7 minutes after the first time shown | 7 min |
 
+- [ ] Overdue: `wrangler tail` shows **one** `APNs update … priority 5` for Running late, not one every poll.
 - [ ] On time
 - [ ] Delayed
 - [ ] Platform change
