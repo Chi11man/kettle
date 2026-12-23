@@ -185,15 +185,28 @@ worker/
 
 ## Milestones — stop after each one and tell Alex exactly what to test on a device
 
-- **M0 Scaffold:** XcodeGen project with both targets and Shared, `TripMath` + tests, a worker skeleton with tests (including the routing rule). *Done when:* `xcodegen && xcodebuild test` passes on the simulator and `npm test` passes.
-- **M1 Travelling, local only:** identity setup, saved places (current location + address search), pick destination → Go → ETA → window shown on screen. *Done when:* it works in the simulator with a simulated location.
-- **M2 Worker basics:** auth, `POST /trip`, `GET /trip(s)`, per-person KV, deploy. *Done when:* a curl round-trip works for both travellers against the deployed URL.
-- **M3 Travelling live:** POST, trip loop, geofence arrival, cancel, App Intent.
-- **M4 Waiting + widget:** other person's trip card in the app, widget timeline, countdown, idle and stale states, both-travelling case.
-- **M5 Live Activity:** token registration per person, APNs start/update/end routed to the other phone, silent push widget reload.
-- **M6 Modes:** Drive/Walk/Transit picker, per-mode windows (Swift + TS, shared fixtures), mode remembered per saved place, mode icon on the other phone.
-- **M7 Trains:** stations list + matching, `GET /trains`, train picker, Worker cron polling RTT, live updates to the other phone, station geofence → last leg, cancelled/missed handling. *Done when:* curl `GET /trains` returns live departures, and a real or simulated train trip updates the other phone's Live Activity when `expectedArrival` changes (add a Worker test that fakes a delay).
-- **M8 Polish:** state colours and wording, error and offline handling, contact-address places, change destination mid-trip, App Shortcuts per saved place, Settings screen (identity, token).
+Updated 23 Dec 2026. These replace the original list (it's in the git history), whose numbers meant different things.
+
+**Done**
+
+- **M0–M4:** scaffold and Codemagic builds, households with Sign in with Apple, trips from the phone, and the Live Activity.
+- **M5 Trains:** done, apart from a sofa test with a real train (`docs/ios-test-trains.md`, part a).
+- **M5.5:** Live Activity tweaks, saved places, housekeeping, onboarding.
+
+**Next**
+
+- **M6 Hands-free starting:**
+  1. Go opens navigation
+  2. Siri and the Action button
+  3. Share into Kettle
+- **M7 Brand:** Milk & Two Sugars icon, name and colours.
+- **M8 Retire v1.**
+
+**Public release track:** outside-interests check, ICO, privacy policy, domain, train data licence, scaling, App Store submission.
+
+**Business track:** next job from the calendar, customer text with a live web link (no app needed), job-app integrations.
+
+**Not planned:** automatic trip starts (geofencing, CarPlay or Focus automations). Trips only start when someone chooses to start one.
 
 ## Working rules for Claude
 
