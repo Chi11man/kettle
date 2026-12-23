@@ -79,7 +79,10 @@ export const signInWithApple: V2Handler = async (request, env, deps, store) => {
   let user = await store.userForApple(identity.sub);
   // Apple gives the name to the app only on the very first sign-in, so a new account needs it now.
   const displayName = body.displayName === undefined ? undefined : parseName(body.displayName, "displayName");
-  if (!user && !displayName) bad("displayName is required for a new account");
+  // reason "nameNeeded": the app asks for a name and retries with the same token and nonce.
+  if (!user && !displayName) {
+    return json({ error: "A new account needs a name.", reason: "nameNeeded" }, 400);
+  }
 
   // Claim the nonce last, so a 400 above can be retried with the same token; a used nonce is a replay.
   if (!(await store.claimNonce(identity.nonceHash, identity.exp - now + 120))) {

@@ -10,6 +10,7 @@ import { rttSource } from "./rtt";
 import type { Env } from "./types";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { v2Routes } from "./v2/handlers";
+import { joinPage } from "./v2/joinPage";
 import { V2Store } from "./v2/store";
 
 type Handler = (request: Request, env: Env, deps: Deps) => Promise<Response>;
@@ -27,6 +28,11 @@ const routes: Record<string, Partial<Record<string, Handler>>> = {
 
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
   const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
+  const invite = /^\/join\/([^/]+)$/.exec(path);
+  if (invite) {
+    if (request.method !== "GET" && request.method !== "HEAD") return errorResponse(405, "Method not allowed");
+    return joinPage(invite[1], env);
+  }
   const page = goRoutes[path];
   if (page) {
     if (request.method !== "GET" && request.method !== "HEAD") return errorResponse(405, "Method not allowed");

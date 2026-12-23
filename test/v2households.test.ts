@@ -23,6 +23,7 @@ describe("v2 sign-in and per-person tokens", () => {
     const plain = { "content-type": "application/json" };
     let res = await s.call("/v2/auth/apple", post({ identityToken, nonce }, plain));
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "A new account needs a name.", reason: "nameNeeded" });
     res = await s.call("/v2/auth/apple", post({ identityToken, nonce, displayName: "Robin" }, plain));
     expect(res.status).toBe(200);
   });
