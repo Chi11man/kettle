@@ -303,6 +303,38 @@ describe("groups: who sees a trip", () => {
   });
 });
 
+describe("groups: several people driving and walking at once", () => {
+  it("updates, runs late and ends each trip by itself, for its own group only", async () => {
+    const { w, s, push, home, work } = await world();
+    const minutes = (from: number, to: number) => ({ etaEarly: T0 + from * MIN, etaLate: T0 + to * MIN });
+    await w.go("Alex", [home], { mode: "drive", ...minutes(20, 25) });
+    await w.go("Sam", [home], { mode: "walk", ...minutes(50, 55) });
+    await w.go("Robin", [work], { mode: "drive", ...minutes(80, 85) });
+    // Kim watches all three, and so has three activities; these are the others' phones.
+    await w.showing("Alex", "Sam");
+    await w.showing("Sam", "Alex");
+    push.take();
+
+    s.clock.t = T0 + 10 * MIN;
+    await w.go("Alex", [home], { start: undefined, leftAt: T0, mode: "drive", ...minutes(30, 35) });
+    expect(push.take().map((p) => [p.to, p.event])).toEqual([["2", "update"]]); // Sam's phone; Robin's gets nothing
+
+    s.clock.t = T0 + 36 * MIN; // Alex is late; Sam and Robin aren't
+    await pollV2Trips(s.env, s.deps);
+    expect(push.take().map((p) => [p.to, p.event])).toEqual([["2", "update"]]);
+    const status = async (who: string) =>
+      Object.fromEntries((await w.get(who, "/v2/trips")).body.trips.map((t: { traveller: string; status: string }) => [t.traveller, t.status]));
+    expect(await status("Kim")).toEqual({ Alex: "late", Sam: "enRoute", Robin: "enRoute" });
+
+    await w.post("Alex", "/v2/trip/arrived", { leftAt: T0 });
+    expect(push.take().map((p) => [p.to, p.event])).toEqual([["2", "end"]]);
+    s.clock.t = T0 + 101 * MIN; // past Sam's hard end (45 min after the window), not Robin's
+    await pollV2Trips(s.env, s.deps);
+    expect(push.take().filter((p) => p.event === "end").map((p) => p.to)).toEqual(["1"]);
+    expect(await status("Robin")).toEqual({ Robin: "late" }); // Sam is in Work too, but that trip was for Home
+  });
+});
+
 describe("groups: an update", () => {
   it("can't change who sees the trip, whatever it says", async () => {
     const { w, home, work } = await world();
@@ -648,6 +680,31 @@ describe("groups: arrived and cancel name their trip", () => {
     expect(push.take()).toEqual([]);
     expect((await w.get("Kim", "/v2/trips")).body.trips.map((t: { status: string }) => t.status)).toEqual(["enRoute", "enRoute"]);
     s.clock.t += MIN;
+  });
+
+  it("acts on the caller's own trip only, even when another group's left at the same second", async () => {
+    for (const [path, body, status] of [
+      ["/v2/trip/arrived", { leftAt: T0 }, "arrived"],
+      ["/v2/trip/cancel", { leftAt: T0 }, "cancelled"],
+      ["/v2/trip/extend", { leftAt: T0, until: T0 + 2 * 3600 }, "enRoute"],
+    ] as const) {
+      const { w, s, push, home, work } = await world();
+      await w.go("Alex", [home]);
+      await w.go("Robin", [work]);
+      const robins = () => JSON.stringify([...s.kv.data].filter(([key]) => key.includes(w.ids.Robin) && key.includes("trip")));
+      const before = robins();
+      expect(before).toContain("Home"); // the destination: the trip really is in there
+      await w.showing("Sam", "Robin");
+      push.take();
+      // Naming someone else changes nothing: only the session says whose trip it is.
+      const extra = { traveller: w.ids.Robin, travellerId: w.ids.Robin, groupId: work, groupIds: [work] };
+      expect((await w.post("Alex", path, { ...body, ...extra })).status).toBe(200);
+      expect(robins()).toBe(before);
+      expect(push.take().filter((p) => p.to === "2" || p.to === "c")).toEqual([]);
+      const seen = (await w.get("Kim", "/v2/trips")).body.trips;
+      expect(Object.fromEntries(seen.map((t: { traveller: string; status: string }) => [t.traveller, t.status]))).toEqual({ Alex: status, Robin: "enRoute" });
+      expect(await w.sees("Robin")).toEqual(["Robin"]);
+    }
   });
 });
 
