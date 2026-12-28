@@ -394,6 +394,145 @@ describe("groups: leaving during a trip", () => {
   });
 });
 
+describe("groups: removing someone", () => {
+  /** Sam made Home; Robin made Work. Kim is in both, with Home as main. */
+  const remove = (w: World, by: string, groupId: string, who: string) => w.post(by, "/v2/groups/remove", { groupId, personId: w.ids[who] });
+
+  it("is for the group's creator only: everyone else is refused the same way, and nothing changes", async () => {
+    const { w, s, push, home, work } = await world();
+    const code = await w.invite("Kim", home);
+    const before = JSON.stringify(s.db.rows("SELECT * FROM memberships"));
+    push.take();
+    const answers = [
+      await remove(w, "Alex", home, "Kim"), // a member
+      await remove(w, "Robin", home, "Kim"), // creator of another group
+      await remove(w, "Sam", work, "Kim"), // creator of another group, and a member of this one
+      await remove(w, "Sam", home, "Robin"), // not in it
+      await remove(w, "Sam", home, "Sam"), // themself: that's leaving
+      await w.post("Sam", "/v2/groups/remove", { groupId: "h_nope", personId: w.ids.Kim }),
+    ];
+    expect(new Set(answers.map((a) => JSON.stringify([a.status, a.body])))).toEqual(
+      new Set([JSON.stringify([403, { error: "Only the person who created a group can remove someone from it." }])]));
+    expect(JSON.stringify(s.db.rows("SELECT * FROM memberships"))).toBe(before);
+    expect(s.db.rows("SELECT code FROM invites")).toEqual([{ code }]);
+    expect(push.take()).toEqual([]);
+  });
+
+  it("tells only the creator that they are", async () => {
+    const { w } = await world();
+    const mine = async (who: string) => (await w.get(who, "/v2/me")).body.groups.map((g: { isCreator: boolean }) => g.isCreator);
+    expect(await mine("Sam")).toEqual([true, false]);
+    expect(await mine("Alex")).toEqual([false]);
+  });
+
+  it("stops trips both ways and ends the activities on both sides, for that group only", async () => {
+    const { w, s, push, home, work } = await world();
+    await w.go("Kim", [home, work]);
+    await w.go("Sam", [home]);
+    await w.go("Alex", [home], { mode: "walk" });
+    await w.go("Robin", [work]);
+    for (const [who, whose] of [["Alex", "Kim"], ["Robin", "Kim"]]) await w.showing(who, whose);
+    await w.showing("Kim", "Sam");
+    push.take();
+
+    expect((await remove(w, "Sam", home, "Kim")).body.groups[0].members.map((m: { displayName: string }) => m.displayName)).toEqual(["Sam", "Alex"]);
+    const ended = push.take();
+    // Alex's phone loses Kim's trip and Kim's loses Sam's. Robin still has Kim's, through Work.
+    expect(ended.map((p) => [p.to, p.event]).sort()).toEqual([["1", "end"], ["4", "end"]]);
+    expect((await w.sees("Kim")).sort()).toEqual(["Kim", "Robin"]);
+    expect((await w.sees("Alex")).sort()).toEqual(["Alex", "Sam"]);
+    expect((await w.sees("Robin")).sort()).toEqual(["Kim", "Robin"]);
+
+    s.clock.t += 5 * MIN;
+    for (const [who, groups] of [["Sam", [home]], ["Kim", [home, work]]] as const) {
+      const r = await w.go(who, [...groups], { start: undefined, leftAt: T0, etaEarly: T0 + 40 * MIN, etaLate: T0 + 45 * MIN });
+      expect(r.status).toBe(200);
+    }
+    const next = push.take().map((p) => p.to);
+    expect(next).not.toContain("4");
+    expect(next).not.toContain("d");
+    expect(next).not.toContain("1"); // Kim's trip, on Alex's phone
+    expect((await w.get("Kim", "/v2/trips")).body.trips.find((t: { mine: boolean }) => t.mine).groupIds).toEqual([work]);
+    expect((await w.groups("Kim")).map((g) => [g.id, g.isMain])).toEqual([[work, true]]);
+  });
+
+  it("ends their trip if it was shared only with that group", async () => {
+    const { w, push, home } = await world();
+    await w.go("Kim", [home]);
+    await w.showing("Alex", "Kim");
+    push.take();
+    await remove(w, "Sam", home, "Kim");
+    expect(push.take().map((p) => [p.to, p.event])).toEqual([["1", "end"]]);
+    expect(await w.sees("Kim")).toEqual([]);
+    expect((await w.go("Kim", [home], { start: undefined, leftAt: T0 - 600 })).status).toBe(410);
+  });
+
+  it("gives them nothing on the very next request", async () => {
+    const { w, push, home } = await world();
+    await w.go("Sam", [home]);
+    await remove(w, "Sam", home, "Kim");
+    push.take();
+    expect(await w.sees("Kim")).toEqual([]);
+    expect((await w.groups("Kim")).map((g) => g.name)).toEqual(["Work"]);
+    for (const [path, body] of [
+      ["/v2/groups/rename", { groupId: home, name: "Mine" }],
+      ["/v2/groups/invites", { groupId: home }],
+      ["/v2/groups/main", { groupId: home }],
+      ["/v2/groups/leave", { groupId: home }],
+      ["/v2/groups/trip", trip({ groupIds: [home], etaEarly: T0 + 60, etaLate: T0 + 120 })],
+    ] as const) expect([path, (await w.post("Kim", path, body)).status]).toEqual([path, 403]);
+    expect(push.take()).toEqual([]);
+    // With no group in common, not even a phone registering for a trip it was sent.
+    await remove(w, "Sam", home, "Alex");
+    push.take();
+    expect((await w.showing("Alex", "Robin")).status).toBe(403);
+    expect((await w.get("Alex", "/v2/trips")).status).toBe(409);
+  });
+
+  it("stops every unused code they made for that group, and no others", async () => {
+    const { w, home, work } = await world();
+    const used = await w.invite("Sam", home);
+    await w.person("Jo");
+    await w.post("Jo", "/v2/groups/join", { code: used });
+    const [theirs, theirsToo, forWork, sams] = [await w.invite("Kim", home), await w.invite("Kim", home), await w.invite("Kim", work), await w.invite("Sam", home)];
+    await remove(w, "Sam", home, "Kim");
+    // Neither the one that let someone in, nor their own.
+    for (const code of [used, theirs, theirsToo]) expect((await w.post("Kim", "/v2/groups/join", { code })).status).toBe(404);
+    expect((await w.post("Alex", "/v2/groups/join", { code: forWork })).status).toBe(200);
+    await w.person("Lee");
+    expect((await w.post("Lee", "/v2/groups/join", { code: sams })).status).toBe(200);
+  });
+
+  it("changes nothing if the database can't be reached", async () => {
+    const { w, s, push, home } = await world();
+    await w.go("Kim", [home]);
+    await w.showing("Alex", "Kim");
+    push.take();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    s.db.down = true;
+    expect((await remove(w, "Sam", home, "Kim")).status).toBe(503);
+    s.db.down = false;
+    error.mockRestore();
+    expect(push.take()).toEqual([]);
+    expect(await w.sees("Alex")).toEqual(["Kim"]);
+  });
+
+  it("passes to the new creator when the creator leaves", async () => {
+    const { w, home } = await world();
+    await w.post("Sam", "/v2/groups/leave", { groupId: home });
+    expect((await remove(w, "Kim", home, "Alex")).status).toBe(403);
+    expect((await remove(w, "Alex", home, "Kim")).status).toBe(200);
+  });
+
+  it("stops an old app build's trips too", async () => {
+    const { w, s, home } = await world();
+    s.db.run(`UPDATE people SET original_group_id = '${home}' WHERE id = '${w.ids.Alex}'`);
+    await remove(w, "Sam", home, "Alex");
+    expect((await w.get("Alex", "/v2/me")).body.household).toBeNull();
+    expect((await w.post("Alex", "/v2/trip", trip({ etaEarly: T0 + 60, etaLate: T0 + 120 }))).status).toBe(409);
+  });
+});
+
 describe("groups: when the database can't be reached", () => {
   const quietly = async (run: () => Promise<void>) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

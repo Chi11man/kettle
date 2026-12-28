@@ -18,6 +18,8 @@ export interface Group {
   id: string;
   name: string;
   isMain: boolean;
+  /** Whether this person is its creator, who can remove people. */
+  isCreator: boolean;
   /** Person ids, in joining order. */
   members: string[];
 }
@@ -49,7 +51,7 @@ export class GroupStore {
     const [person, rows] = await this.read((db) => [
       db.prepare("SELECT original_group_id FROM people WHERE id = ?").bind(personId),
       db.prepare(
-        `SELECT g.id, g.name, my.is_main, m.person_id FROM memberships my
+        `SELECT g.id, g.name, g.creator_id, my.is_main, m.person_id FROM memberships my
          JOIN groups g ON g.id = my.group_id JOIN memberships m ON m.group_id = g.id
          WHERE my.person_id = ? ORDER BY my.seq, m.seq`,
       ).bind(personId),
@@ -57,7 +59,7 @@ export class GroupStore {
     const groups = new Map<string, Group>();
     for (const r of rows) {
       const id = r.id as string;
-      const group = groups.get(id) ?? { id, name: r.name as string, isMain: r.is_main === 1, members: [] };
+      const group = groups.get(id) ?? { id, name: r.name as string, isMain: r.is_main === 1, isCreator: r.creator_id === personId, members: [] };
       group.members.push(r.person_id as string);
       groups.set(id, group);
     }
@@ -149,6 +151,22 @@ export class GroupStore {
       db.prepare("DELETE FROM groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE group_id = ?)").bind(groupId, groupId),
       db.prepare(`UPDATE groups SET creator_id = ${LONGEST_STANDING} WHERE id = ? AND creator_id = ?`).bind(groupId, personId),
       ...(newMain ? makeMain(db, personId, newMain) : []),
+    ]);
+    return rows.length > 0;
+  }
+
+  /**
+   * Takes someone out of a group for good, with the codes they made for it. Only its creator can, and that's checked in
+   * the same transaction. Their main group, if this was it, is the one they've been in longest until they choose.
+   */
+  async remove(creatorId: string, groupId: string, personId: string): Promise<boolean> {
+    const [rows] = await this.write((db) => [
+      db.prepare(
+        `DELETE FROM memberships WHERE group_id = ? AND person_id = ? AND person_id <> ?
+           AND EXISTS (SELECT 1 FROM groups WHERE id = ? AND creator_id = ?) RETURNING seq`,
+      ).bind(groupId, personId, creatorId, groupId, creatorId),
+      // Not if they're still in it: then the removal was refused.
+      db.prepare(`DELETE FROM invites WHERE group_id = ? AND created_by = ? AND NOT ${IS_MEMBER}`).bind(groupId, personId, groupId, personId),
     ]);
     return rows.length > 0;
   }

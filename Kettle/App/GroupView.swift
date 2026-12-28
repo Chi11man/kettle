@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One group: who's in it, inviting someone, its name, making it the main one, and leaving.
+/// One group: who's in it, inviting someone, its name, making it the main one, and leaving. Its creator can remove people.
 struct GroupView: View {
     let id: String
     @Environment(Session.self) private var session
@@ -10,6 +10,7 @@ struct GroupView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmLeave = false
+    @State private var removing: Member?
 
     var body: some View {
         if case .signedIn(let me) = session.phase, let group = me.groups.first(where: { $0.id == id }) {
@@ -26,7 +27,11 @@ struct GroupView: View {
                     HStack {
                         Text(member.displayName)
                         Spacer()
-                        if member.id == me.user.id { Text("You").foregroundStyle(.secondary) }
+                        if member.id == me.user.id { Text("You").foregroundStyle(.secondary) } else if group.isCreator == true {
+                            Button("Remove", role: .destructive) { removing = member }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove \(member.displayName)")
+                        }
                     }
                 }
                 Button {
@@ -69,6 +74,14 @@ struct GroupView: View {
         } message: {
             Text("Everyone in the group sees the new name.")
         }
+        .confirmationDialog("Remove \(removing?.displayName ?? "") from \(group.name)?", isPresented: removingShown,
+                            titleVisibility: .visible, presenting: removing) { member in
+            Button("Remove \(member.displayName)", role: .destructive) {
+                Task { await session.removeMember(member.id, from: group.id) }
+            }
+        } message: { member in
+            Text(RemovingMember.message(member.displayName, from: group.name))
+        }
         .confirmationDialog("Leave \(group.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             let leaving = LeavingGroup(group, me: me, tripGroupIds: trips.sharedWith)
             if leaving.mainChoices.isEmpty {
@@ -81,6 +94,10 @@ struct GroupView: View {
         } message: {
             Text(LeavingGroup(group, me: me, tripGroupIds: trips.sharedWith).message)
         }
+    }
+
+    private var removingShown: Binding<Bool> {
+        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
     }
 
     private func leave(_ group: PeopleGroup, newMain: String? = nil) {

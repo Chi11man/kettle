@@ -95,6 +95,12 @@ struct KettleAPI: Sendable {
         return try await sendAuthorised("POST", "/v2/groups/leave", body: Body(groupId: groupId, newMainId: newMain))
     }
 
+    /// Only the group's creator can.
+    func removeMember(_ personId: String, from groupId: String) async throws -> Me {
+        struct Body: Encodable { let groupId: String; let personId: String }
+        return try await sendAuthorised("POST", "/v2/groups/remove", body: Body(groupId: groupId, personId: personId))
+    }
+
     func setMain(_ groupId: String) async throws -> Me {
         struct Body: Encodable { let groupId: String }
         return try await sendAuthorised("POST", "/v2/groups/main", body: Body(groupId: groupId))

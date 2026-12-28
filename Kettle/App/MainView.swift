@@ -89,12 +89,14 @@ struct MainView: View {
                 }
             }
             .onChange(of: session.tripsLoadedAt) { trips.refreshed() }
+            // It may have been about to share a trip with the group that's gone, and the notice can't show over it.
+            .onChange(of: session.removal) { _, notice in if notice != nil { startingTrip = false } }
             .sheet(isPresented: $startingTrip) { StartTripView() }
             .sheet(item: navigationOffer) { NavigationOfferView(app: $0) }
             .task {
-                // While this screen is open: the others' trips every 30 s (the Live Activity comes later).
+                // While this screen is open: the groups and the others' trips, every 30 s.
                 while !Task.isCancelled {
-                    await session.refreshTrips()
+                    await session.refresh()
                     try? await Task.sleep(for: .seconds(30))
                 }
             }

@@ -48,6 +48,20 @@ struct RootView: View {
                 }
             }
         }
+        .alert(session.removal?.title ?? "", isPresented: removalShown, presenting: session.removal) { notice in
+            if notice.mainChoices.isEmpty {
+                Button("OK") { Task { await session.removalSeen() } }
+            } else { // no way past it without choosing
+                ForEach(notice.mainChoices) { group in
+                    Button(group.name) { Task { await session.removalSeen(newMain: group.id) } }
+                }
+            }
+        } message: { notice in
+            Text(notice.message)
+        }
+        .onChange(of: session.removal, initial: true) { _, notice in
+            for id in notice?.groupIds ?? [] { trips.left(group: id) } // the Worker has already stopped sharing it
+        }
         .task { await session.refresh() }
         .onChange(of: session.phase) { _, phase in
             // Someone who has signed in doesn't need the introduction after signing out.
@@ -71,6 +85,11 @@ struct RootView: View {
                            notifications: session.liveActivities.status.notifications,
                            // Places that can't be read yet: don't ask for a Home that may well be there.
                            hasHome: places.list.home != nil || !places.loaded)
+    }
+
+    /// Only its buttons close it: they say what happens next.
+    private var removalShown: Binding<Bool> {
+        Binding(get: { session.removal != nil }, set: { _ in })
     }
 
     private var errorShown: Binding<Bool> {

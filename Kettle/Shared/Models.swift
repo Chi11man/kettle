@@ -11,6 +11,8 @@ struct PeopleGroup: Codable, Hashable, Sendable, Identifiable {
     /// Whether it's this person's main group. Nobody else sees that.
     var isMain: Bool
     var members: [Member]
+    /// Whether this person created it, so can remove people. nil: the Worker is from before that.
+    var isCreator: Bool?
 }
 
 /// One person in a group. `id` is stable (from Sign in with Apple, via the Worker); `displayName` is what others see.

@@ -44,7 +44,7 @@ interface PublicMember {
 const publicUser = (u: User) => ({ id: u.id, displayName: u.displayName });
 
 /**
- * { user, household, groups }. `groups`: [{ id, name, isMain, members }], in the order the person joined them.
+ * { user, household, groups }. `groups`: [{ id, name, isMain, isCreator, members }], in the order the person joined them.
  * `household` is their original one, for app builds from before groups.
  */
 async function me(store: V2Store, user: User, mine: Mine) {
@@ -194,10 +194,14 @@ async function join(store: V2Store, env: Env, deps: Deps, user: User, raw: unkno
   }
 }
 
-async function leave(store: V2Store, env: Env, deps: Deps, user: User, groupId: string, newMain?: string): Promise<boolean> {
+/**
+ * Someone goes from a group, by leaving or by being removed (`change` does it in the database; false: nothing changed).
+ * Trips stop being shared between them and that group, both ways, and go from the phones on both sides.
+ */
+async function takeOut(store: V2Store, env: Env, deps: Deps, user: User, groupId: string, change: (groups: GroupStore) => Promise<boolean>): Promise<boolean> {
   const groups = groupsOf(env);
   const before = await groups.shared(user.id);
-  if (!(await groups.leave(user.id, groupId, newMain))) return false;
+  if (!(await change(groups))) return false;
   const after = new Map([...before].map(([id, theirs]) => [id, theirs.filter((g) => g !== groupId)] as const).filter(([, theirs]) => theirs.length));
   const mine = after.get(user.id) ?? [];
   await stopSharing(store, deps, user, before, mine);
@@ -278,7 +282,23 @@ export const leaveGroup: V2Handler = async (request, env, deps, store) => {
   const others = groups.filter((g) => g !== group);
   if (newMain && !others.some((g) => g.id === newMain)) return errorResponse(403, NOT_IN_GROUP);
   if (group.isMain && others.length > 1 && !newMain) return errorResponse(409, "Choose which group is your main one first.");
-  if (!(await leave(store, env, deps, user, groupId, group.isMain ? newMain : undefined))) return errorResponse(403, NOT_IN_GROUP);
+  if (!(await takeOut(store, env, deps, user, groupId, (g) => g.leave(user.id, groupId, group.isMain ? newMain : undefined)))) return errorResponse(403, NOT_IN_GROUP);
+  return answerMe(store, env, user);
+};
+
+// POST /v2/groups/remove { groupId, personId } → as GET /v2/me. Only the group's creator can. It does what leaving does, for
+// that group only. Every refusal is the same, so it says nothing about who is where.
+export const removeMember: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const body = obj(await readJson(request), "body");
+  const groupId = parseGroupId(body.groupId);
+  const personId = parseGroupId(body.personId, "personId");
+  const group = (await groupsFor(env, user)).groups.find((g) => g.id === groupId);
+  const refusal = () => errorResponse(403, "Only the person who created a group can remove someone from it.");
+  if (!group?.isCreator || personId === user.id || !group.members.includes(personId)) return refusal();
+  // Their account may be gone: they still have to be taken out.
+  const person = (await store.user(personId)) ?? { id: personId, displayName: "", sessions: [], appleKey: "", createdAt: 0 };
+  if (!(await takeOut(store, env, deps, person, groupId, (g) => g.remove(user.id, groupId, personId)))) return refusal();
   return answerMe(store, env, user);
 };
 
@@ -317,7 +337,7 @@ export const joinHousehold: V2Handler = async (request, env, deps, store) => {
 export const leaveHousehold: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
   const group = originalOf(await groupsFor(env, user));
-  if (group) await leave(store, env, deps, user, group.id);
+  if (group) await takeOut(store, env, deps, user, group.id, (g) => g.leave(user.id, group.id));
   return answerMe(store, env, user);
 };
 
@@ -681,6 +701,7 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/groups/invites": { POST: createInvite },
   "/v2/groups/join": { POST: joinGroup },
   "/v2/groups/leave": { POST: leaveGroup },
+  "/v2/groups/remove": { POST: removeMember },
   "/v2/groups/main": { POST: setMainGroup },
   "/v2/groups/trip": { POST: putTrip },
   // App builds from before groups: these four and /v2/trip go once every phone is updated (see the roadmap).

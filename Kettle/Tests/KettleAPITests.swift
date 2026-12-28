@@ -92,12 +92,15 @@ struct KettleAPITests {
         _ = try await api.setMain("h_1")
         _ = try await api.leaveGroup("h_1", newMain: "h_2")
         _ = try await api.rename(to: "Alex")
+        _ = try await api.removeMember("u_2", from: "h_1")
         let requests = await worker.requests
         #expect(requests.map { "\($0.httpMethod!) \($0.url!.path())" }
-            == ["GET /v2/me", "POST /v2/groups", "POST /v2/groups/rename", "POST /v2/groups/main", "POST /v2/groups/leave", "POST /v2/me"])
+            == ["GET /v2/me", "POST /v2/groups", "POST /v2/groups/rename", "POST /v2/groups/main", "POST /v2/groups/leave", "POST /v2/me",
+                "POST /v2/groups/remove"])
         #expect(json(requests[1])["name"] as? String == "Home")
         #expect(json(requests[2]) as? [String: String] == ["groupId": "h_1", "name": "House"])
         #expect(json(requests[4]) as? [String: String] == ["groupId": "h_1", "newMainId": "h_2"])
+        #expect(json(requests[6]) as? [String: String] == ["groupId": "h_1", "personId": "u_2"])
     }
 
     @Test func invitesSignOutAndDeletion() async throws {

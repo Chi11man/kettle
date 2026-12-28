@@ -23,12 +23,17 @@ final class Session {
     var pendingInviteCode: String?
     /// The trips shared with this person (`GET /v2/trips`), and their own (`mine`).
     private(set) var trips: [SharedTrip] = []
+    /// Someone has taken this person out of a group, and they haven't been told yet.
+    private(set) var removal: RemovalNotice?
     /// When `trips` last came from the Worker (Unix seconds). nil: not yet, so an empty list means nothing.
     private(set) var tripsLoadedAt: Double?
 
     /// The Worker's address, from this build's Info.plist. nil: the app can't do anything.
     let server: URL?
     @ObservationIgnored private var api: KettleAPI?
+    @ObservationIgnored private let knownGroups = KnownGroupsStore.onThisPhone
+    /// Goes up around every change made here: an answer asked for before one is out of date.
+    @ObservationIgnored private var changes = 0
     @ObservationIgnored private var pendingSignIn: (identityToken: String, nonce: String)?
     /// The others' trips as Live Activities: this phone's push tokens, and tidying up.
     @ObservationIgnored private(set) var liveActivities: LiveActivities!
@@ -52,8 +57,10 @@ final class Session {
             return
         }
         do {
+            let asked = changes
             let me = try await api.me()
-            phase = .signedIn(me)
+            guard asked == changes, !isBusy else { return }
+            show(me)
             liveActivities.signedIn()
             await refreshTrips()
         } catch APIError.unauthorised {
@@ -81,7 +88,7 @@ final class Session {
                 try SessionKeychain.save(result.token)
                 self.api?.token = result.token
                 self.pendingSignIn = nil
-                self.phase = .signedIn(result.me)
+                self.show(result.me)
                 self.liveActivities.signedIn()
             } catch APIError.nameNeeded {
                 self.phase = .needsName
@@ -96,7 +103,7 @@ final class Session {
 
     func rename(to name: String) async {
         guard let name = DisplayName.clean(name) else { return }
-        await perform { self.phase = .signedIn(try await self.client().rename(to: name)) }
+        await perform { self.show(try await self.client().rename(to: name)) }
     }
 
     /// Ends this device's session. The phone forgets the token even if the Worker can't be reached.
@@ -120,16 +127,16 @@ final class Session {
 
     func createGroup(name: String) async -> Bool {
         guard let name = DisplayName.clean(name) else { return false }
-        return await perform { self.phase = .signedIn(try await self.client().createGroup(name: name)) }
+        return await perform { self.show(try await self.client().createGroup(name: name)) }
     }
 
     func renameGroup(_ id: String, to name: String) async {
         guard let name = DisplayName.clean(name) else { return }
-        await perform { self.phase = .signedIn(try await self.client().renameGroup(id, to: name)) }
+        await perform { self.show(try await self.client().renameGroup(id, to: name)) }
     }
 
     func setMain(_ id: String) async {
-        await perform { self.phase = .signedIn(try await self.client().setMain(id)) }
+        await perform { self.show(try await self.client().setMain(id)) }
     }
 
     func createInvite(to id: String) async -> Invite? {
@@ -144,15 +151,40 @@ final class Session {
             return false
         }
         return await perform {
-            self.phase = .signedIn(try await self.client().join(code: code))
+            self.show(try await self.client().join(code: code))
             self.pendingInviteCode = nil
         }
     }
 
     func leaveGroup(_ id: String, newMain: String?) async -> Bool {
-        let left = await perform { self.phase = .signedIn(try await self.client().leaveGroup(id, newMain: newMain)) }
+        let left = await perform { self.show(try await self.client().leaveGroup(id, newMain: newMain), leaving: id) }
         if left { await refreshTrips() }
         return left
+    }
+
+    func removeMember(_ personId: String, from id: String) async {
+        if await perform({ self.show(try await self.client().removeMember(personId, from: id)) }) { await refreshTrips() }
+    }
+
+    /// The person has read the notice, and picked a new main group if it asked. If that fails, it's shown again later.
+    func removalSeen(newMain: String? = nil) async {
+        removal = nil
+        if let newMain {
+            await perform {
+                let me = try await self.client().setMain(newMain)
+                self.knownGroups.save(KnownGroups(me))
+                self.show(me)
+            }
+        } else if case .signedIn(let me) = phase {
+            knownGroups.save(KnownGroups(me))
+        }
+    }
+
+    /// `leaving`: a group they've just left themselves.
+    private func show(_ me: Me, leaving: String? = nil) {
+        let notice = knownGroups.check(me, leaving: leaving)
+        if removal != notice { removal = notice }
+        if phase != .signedIn(me) { phase = .signedIn(me) }
     }
 
     /// An invite link opened the app.
@@ -215,6 +247,7 @@ final class Session {
     @discardableResult
     private func perform(_ action: () async throws -> Void) async -> Bool {
         isBusy = true
+        changes += 1
         defer { isBusy = false }
         do {
             try await action()
@@ -233,6 +266,8 @@ final class Session {
         SessionKeychain.delete()
         api?.token = nil
         pendingSignIn = nil
+        knownGroups.clear()
+        removal = nil
         trips = []
         tripsLoadedAt = nil
         phase = .signedOut

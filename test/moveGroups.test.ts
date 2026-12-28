@@ -35,7 +35,7 @@ describe("moving households to the groups database", () => {
     const kv = JSON.stringify([...s.kv.data]);
     move();
     const alex = await me("Alex");
-    expect(alex.groups).toEqual([{ id: "h_one", name: "Alex & Sam's; home", isMain: true, members: [
+    expect(alex.groups).toEqual([{ id: "h_one", name: "Alex & Sam's; home", isMain: true, isCreator: false, members: [
       { id: users.Sam.id, displayName: "Sam" }, { id: users.Alex.id, displayName: "Alex" },
     ] }]);
     expect(alex.household).toEqual({ id: "h_one", name: "Alex & Sam's; home", members: alex.groups[0].members });
