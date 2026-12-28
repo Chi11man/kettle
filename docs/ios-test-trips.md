@@ -46,6 +46,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **Who was sent it:** after **Go**, "Sending to \<name\>…" becomes "Sent to \<name\>" within seconds. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
 - [ ] **Your own Live Activity:** the traveller's Lock Screen shows the window, "Sent to \<name\>", **I've arrived** and **End trip**, nothing cut off. Each button ends the trip with the phone locked, and the blue location pill goes.
 - [ ] **Still heading?** Start a short walk and don't go. At the late end of the window the question appears; tapping it ends the trip. (The window stops sliding after 30 minutes standing still, so allow for that.)
+- [ ] **Yes, still going:** let the question appear again. The Live Activity now has three buttons, all readable. Tap **Yes, still going** (once on the notification, once on the Live Activity): the trip carries on, the button goes, and Trip log says "still going: open until …" then "extension sent". The watcher sees no change.
 - [ ] **Hard end:** start another and leave it. 45 minutes after the window, both phones say **Trip ended**, with no alert, and the blue pill goes.
 - [ ] **Next day:** drive somewhere without starting a trip. Nothing appears on the watcher's phone.
 - [ ] **Mode:** pick Walk, then a place whose usual mode is Drive: it stays Walk. The other way round works too.

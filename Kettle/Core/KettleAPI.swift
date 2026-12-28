@@ -113,6 +113,12 @@ struct KettleAPI: Sendable {
         return answer.trip
     }
 
+    /// "Yes, still going": keeps the trip that left then open until `until`. Refused (`tripEnded`) once it's over.
+    func extendTrip(leftAt: Double, until: Double) async throws {
+        struct Body: Encodable { let leftAt: Double; let until: Double }
+        let _: OK = try await send("POST", "/v2/trip/extend", body: Body(leftAt: leftAt, until: until), bearer: try sessionToken())
+    }
+
     func cancelTrip() async throws {
         let _: OK = try await send("POST", "/v2/trip/cancel", bearer: try sessionToken())
     }

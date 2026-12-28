@@ -54,7 +54,7 @@ struct TripTests {
         t = standing(150, seconds: 90, minutes: 12...50, t)
         t.sentWindow = t.window(now: t0 + 50 * 60)
         #expect(t.eta < t0 + 16 * 60)
-        #expect(t.expiresAt < t0 + 70 * 60)
+        #expect(t.end.expiresAt < t0 + 70 * 60)
         // A sooner answer still counts, and moving on starts it again.
         t.recalculated(seconds: 300, from: north(of: home, 3000), now: t0 + 52 * 60)
         #expect(t.eta == t0 + 57 * 60)
@@ -78,9 +78,46 @@ struct TripTests {
         var t = trip(eta: t0 + 1200, from: home)
         t.leftAt = t0
         t.sentWindow = ArrivalWindow(etaEarly: t0 + 1080, etaLate: t0 + 1500)
-        #expect(t.expiresAt == t0 + 1500 + 45 * 60)
+        #expect(t.end.expiresAt == t0 + 1500 + 45 * 60)
         t.sentWindow = ArrivalWindow(etaEarly: t0 + 5 * 3600, etaLate: t0 + 5 * 3600 + 600)
-        #expect(t.expiresAt == t0 + 4 * 3600)
+        #expect(t.end.expiresAt == t0 + 4 * 3600)
+    }
+
+    @Test("A 5-hour drive gets twice that plus an hour, fixed at the start")
+    func longDrive() {
+        var t = trip(eta: t0 + 5 * 3600, from: north(of: home, 400_000))
+        t.started(leftAt: t0, window: ArrivalWindow(etaEarly: t0 + 290 * 60, etaLate: t0 + 310 * 60))
+        #expect(t.end.capAt == t0 + 11 * 3600)
+        t.sentWindow = ArrivalWindow(etaEarly: t0 + 8 * 3600, etaLate: t0 + 8 * 3600 + 600)
+        #expect(t.end.capAt == t0 + 11 * 3600 && t.end.expiresAt == t0 + 8 * 3600 + 600 + 45 * 60)
+    }
+
+    @Test("Yes, still going: the journey time left plus 45 minutes, up to the cap, and asked again when due there")
+    func stillGoing() {
+        let cap = t0 + 4 * 3600, late = t0 + 1500
+        var end = TripEnd(capAt: cap, etaLate: late, extendedUntil: nil)
+        #expect(end.askAt == late && !end.isAsking(now: late - 1) && end.isAsking(now: late))
+        let until = end.extended(now: late + 60, remaining: 1200)
+        #expect(until == late + 60 + 1200 + 45 * 60)
+        end = TripEnd(capAt: cap, etaLate: late, extendedUntil: until)
+        #expect(end.expiresAt == until)
+        #expect(end.askAt == late + 60 + 1200 && !end.isAsking(now: late + 120))
+        // No journey left, or asked early: it never ends sooner than it would have.
+        #expect(end.extended(now: late + 120, remaining: 0) == until)
+        // At the cap there's nothing more to offer.
+        #expect(end.extended(now: late + 60, remaining: 9 * 3600) == cap)
+        let capped = TripEnd(capAt: cap, etaLate: late, extendedUntil: cap)
+        #expect(!capped.canExtend && !capped.isAsking(now: cap - 1))
+    }
+
+    @Test("Extending leaves the standing-still rules alone")
+    func extendingKeepsTheHold() {
+        var t = trip(eta: t0 + 600, from: north(of: home, 150))
+        t.recalculated(seconds: 90, from: north(of: home, 150), now: t0 + 600)
+        let held = t.eta
+        t.extendedUntil = t0 + 2 * 3600
+        t.recalculated(seconds: 90, from: north(of: home, 150), now: t0 + 3600)
+        #expect(t.eta == held)
     }
 
     @Test("A trip saved by an older version still loads, and has a hard end")
@@ -88,15 +125,15 @@ struct TripTests {
         let json = #"{"destination":{"name":"Home","coordinate":{"latitude":51.45,"longitude":-0.97}},"mode":"drive","startedAt":1766253600,"eta":1766254800,"etaComputedAt":1766253600,"etaComputedFrom":{"latitude":51.5,"longitude":-0.97}}"#
         let old = try JSONDecoder().decode(ActiveTrip.self, from: Data(json.utf8))
         #expect(old.leftAt == nil && old.id == t0)
-        #expect(old.expiresAt <= t0 + 4 * 3600)
+        #expect(old.end.expiresAt <= t0 + 4 * 3600)
     }
 
     @Test("The question at the late end of the window")
     func stillHeading() {
         #expect(StillHeading.question(place: "Mum's") == "Still heading to Mum's? Tap to end the trip.")
         #expect(StillHeading.question(place: "Home") == "Still heading home? Tap to end the trip.")
-        #expect(StillHeading.delay(etaLate: t0 + 300, now: t0) == 300)
-        #expect(StillHeading.delay(etaLate: t0, now: t0) == nil)
+        #expect(StillHeading.delay(until: t0 + 300, now: t0) == 300)
+        #expect(StillHeading.delay(until: t0, now: t0) == nil)
     }
 
     @Test("Location works harder only near the destination")
@@ -179,6 +216,15 @@ struct TripAPITests {
             _ = try await FakeWorker(status: 410, body: #"{"error":"That trip has ended."}"#).api()
                 .sendTrip(.update(leftAt: 1), destinationName: "Home", mode: .walk, window: window)
         }
+    }
+
+    @Test func extending() async throws {
+        let worker = FakeWorker(body: #"{"ok":true}"#)
+        try await worker.api().extendTrip(leftAt: 1_766_253_600, until: 1_766_260_000)
+        let request = await worker.last
+        #expect(request.url?.path() == "/v2/trip/extend")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Double]
+        #expect(body == ["leftAt": 1_766_253_600, "until": 1_766_260_000])
     }
 
     @Test func theHouseholdsTripsAreListed() async throws {

@@ -18,6 +18,8 @@ struct MyTripState: Codable, Hashable, Sendable {
     var trip: LiveTripState
     /// "Sent to Sam": whether the others have been sent it. nil: no one to send to.
     var sentLine: String?
+    /// "Still heading…?" is open: offer "Yes, still going".
+    var isAsking: Bool? = nil
 }
 
 extension LiveTripState {

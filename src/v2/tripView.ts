@@ -1,4 +1,4 @@
-import { expiryTime, formatTime, formatWindow } from "../tripMath";
+import { expiryTime, formatTime, formatWindow, tripCap } from "../tripMath";
 import type { User, V2Store, V2Trip } from "./store";
 
 // How a trip is shown to the household: GET /v2/trips, POST /v2/trip and the Live Activity pushes.
@@ -8,7 +8,8 @@ export const ARRIVED_VISIBLE = 10 * 60;
 /** The end text of a trip nobody finished: not news worth an alert. */
 export const TIMED_OUT = "Trip ended";
 
-export const expiresAt = (trip: V2Trip): number => expiryTime(trip.mode, trip.leftAt, trip.etaLate);
+export const capOf = (trip: V2Trip): number => trip.capAt ?? tripCap(trip.mode, trip.leftAt, null);
+export const expiresAt = (trip: V2Trip): number => expiryTime(capOf(trip), trip.etaLate, trip.extendedUntil);
 
 export function isGone(trip: V2Trip, now: number): boolean {
   if (trip.status === "arrived") return now >= trip.updatedAt + ARRIVED_VISIBLE;

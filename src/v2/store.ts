@@ -1,6 +1,6 @@
 import type { KV, Mode, TrainRef } from "../types";
 import type { Station } from "./trainParse";
-import { MAX_TRAIN_TRIP } from "../tripMath";
+import { MAX_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
 
 /**
@@ -84,6 +84,10 @@ export interface V2Trip {
   etaLate: number | null;
   /** Optional ready-made status line from the phone, e.g. "Running late". */
   statusText?: string;
+  /** The safety cap, fixed at the start from the first window. Absent for trains, which have a fixed one. */
+  capAt?: number;
+  /** "Yes, still going": the trip stays open until then, whatever its window says (never past the cap). */
+  extendedUntil?: number;
   arrivedAt?: number;
   cancelledAt?: number;
   /** Train trips the Worker follows: which train, between which stations. */
@@ -151,9 +155,7 @@ export interface PushDevices {
 }
 
 /** Trains can run hours late, so their trips are kept longer. An hour past their hard end, so the cron can end them. */
-export const TRAIN_TTL = MAX_TRAIN_TRIP + 3600;
-/** An unfinished trip is gone 45 min after its window (tripView.ts), so the marker outlives any use for it. */
-const LATE_TTL = 3600;
+export const TRAIN_TTL = MAX_TRIP + 3600;
 /** An entry on the cron's list may end this much sooner than ideal before it's rewritten. */
 const ACTIVE_SLACK = 30 * 60;
 /** Entries outlive the trip's hard end by more than the slack, so the cron always sees it expire and says so. */
@@ -376,8 +378,9 @@ export class V2Store {
     return this.getJson<number>(this.lateKey(householdId, userId));
   }
 
-  saveAnnouncedLate(householdId: string, userId: string, etaLate: number): Promise<void> {
-    return this.put(this.lateKey(householdId, userId), etaLate, LATE_TTL);
+  /** `ttl`: as long as the trip could last, or an extended trip would be announced again. */
+  saveAnnouncedLate(householdId: string, userId: string, etaLate: number, ttl: number): Promise<void> {
+    return this.put(this.lateKey(householdId, userId), etaLate, Math.max(60, ttl));
   }
 
   private endedKey(householdId: string, userId: string): string {
@@ -415,6 +418,12 @@ export class V2Store {
 
   saveStations(stations: Station[]): Promise<void> {
     return this.put("v2:stations", stations, 7 * 24 * 3600);
+  }
+
+  /** Keeps a trip open until `until`. Rewrites the trip as stored, without the live train data that's laid over it. */
+  async extendTrip(trip: V2Trip, until: number, ttl: number): Promise<void> {
+    const stored = await this.getJson<V2Trip>(this.tripKey(trip.householdId, trip.travellerId));
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveTrip({ ...stored, extendedUntil: until }, ttl);
   }
 
   saveTrip(trip: V2Trip, ttl: number): Promise<void> {

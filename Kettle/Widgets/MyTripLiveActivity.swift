@@ -30,7 +30,7 @@ struct MyTripLiveActivity: Widget {
                     if context.state.trip.state == .enRoute {
                         VStack(spacing: 6) {
                             SentLine(text: context.state.sentLine)
-                            EndTripIntentButtons(trip: context.attributes.trip)
+                            TripIntentButtons(trip: context.attributes.trip, isAsking: context.state.isAsking == true)
                         }
                     }
                 }
@@ -71,7 +71,7 @@ private struct MyTripBanner: View {
                 }
                 Spacer(minLength: 0)
             }
-            if context.state.trip.state == .enRoute { EndTripIntentButtons(trip: context.attributes.trip) }
+            if context.state.trip.state == .enRoute { TripIntentButtons(trip: context.attributes.trip, isAsking: context.state.isAsking == true) }
         }
         .padding(12)
     }
@@ -87,22 +87,36 @@ private struct SentLine: View {
     }
 }
 
-private struct EndTripIntentButtons: View {
+/// One row, to stay under the height limit. "Yes, still going" joins it only while "Still heading…?" is open; the
+/// symbols make way for it.
+private struct TripIntentButtons: View {
     let trip: Double
+    let isAsking: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: isAsking ? 6 : 10) {
+            if isAsking {
+                Button(intent: StillGoingIntent(trip: trip)) {
+                    Text("Yes, still going").frame(maxWidth: .infinity)
+                }
+                .tint(LivePalette.amber)
+            }
             Button(intent: ArrivedIntent(trip: trip)) {
-                Label("I've arrived", systemImage: "checkmark").frame(maxWidth: .infinity)
+                label("I've arrived", "checkmark").frame(maxWidth: .infinity)
             }
             .tint(LivePalette.mint)
             Button(intent: EndTripIntent(trip: trip)) {
-                Label("End trip", systemImage: "xmark").frame(maxWidth: .infinity)
+                label("End trip", "xmark").frame(maxWidth: .infinity)
             }
             .tint(LivePalette.ink)
         }
-        .font(.subheadline.weight(.semibold))
+        .font((isAsking ? Font.footnote : .subheadline).weight(.semibold))
         .lineLimit(1)
+        .minimumScaleFactor(0.75)
         .buttonStyle(.bordered)
+    }
+
+    @ViewBuilder private func label(_ title: String, _ symbol: String) -> some View {
+        if isAsking { Text(title) } else { Label(title, systemImage: symbol) }
     }
 }

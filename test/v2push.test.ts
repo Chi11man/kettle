@@ -563,7 +563,7 @@ describe("Running late, for trips without a train", () => {
     const active = JSON.parse((await s.kv.get("v2:active"))!);
     expect(active).toEqual([{ householdId: expect.any(String), userId: samId, until: T0 + (25 + 45 + 45) * MIN }]);
     await poll(26);
-    expect(puts).toEqual([[`v2:hh:${active[0].householdId}:late:${samId}`, String(T0 + 25 * MIN), 3600]]);
+    expect(puts).toEqual([[`v2:hh:${active[0].householdId}:late:${samId}`, String(T0 + 25 * MIN), (240 - 26) * MIN]]);
   });
 });
 
@@ -602,7 +602,7 @@ describe("A trip nobody ended", () => {
     expect((await poll(80)).map((r) => r.payload.aps.event)).toEqual(["end"]);
   });
 
-  it("ends 4 hours after it started, however far its window has slid", async () => {
+  it("ends at its safety cap (4 hours for a short trip), however far its window has slid", async () => {
     const { s, push, sam, poll } = await underWay();
     for (let m = 20; m < 240; m += 20) {
       s.clock.t = T0 + m * MIN;
@@ -612,6 +612,62 @@ describe("A trip nobody ended", () => {
     expect(await poll(239)).toEqual([]);
     expect((await poll(240)).map((r) => r.payload.aps.event)).toEqual(["end"]);
     expect((await v2(s, sam, "/v2/trip", { ...drive(260, 265), leftAt: T0 })).status).toBe(410);
+  });
+
+  it("a long drive isn't cut off at 4 hours: its cap is twice the first ETA plus an hour", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", { ...drive(290, 310), start: true }); // 5 h: the cap is 11 h
+    await activityToken(s, alex, samId, T0);
+    for (let m = 60; m <= 640; m += 20) {
+      s.clock.t = T0 + m * MIN;
+      expect((await v2(s, sam, "/v2/trip", { ...drive(m + 20, m + 25), leftAt: T0 })).status).toBe(200);
+    }
+    push.take();
+    s.clock.t = T0 + 659 * MIN;
+    await pollV2Trips(s.env, s.deps);
+    expect(push.take()).toEqual([]);
+    s.clock.t = T0 + 660 * MIN;
+    await pollV2Trips(s.env, s.deps);
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["end"]);
+  });
+
+  const extend = (s: Setup, sam: string, until: number, leftAt = T0) => v2(s, sam, "/v2/trip/extend", { leftAt, until: T0 + until * MIN });
+
+  it("Yes, still going: stays open until then, telling the others nothing new, and an update keeps it", async () => {
+    const { s, push, alex, sam, poll } = await underWay();
+    expect(await poll(26)).toHaveLength(1); // running late
+    expect((await extend(s, sam, 150)).status).toBe(200);
+    expect(push.take()).toEqual([]);
+    for (const minute of [70, 100, 149]) expect(await poll(minute)).toEqual([]);
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", window: "18:20–18:25" });
+    // An hour and more past its window, an update is still accepted, and doesn't undo the extension.
+    expect((await v2(s, sam, "/v2/trip", { ...drive(19, 24), leftAt: T0 })).status).toBe(200);
+    push.take();
+    expect((await poll(149)).map((r) => r.payload.aps.event)).not.toContain("end");
+    expect((await poll(150)).map((r) => r.payload.aps.event)).toEqual(["end"]);
+  });
+
+  it("can be extended again, never shortened, and never past the cap", async () => {
+    const { s, sam, poll } = await underWay();
+    await poll(26);
+    await extend(s, sam, 120);
+    await extend(s, sam, 80);
+    expect(await poll(119)).toEqual([]);
+    expect((await extend(s, sam, 9999)).status).toBe(200);
+    expect(await poll(239)).toEqual([]);
+    expect((await poll(240)).map((r) => r.payload.aps.event)).toEqual(["end"]);
+  });
+
+  it("can't extend a trip that has ended, or another one", async () => {
+    const { s, sam } = await underWay();
+    expect((await extend(s, sam, 100, T0 - 60)).status).toBe(410);
+    expect((await v2(s, sam, "/v2/trip/extend", { leftAt: T0, until: "later" })).status).toBe(400);
+    s.clock.t = T0 + 70 * MIN;
+    expect((await extend(s, sam, 100)).status).toBe(410);
+    const other = await underWay();
+    await v2(other.s, other.sam, "/v2/trip/arrived", {});
+    expect((await extend(other.s, other.sam, 100)).status).toBe(410);
   });
 
   it("GHOST: never comes back when the traveller's phone recalculates the next day", async () => {

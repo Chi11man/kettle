@@ -1,8 +1,8 @@
 import Foundation
 
-/// What the traveller can do to end a trip, from the app, the Live Activity or the "Still heading…?" notification.
+/// What the traveller can do about a trip, from the app, the Live Activity or the "Still heading…?" notification.
 enum TripButton: String, Sendable {
-    case arrived, end
+    case arrived, end, stillGoing
 }
 
 /// The question at the late end of the window, as a notification on the traveller's own phone. iOS delivers it even if
@@ -17,8 +17,38 @@ enum StillHeading: Sendable {
         return "Still heading \(isHome ? "home" : "to \(place)")? Tap to end the trip."
     }
 
-    /// Seconds from now until the late end of the window. nil: it has passed, so there's nothing new to ask.
-    static func delay(etaLate: Double, now: Double) -> Double? {
-        etaLate > now ? max(1, etaLate - now) : nil
+    /// Seconds from now until it's time to ask. nil: it has passed, so there's nothing new to ask.
+    static func delay(until askAt: Double, now: Double) -> Double? {
+        askAt > now ? max(1, askAt - now) : nil
+    }
+}
+
+/// The part of a trip that decides when it ends by itself, for either kind of trip.
+struct TripEnd: Equatable, Sendable {
+    let capAt: Double
+    let etaLate: Double?
+    let extendedUntil: Double?
+
+    var expiresAt: Double { TripMath.expiry(capAt: capAt, etaLate: etaLate, extendedUntil: extendedUntil) }
+
+    /// When to ask "Still heading…?": at the late end of the window or, after "Yes", when they should be there by.
+    /// Either way that leaves 45 minutes to answer.
+    var askAt: Double? {
+        guard let etaLate else { return nil }
+        return max(etaLate, (extendedUntil ?? 0) - Config.expireAfterLate)
+    }
+
+    /// Whether "Yes, still going" would change anything: not once the trip runs to its cap.
+    var canExtend: Bool { expiresAt < capAt }
+
+    /// The question is open: the Live Activity offers the answer.
+    func isAsking(now: Double) -> Bool {
+        guard let askAt else { return false }
+        return canExtend && now >= askAt
+    }
+
+    /// "Yes, still going": the journey time left from here, plus 45 minutes. Never sooner than it would end anyway.
+    func extended(now: Double, remaining: Double) -> Double {
+        min(capAt, max(expiresAt, now + max(0, remaining) + Config.expireAfterLate))
     }
 }

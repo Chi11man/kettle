@@ -45,13 +45,25 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     /// Where the phone last was after moving `TripRules.movedDistance`, and when. nil: not since the start.
     var restingAt: Coordinate?
     var movedAt: Double?
+    /// The safety cap, fixed at the start. nil: saved by an older version.
+    var capAt: Double?
+    /// "Yes, still going": open until then.
+    var extendedUntil: Double?
 
     var id: Double { leftAt ?? startedAt }
 
     /// When the trip ends whatever happens: worked out from what the Worker was last told, so both agree.
-    var expiresAt: Double {
-        let late = sentWindow?.etaLate ?? window(now: etaComputedAt).etaLate
-        return TripMath.expiry(mode: mode, leftAt: id, etaLate: late)
+    var end: TripEnd {
+        TripEnd(capAt: capAt ?? TripMath.cap(mode: mode, leftAt: id, firstEta: nil),
+                etaLate: sentWindow?.etaLate ?? window(now: etaComputedAt).etaLate, extendedUntil: extendedUntil)
+    }
+
+    /// The Worker has the trip, with this as its first window.
+    mutating func started(leftAt: Double, window: ArrivalWindow) {
+        self.leftAt = leftAt
+        sentWindow = window
+        capAt = TripMath.cap(mode: mode, leftAt: leftAt,
+                             firstEta: TripMath.middle(etaEarly: window.etaEarly, etaLate: window.etaLate))
     }
 
     /// Takes a new answer from MapKit (nil: it had none, so the last ETA stands) for the position `from`.

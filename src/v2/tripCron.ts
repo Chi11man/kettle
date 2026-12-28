@@ -6,7 +6,7 @@ import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
 import { V2Store, withLive, type ActiveEntry, type V2TrainState, type V2Trip } from "./store";
 import { parseRide } from "./trainParse";
 import { rideChanged, rideState } from "./trainRide";
-import { endedIfExpired, isGone, TIMED_OUT } from "./tripView";
+import { capOf, endedIfExpired, isGone, TIMED_OUT } from "./tripView";
 
 /**
  * Most services asked about in one minute: 10 × 60 = 600 an hour, which leaves 150 of the 750 for boards. With
@@ -122,7 +122,7 @@ async function announceLate(store: V2Store, deps: Deps, entry: ActiveEntry, trip
   try {
     const { householdId, userId } = entry;
     if ((await store.announcedLate(householdId, userId)) === trip.etaLate) return;
-    await store.saveAnnouncedLate(householdId, userId, trip.etaLate!);
+    await store.saveAnnouncedLate(householdId, userId, trip.etaLate!, capOf(trip) - deps.now());
     const latest = await store.trip(householdId, userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt || latest.etaLate !== trip.etaLate) return;
     console.log(`trip (leftAt ${trip.leftAt}): past its window, running late`);

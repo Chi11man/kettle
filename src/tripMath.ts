@@ -50,16 +50,30 @@ export function windowMiddle(w: Window): number {
   return Math.floor((w.etaEarly + w.etaLate) / 2 / MIN + 0.5) * MIN;
 }
 
-/** A trip nobody ended is over this long after the end of its window… */
+/** A trip nobody ended is over this long after the end of its window. */
 export const EXPIRE_AFTER_LATE = 45 * MIN;
-/** …or this long after it started, whichever comes first. */
-export const MAX_ROAD_TRIP = 4 * 60 * MIN;
-export const MAX_TRAIN_TRIP = 12 * 60 * MIN;
+/** The safety cap on any trip, and the least a drive, walk or transit trip gets. */
+export const MAX_TRIP = 12 * 60 * MIN;
+export const MIN_CAP = 4 * 60 * MIN;
 
-/** The hard end of a trip. The phone works out the same (TripMath.swift, fixtures/trip-math.json). */
-export function expiryTime(mode: Mode, leftAt: number, etaLate: number | null): number {
-  const cap = leftAt + (mode === "train" ? MAX_TRAIN_TRIP : MAX_ROAD_TRIP);
-  return etaLate == null ? cap : Math.min(cap, etaLate + EXPIRE_AFTER_LATE);
+/**
+ * The safety cap: when a trip ends however its window moves or often it's extended. Twice the first journey time plus
+ * an hour, between 4 and 12 hours; 12 hours for a train.
+ * @param firstEta the middle of the first window; null if unknown (the least)
+ */
+export function tripCap(mode: Mode, leftAt: number, firstEta: number | null): number {
+  if (mode === "train") return leftAt + MAX_TRIP;
+  const wanted = firstEta == null ? 0 : 2 * (firstEta - leftAt) + 60 * MIN;
+  return leftAt + Math.min(MAX_TRIP, Math.max(MIN_CAP, wanted));
+}
+
+/**
+ * The hard end of a trip: 45 min after its window, or as late as the traveller extended it ("Yes, still going"), but
+ * never past the cap. The phone works out the same (TripMath.swift, fixtures/trip-math.json).
+ */
+export function expiryTime(capAt: number, etaLate: number | null, extendedUntil: number | null = null): number {
+  if (etaLate == null) return capAt;
+  return Math.min(capAt, Math.max(etaLate + EXPIRE_AFTER_LATE, extendedUntil ?? 0));
 }
 
 /** Window for any mode from a central ETA and remaining travel time. */

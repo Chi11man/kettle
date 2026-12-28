@@ -394,6 +394,26 @@ describe("a train trip, from start to arrival", () => {
     expect(pushes[0]).not.toHaveProperty("alert");
   });
 
+  it("Yes, still going keeps a train trip's last leg open, without storing live train data in the trip", async () => {
+    const { s, sam, take, phoneReportsToken } = await pair();
+    service(s, onTimeJson, 0);
+    await start(s, sam, { lastLegSeconds: 600, start: true });
+    await phoneReportsToken();
+    s.clock.t = at(43);
+    await pollV2Trips(s.env, s.deps);
+    take();
+    expect((await v2(s, sam, "/v2/trip/extend", { leftAt: NOON, until: at(200) })).status).toBe(200);
+    const stored = s.kv.raw([...s.kv.data.keys()].find((k) => k.includes(":trip:"))!);
+    expect(stored).toMatchObject({ extendedUntil: at(200) });
+    expect(stored).not.toHaveProperty("lateToldFor");
+    s.clock.t = at(199);
+    await pollV2Trips(s.env, s.deps);
+    expect(take().map((p) => p.event)).not.toContain("end");
+    s.clock.t = at(200);
+    await pollV2Trips(s.env, s.deps);
+    expect(take().map((p) => p.event)).toEqual(["end"]);
+  });
+
   it("says why a train can't be followed", async () => {
     const { s, sam } = await pair();
     expect((await start(s, sam)).status).toBe(404);

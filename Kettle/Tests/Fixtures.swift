@@ -6,7 +6,9 @@ struct TripMathFixtures: Decodable {
     struct Road: Decodable { let name: String; let mode: TravelMode; let eta: Double; let remaining: Double; let etaEarly: Double; let etaLate: Double }
     struct Train: Decodable { let name: String; let expectedArrival: Double; let lastLeg: Double; let cancelled: Bool; let etaEarly: Double?; let etaLate: Double? }
     struct Format: Decodable { let name: String; let etaEarly: Double; let etaLate: Double; let window: String }
-    struct Expiry: Decodable { let name: String; let mode: TravelMode; let leftAt: Double; let etaLate: Double?; let expires: Double }
+    struct Expiry: Decodable { let name: String; let capAt: Double; let etaLate: Double?; let extendedUntil: Double?; let expires: Double }
+    struct Cap: Decodable { let name: String; let mode: TravelMode; let leftAt: Double; let firstEta: Double?; let cap: Double }
+    let cap: [Cap]
     struct Middle: Decodable { let name: String; let etaEarly: Double; let etaLate: Double; let middle: Double }
     let middle: [Middle]
     let expiry: [Expiry]

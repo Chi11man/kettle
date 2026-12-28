@@ -75,7 +75,12 @@ struct TrainTests {
             == .finished("Trip to Eastmere ended: Train now ends at Weston Junction"))
         #expect(trip.update(from: [try shared(tripJSON(status: "cancelled", text: "Trip ended"))], loadedAt: 1100)
             == .finished("Trip to Eastmere ended"))
-        #expect(trip.expiresAt == 2920 + 45 * 60)
+        #expect(trip.end.expiresAt == 2920 + 45 * 60)
+        var extended = trip
+        extended.extendedUntil = 9000
+        guard case .changed(let kept) = extended.update(from: [try shared(tripJSON(status: "late", text: "Running late"))], loadedAt: 1100)
+        else { Issue.record("expected a change"); return }
+        #expect(kept.extendedUntil == 9000 && kept.end.expiresAt == 9000)
     }
 
     @Test("A missing trip only counts once the list is fresh and the Worker has had time to store it")

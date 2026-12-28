@@ -1,7 +1,7 @@
 import type { Deps } from "../handlers";
 import { HttpError, json } from "../http";
 import { RttError } from "../rtt";
-import { MAX_TRAIN_TRIP } from "../tripMath";
+import { MAX_TRIP } from "../tripMath";
 import type { TrainRef } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, parseCrs } from "../validate";
 import { replayOf } from "./replay";
@@ -107,6 +107,6 @@ export async function followTrain(store: V2Store, trip: V2Trip, now: number): Pr
 /** Puts a trip under way on the cron's list, until a while after its hard end (a train's window moves without the phone). */
 export function track(store: V2Store, trip: V2Trip, now: number): Promise<void> {
   const replay = !!trip.train && !!replayOf(trip.train.serviceId);
-  const until = (trip.train ? trip.leftAt + MAX_TRAIN_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
+  const until = (trip.train ? trip.leftAt + MAX_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
   return store.trackTrip({ householdId: trip.householdId, userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
 }

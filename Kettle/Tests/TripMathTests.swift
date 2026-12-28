@@ -23,7 +23,13 @@ struct TripMathTests {
     @Test("A trip's hard end matches the shared fixtures", arguments: TripMathFixtures.shared.expiry.map { $0.name })
     func expiry(name: String) throws {
         let f = try #require(TripMathFixtures.shared.expiry.first { $0.name == name })
-        #expect(TripMath.expiry(mode: f.mode, leftAt: f.leftAt, etaLate: f.etaLate) == f.expires)
+        #expect(TripMath.expiry(capAt: f.capAt, etaLate: f.etaLate, extendedUntil: f.extendedUntil) == f.expires)
+    }
+
+    @Test("A trip's safety cap matches the shared fixtures", arguments: TripMathFixtures.shared.cap.map { $0.name })
+    func cap(name: String) throws {
+        let f = try #require(TripMathFixtures.shared.cap.first { $0.name == name })
+        #expect(TripMath.cap(mode: f.mode, leftAt: f.leftAt, firstEta: f.firstEta) == f.cap)
     }
 
     @Test("The middle of a window matches the shared fixtures")

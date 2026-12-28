@@ -35,12 +35,19 @@ enum TripMath {
         return ((etaEarly + etaLate) / 2 / 60 + 0.5).rounded(.down) * 60
     }
 
-    /// The hard end of a trip nobody ended: 45 min after its window, or 4 h after it started (12 h for a train),
-    /// whichever comes first. The Worker works out the same (src/tripMath.ts).
-    static func expiry(mode: TravelMode, leftAt: Double, etaLate: Double?) -> Double {
-        let cap = leftAt + (mode == .train ? Config.maxTrainTrip : Config.maxRoadTrip)
-        guard let etaLate else { return cap }
-        return min(cap, etaLate + Config.expireAfterLate)
+    /// The safety cap: when a trip ends however its window moves or often it's extended. Twice the first journey time
+    /// plus an hour, between 4 and 12 hours; 12 hours for a train. `firstEta`: the middle of the first window.
+    /// The Worker works out the same (src/tripMath.ts).
+    static func cap(mode: TravelMode, leftAt: Double, firstEta: Double?) -> Double {
+        if mode == .train { return leftAt + Config.maxTrip }
+        let wanted = firstEta.map { 2 * ($0 - leftAt) + 3600 } ?? 0
+        return leftAt + min(Config.maxTrip, max(Config.minCap, wanted))
+    }
+
+    /// The hard end of a trip: 45 min after its window, or as late as the traveller extended it, but never past the cap.
+    static func expiry(capAt: Double, etaLate: Double?, extendedUntil: Double?) -> Double {
+        guard let etaLate else { return capAt }
+        return min(capAt, max(etaLate + Config.expireAfterLate, extendedUntil ?? 0))
     }
 
     private static func apply(_ rule: Config.WindowRule, eta: Double, share base: Double) -> ArrivalWindow {

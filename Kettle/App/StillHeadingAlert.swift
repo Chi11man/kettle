@@ -1,16 +1,16 @@
 import Foundation
 @preconcurrency import UserNotifications
 
-/// Schedules "Still heading to …?" for the late end of the window, and moves it as the window moves.
+/// Schedules "Still heading to …?" for the late end of the window (later once extended), and moves it as that moves.
 @MainActor
 final class StillHeadingAlert {
-    private var scheduled: (trip: Double, etaLate: Double)?
+    private var scheduled: (trip: Double, askAt: Double)?
 
-    func schedule(place: String, trip: Double, etaLate: Double?, now: Double) {
-        guard let etaLate, scheduled?.trip != trip || scheduled?.etaLate != etaLate else { return }
-        guard let delay = StillHeading.delay(etaLate: etaLate, now: now) else { return }
-        clear() // also takes away one already shown: the window has moved since
-        scheduled = (trip, etaLate)
+    func schedule(place: String, trip: Double, askAt: Double?, now: Double) {
+        guard let askAt, scheduled?.trip != trip || scheduled?.askAt != askAt else { return }
+        guard let delay = StillHeading.delay(until: askAt, now: now) else { return }
+        clear() // also takes away one already shown: it's no longer time to ask
+        scheduled = (trip, askAt)
         let content = UNMutableNotificationContent()
         content.title = Config.appName
         content.body = StillHeading.question(place: place)
@@ -40,10 +40,11 @@ final class TripNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
     func register() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        let going = UNNotificationAction(identifier: TripButton.stillGoing.rawValue, title: "Yes, still going")
         let arrived = UNNotificationAction(identifier: TripButton.arrived.rawValue, title: "I've arrived")
         let end = UNNotificationAction(identifier: TripButton.end.rawValue, title: "End trip", options: .destructive)
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: StillHeading.id, actions: [arrived, end], intentIdentifiers: []),
+            UNNotificationCategory(identifier: StillHeading.id, actions: [going, arrived, end], intentIdentifiers: []),
         ])
     }
 

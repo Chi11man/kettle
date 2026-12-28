@@ -2,13 +2,14 @@ import type { Deps } from "../handlers";
 import { errorResponse, HttpError, json, readJson } from "../http";
 import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
+import { tripCap, windowMiddle } from "../tripMath";
 import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
 import { forgetActivities, logPushSkipped, notifyTrip, recordDelivery, registerPush, sendTestStart, unregisterPush } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, type Household, type User, type V2Store, type V2Trip } from "./store";
-import { ARRIVED_VISIBLE, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
+import { ARRIVED_VISIBLE, capOf, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
 // `Authorization: Bearer kt2_…` (a session token). The caller's household always comes from their own
@@ -286,7 +287,8 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
   const etaLate = parseTime(body.etaLate, "etaLate");
   if (etaLate < etaEarly) bad("etaLate must not be before etaEarly");
   if (etaLate > now + MAX_TRAVEL_SECONDS) bad("That's more than 6 hours away");
-  if (etaLate < now - 3600) bad("That arrival time has already passed");
+  // An extended trip can still be on its way long after its window, so this is only for new ones.
+  if (body.leftAt === undefined && etaLate < now - 3600) bad("That arrival time has already passed");
   let statusText: string | undefined;
   if (body.statusText !== undefined) {
     if (typeof body.statusText !== "string" || [...body.statusText.trim()].length > MAX_STATUS_TEXT) {
@@ -295,13 +297,17 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     statusText = body.statusText.trim() || undefined;
   }
   const existing = await currentTrip(store, householdId, user.id, now);
+  const leftAt = departure(body, existing, destinationName, mode, now);
+  const sameTrip = existing?.status === "enRoute" && existing.leftAt === leftAt ? existing : null;
   const trip: V2Trip = {
     householdId,
     travellerId: user.id,
     destinationName,
     mode,
+    capAt: sameTrip ? capOf(sameTrip) : tripCap(mode, leftAt, windowMiddle({ etaEarly, etaLate })),
+    ...(sameTrip?.extendedUntil ? { extendedUntil: sameTrip.extendedUntil } : {}),
     status: "enRoute",
-    leftAt: departure(body, existing, destinationName, mode, now),
+    leftAt,
     updatedAt: now,
     etaEarly,
     etaLate,
@@ -312,6 +318,24 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
   await track(store, trip, now);
   await tellHousehold(store, deps, user, trip, existing);
   return json({ trip: publicTrip(trip, user, now) });
+};
+
+// POST /v2/trip/extend { leftAt, until } → { ok } · 410 if that trip has ended. "Yes, still going": keeps the trip open
+// until then, or its cap. The window is untouched, so the others see no change.
+export const extendTrip: V2Handler = async (request, _env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const householdId = inHousehold(user);
+  const body = obj(await readJson(request), "body");
+  const now = deps.now();
+  const leftAt = parseTime(body.leftAt, "leftAt");
+  const until = parseTime(body.until, "until");
+  const trip = await currentTrip(store, householdId, user.id, now);
+  if (trip?.status !== "enRoute" || trip.leftAt !== leftAt) throw new HttpError(410, "That trip has ended.");
+  // Never shortens it.
+  const extended: V2Trip = { ...trip, extendedUntil: Math.min(capOf(trip), Math.max(until, trip.extendedUntil ?? 0)) };
+  await store.extendTrip(trip, extended.extendedUntil!, Math.max(60, (trip.train ? capOf(trip) : expiresAt(extended)) - now + 3600));
+  await track(store, extended, now);
+  return json({ ok: true });
 };
 
 // POST /v2/trip/cancel → { ok }. The others see "Cancelled" for 10 minutes, then the trip is gone.
@@ -434,6 +458,7 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/households/join": { POST: joinHousehold },
   "/v2/households/leave": { POST: leaveHousehold },
   "/v2/trip": { POST: putTrip },
+  "/v2/trip/extend": { POST: extendTrip },
   "/v2/trip/cancel": { POST: cancelTrip },
   "/v2/trip/arrived": { POST: arrivedTrip },
   "/v2/trips": { GET: listTrips },

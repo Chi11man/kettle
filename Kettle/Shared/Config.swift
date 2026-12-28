@@ -7,10 +7,10 @@ enum Config {
     static let appGroup = "group.com.callum.kettle"
     static let timeZone = TimeZone(identifier: "Europe/London")!
 
-    /// The hard end of a trip nobody ended (TripMath.expiry). Mirrors src/tripMath.ts.
+    /// The hard end of a trip nobody ended (TripMath.cap and expiry). Mirrors src/tripMath.ts.
     static let expireAfterLate: TimeInterval = 45 * 60
-    static let maxRoadTrip: TimeInterval = 4 * 3600
-    static let maxTrainTrip: TimeInterval = 12 * 3600
+    static let maxTrip: TimeInterval = 12 * 3600
+    static let minCap: TimeInterval = 4 * 3600
 
     /// How an arrival window is built around a central ETA: `early = floorMin(eta - earlyLead)`,
     /// `late = ceilMin(eta + max(minLateMargin, lateShare × remaining travel))`.

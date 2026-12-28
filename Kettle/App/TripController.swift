@@ -40,6 +40,9 @@ final class TripController {
     @ObservationIgnored private let trainStore = TrainTripStore.onThisPhone
     /// Runs for as long as there's a trip: see `watch()`.
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var unsentExtension: (trip: Double, until: Double)?
+    /// Whether the Live Activity last offered "Yes, still going".
+    @ObservationIgnored private var shownAsking: Bool?
     @ObservationIgnored private var sentTo: (trip: Double, answers: [SentTo])?
     @ObservationIgnored private let myActivity = MyTripActivity()
     @ObservationIgnored private let stillHeading = StillHeadingAlert()
@@ -52,6 +55,7 @@ final class TripController {
         TripNotificationDelegate.onTap = { [weak self] button, trip in await self?.press(button, trip: trip) }
         #if os(iOS)
         TripIntentHandler.arrived = { [weak self] trip in await self?.press(.arrived, trip: trip) }
+        TripIntentHandler.stillGoing = { [weak self] trip in await self?.press(.stillGoing, trip: trip) }
         TripIntentHandler.end = { [weak self] trip in await self?.press(.end, trip: trip) }
         #endif
         // Carry on with a trip that was under way when the app was last closed, but never one past its hard end:
@@ -79,11 +83,11 @@ final class TripController {
 
     // MARK: The hard end
 
-    /// The current trip, whichever kind: what identifies it, where to, and when it ends whatever happens.
-    private var current: (id: Double, place: String, expiresAt: Double)? {
+    /// The current trip, whichever kind: what identifies it, where to, and when it ends by itself.
+    private var current: (id: Double, place: String, end: TripEnd)? {
         switch phase {
-        case .active(let trip): (trip.id, trip.destination.name, trip.expiresAt)
-        case .train(let trip): (trip.leftAt, trip.destinationName, trip.expiresAt)
+        case .active(let trip): (trip.id, trip.destination.name, trip.end)
+        case .train(let trip): (trip.leftAt, trip.destinationName, trip.end)
         case .idle, .starting: nil
         }
     }
@@ -94,7 +98,7 @@ final class TripController {
     @discardableResult
     private func endIfExpired() -> Bool {
         let now = Date().timeIntervalSince1970
-        guard let current, now >= current.expiresAt else { return false }
+        guard let current, now >= current.end.expiresAt else { return false }
         endedByItself(place: current.place, why: "expired")
         return true
     }
@@ -115,6 +119,8 @@ final class TripController {
                 try? await Task.sleep(for: .seconds(TripRules.tick))
                 guard !Task.isCancelled, let self, !self.endIfExpired() else { return }
                 let now = Date().timeIntervalSince1970
+                await self.sendExtension()
+                if self.current?.end.isAsking(now: now) != self.shownAsking { self.present() }
                 if case .train = self.phase {
                     guard now - lastTrainCheck >= 60 else { continue }
                     lastTrainCheck = now
@@ -148,14 +154,82 @@ final class TripController {
     /// date; the Worker ends it when the train gets in.
     private func present() {
         let now = Date().timeIntervalSince1970
+        guard let current else { return }
+        let asking = current.end.isAsking(now: now)
+        shownAsking = asking
+        let state = { MyTripState(trip: $0, sentLine: Watcher.line(self.watchers), isAsking: asking) }
         switch phase {
         case .active(let trip):
-            myActivity.show(MyTripState(trip: trip.liveState, sentLine: Watcher.line(watchers)), mode: trip.mode, trip: trip.id)
-            stillHeading.schedule(place: trip.destination.name, trip: trip.id, etaLate: trip.sentWindow?.etaLate, now: now)
+            myActivity.show(state(trip.liveState), mode: trip.mode, trip: trip.id)
+            stillHeading.schedule(place: trip.destination.name, trip: trip.id, askAt: current.end.askAt, now: now)
         case .train(let trip) where trip.finalLeg != nil:
-            myActivity.show(MyTripState(trip: trip.liveState, sentLine: Watcher.line(watchers)), mode: .train, trip: trip.leftAt)
-            stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, etaLate: trip.etaLate, now: now)
+            myActivity.show(state(trip.liveState), mode: .train, trip: trip.leftAt)
+            stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, askAt: current.end.askAt, now: now)
         case .train, .idle, .starting: break
+        }
+    }
+
+    /// "Yes, still going": the trip stays open for the journey time left, plus 45 minutes, up to its cap. The window is
+    /// left alone, so the standing-still rules carry on as they were.
+    func stillGoing() async {
+        guard !endIfExpired(), let asked = current, asked.end.canExtend else { return }
+        let remaining = await journeyLeft()
+        guard !endIfExpired(), let current, current.id == asked.id else { return }
+        let until = current.end.extended(now: Date().timeIntervalSince1970, remaining: remaining)
+        switch phase {
+        case .active(var trip):
+            trip.extendedUntil = until
+            store.save(trip)
+            phase = .active(trip)
+        case .train(var trip):
+            trip.extendedUntil = until
+            trainStore.save(trip)
+            phase = .train(trip)
+        case .idle, .starting: return
+        }
+        log.add("still going: open until \(TripMath.formatTime(until))")
+        unsentExtension = (current.id, until)
+        present()
+        // A new window on its way to the Worker goes first: each rewrites the trip there.
+        for _ in 0..<50 where recomputing { try? await Task.sleep(for: .milliseconds(200)) }
+        await sendExtension()
+    }
+
+    /// Seconds left of the journey from here: a fresh answer if there is one, or what the last ETA says.
+    private func journeyLeft() async -> Double {
+        let now = Date().timeIntervalSince1970
+        switch phase {
+        case .active(let trip):
+            let from = feed.latest?.coordinate ?? trip.etaComputedFrom
+            return await JourneyTime.seconds(from: from, to: trip.destination.coordinate, mode: trip.mode) ?? max(0, trip.eta - now)
+        case .train(let trip):
+            // Off the train, it's the last leg from here; until then, the Worker's times.
+            if trip.arrivalCounts(at: now), let leg = trip.finalLeg, let here = feed.latest?.coordinate,
+               let seconds = await JourneyTime.seconds(from: here, to: leg.place.coordinate, mode: ArrivalRules.etaMode(for: leg.mode)) {
+                return seconds
+            }
+            return max(0, (trip.etaLate ?? now) - now)
+        case .idle, .starting: return 0
+        }
+    }
+
+    /// Tells the Worker about an extension. If it can't be reached, `watch` tries again.
+    private func sendExtension() async {
+        guard let (trip, until) = unsentExtension, !recomputing, !finishing, let api = session.tripAPI() else { return }
+        guard current?.id == trip else { return unsentExtension = nil }
+        recomputing = true // no new window meanwhile
+        defer { recomputing = false }
+        do {
+            try await api.extendTrip(leftAt: trip, until: until)
+            log.add("extension sent")
+            if unsentExtension?.until == until { unsentExtension = nil }
+        } catch APIError.tripEnded {
+            unsentExtension = nil
+            guard let current, current.id == trip, !finishing else { return }
+            endedByItself(place: current.place, why: "the server says it's over")
+        } catch {
+            log.add("couldn't send the extension")
+            if !PushRetry.isWorthRetrying(error) { unsentExtension = nil }
         }
     }
 
@@ -193,11 +267,15 @@ final class TripController {
         }
     }
 
-    /// A button on the Live Activity or the notification. Only ever ends the trip it was shown for.
+    /// A button on the Live Activity or the notification. Only ever acts on the trip it was shown for.
     private func press(_ button: TripButton, trip: Double) async {
-        await withBackgroundTime("End trip") {
+        await withBackgroundTime("Trip button") {
             if self.current?.id == trip {
-                await self.finish(arrived: button == .arrived)
+                switch button {
+                case .arrived: await self.arrive()
+                case .end: await self.cancel()
+                case .stillGoing: await self.stillGoing()
+                }
             } else if self.current == nil {
                 self.myActivity.end()
             }
@@ -223,8 +301,8 @@ final class TripController {
             var trip = ActiveTrip(destination: destination, mode: mode, startedAt: now, eta: now + seconds,
                                   etaComputedAt: now, etaComputedFrom: here.coordinate, sentWindow: nil)
             let window = trip.window(now: now)
-            trip.leftAt = try await api.sendTrip(.start, destinationName: destination.name, mode: mode, window: window).leftAt
-            trip.sentWindow = window
+            let shared = try await api.sendTrip(.start, destinationName: destination.name, mode: mode, window: window)
+            trip.started(leftAt: shared.leftAt, window: window)
             store.save(trip)
             phase = .active(trip)
             log.add("started: \(mode.rawValue), \(Self.minutes(seconds)) min to go")
@@ -431,7 +509,8 @@ final class TripController {
                 log.add("couldn't send \(shown): tried again next time")
             }
         }
-        guard activeTrip?.id == trip.id else { return } // cancelled or arrived meanwhile
+        guard let latest = activeTrip, latest.id == trip.id else { return } // cancelled or arrived meanwhile
+        trip.extendedUntil = latest.extendedUntil // it may have been extended while this was on its way
         store.save(trip)
         phase = .active(trip)
         present()
@@ -480,6 +559,8 @@ final class TripController {
         watcher = nil
         watchers = []
         sentTo = nil
+        unsentExtension = nil
+        shownAsking = nil
         navigationOffer = nil
         navigationProblem = nil
         phase = .idle

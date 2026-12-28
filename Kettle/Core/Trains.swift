@@ -121,6 +121,8 @@ struct TrainTrip: Codable, Equatable, Sendable {
     var etaLate: Double?
     var statusText: String
     var isLate: Bool
+    /// "Yes, still going": open until then. This phone's own note, so it's carried over when the rest is refreshed.
+    var extendedUntil: Double?
 
     init(_ shared: SharedTrip, finalLeg: FinalLeg?) {
         destinationName = shared.destinationName
@@ -133,7 +135,9 @@ struct TrainTrip: Codable, Equatable, Sendable {
     }
 
     /// When the trip ends whatever happens. The Worker applies the same rule.
-    var expiresAt: Double { TripMath.expiry(mode: .train, leftAt: leftAt, etaLate: etaLate) }
+    var end: TripEnd {
+        TripEnd(capAt: TripMath.cap(mode: .train, leftAt: leftAt, firstEta: nil), etaLate: etaLate, extendedUntil: extendedUntil)
+    }
 
     /// With a final leg, the front door only counts from about when the train gets in: starting a trip from home,
     /// or passing it on the train, isn't arriving.
@@ -161,7 +165,8 @@ struct TrainTrip: Codable, Equatable, Sendable {
         case .cancelled where shared.statusText == "Trip ended": return .finished("Trip to \(destinationName) ended") // expired
         case .cancelled: return .finished("Trip to \(destinationName) ended: \(shared.statusText)")
         case .enRoute, .late:
-            let latest = TrainTrip(shared, finalLeg: finalLeg)
+            var latest = TrainTrip(shared, finalLeg: finalLeg)
+            latest.extendedUntil = extendedUntil
             return latest == self ? .keep : .changed(latest)
         }
     }

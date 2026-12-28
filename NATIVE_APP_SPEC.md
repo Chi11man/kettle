@@ -29,7 +29,7 @@ Two iPhones, both on current iOS. It's a personal project, so keep it simple and
    - Look: deep teal ground, white ink, mint ring and bar, amber for late. Must work on StandBy and the Apple Watch Smart Stack.
 5. **Battery and data rules:**
    - **No location tracking outside an active trip.** It starts on Go and stops on arrival, End trip, or the trip's hard end.
-   - **Every trip has a hard end**, on the phone and the Worker: 45 minutes after the window, or 4 hours after the start (12 hours for a train), whichever comes first. A trip that's over can never be resumed.
+   - **Every trip has a hard end**, on the phone and the Worker: 45 minutes after the window, or later if the traveller says **Yes, still going**, with a safety cap of twice the first ETA plus an hour (at least 4 hours, at most 12; always 12 for a train). A trip that's over can never be resumed.
    - Reduced accuracy (about 100 m) with no distance filter (with one, iOS may suspend the app); arrival by the rules in `Kettle/Core/Arrival.swift`.
    - **The phone computes the ETA with MapKit and sends only times, only when they change.** Coordinates never leave the phone.
    - On trains, location is off until the destination station: the Worker follows the live train.

@@ -9,6 +9,7 @@ enum TripIntentHandler {
     /// Set by TripController as the app launches. nil in the extension.
     static var arrived: (@MainActor (Double) async -> Void)?
     static var end: (@MainActor (Double) async -> Void)?
+    static var stillGoing: (@MainActor (Double) async -> Void)?
 }
 
 struct ArrivedIntent: LiveActivityIntent {
@@ -22,6 +23,21 @@ struct ArrivedIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await TripIntentHandler.arrived?(trip)
+        return .result()
+    }
+}
+
+struct StillGoingIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Yes, still going"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Trip") var trip: Double
+
+    init() {}
+    init(trip: Double) { self.trip = trip }
+
+    func perform() async throws -> some IntentResult {
+        await TripIntentHandler.stillGoing?(trip)
         return .result()
     }
 }

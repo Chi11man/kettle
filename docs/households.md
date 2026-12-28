@@ -38,6 +38,7 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `GET /v2/trains/departures?from=XXX` | | `{ departures: [{ serviceId, runDate, destination, scheduled, expected, platform, cancelled, statusText }] }` |
 | `GET /v2/trains/calls?serviceId=…&runDate=…&from=XXX` | | `{ calls: [{ crs, name, scheduled, expected, platform, cancelled }] }`: the stops after `from` |
 | `POST /v2/debug/replay` | `{ scenario }`: `on-time`, `delayed`, `platform-change`, `cancelled`, `part-cancelled` or `overdue` | `{ trip }`: a made-up train as your trip · 404 unless `trainReplay` is on |
+| `POST /v2/trip/extend` | `{ leftAt, until }` | `{ ok }`: the trip stays open until then, up to its cap · 410 if it's over |
 | `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
 | `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
@@ -52,7 +53,7 @@ A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks f
 
 **Only Go starts a trip.** The app sends `start: true` once, and every update names the trip by its `leftAt`. An update for a trip that has arrived, ended or expired gets 410 and the phone drops the trip, so a phone still following an old trip can't bring it back. (A trip under 5 minutes old that KV hasn't shown yet is accepted.) Requests with neither field, from app builds before 28 Dec 2026, still start or update as they used to: **remove that path once both phones are updated**, because it's how the ghost trip got in.
 
-**Hard end** (`expiryTime` in `src/tripMath.ts`, `TripMath.expiry` in the app, both held to `fixtures/trip-math.json`): 45 min after `etaLate`, or 4 h after the start (12 h for a train), whichever comes first. So a drive longer than 4 hours ends on the way. The cron then sends the others one silent `end`, "Trip ended".
+**Hard end** (`expiryTime` in `src/tripMath.ts`, `TripMath.expiry` in the app, both held to `fixtures/trip-math.json`): 45 min after `etaLate`, but never past a safety cap: twice the first journey time plus an hour, at least 4 h and at most 12 h after the start (always 12 h for a train). The first journey time is from the start to the middle of the first window; the cap is fixed then. **Yes, still going** (on the "Still heading to …?" notification, and on the traveller's Live Activity while that question is open) keeps the trip open for the journey time left plus 45 minutes, up to the cap. The window doesn't change, so the others see nothing new. The question comes back when the traveller should have arrived. The cron then sends the others one silent `end`, "Trip ended".
 
 **Who was sent it.** After the start pushes the Worker notes, per watcher, only `sent` (Apple answered 200 for at least one of their phones) or why not. It's kept in `v2:hh:…:sent:…`, shown only to the traveller, and deleted when the trip ends. It says nothing about whether anyone saw it.
 

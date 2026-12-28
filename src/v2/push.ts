@@ -1,9 +1,9 @@
 import { HttpError, json, readJson } from "../http";
-import { expiryTime, formatWindow, windowMiddle } from "../tripMath";
+import { formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
 import type { Household, SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
-import { currentTrip, publicTrip, TIMED_OUT } from "./tripView";
+import { capOf, currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
 /**
  * Live Activities on the other members' phones (v2 decision 4).
@@ -258,7 +258,7 @@ export async function recordDelivery(store: V2Store, trip: V2Trip, now: number, 
   const changed = results.filter(([id, outcome]) => !before[id] || (outcome === "sent" && before[id] !== "sent"));
   if (!changed.length) return;
   // Deleted when the trip ends; if that's missed, it goes at the latest moment the trip could.
-  const ttl = expiryTime(trip.mode, trip.leftAt, null) - now;
+  const ttl = capOf(trip) - now;
   await store.saveDelivery(trip.householdId, trip.travellerId, { leftAt: trip.leftAt, to: { ...before, ...Object.fromEntries(changed) } }, ttl);
 }
 
