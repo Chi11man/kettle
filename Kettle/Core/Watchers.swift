@@ -53,7 +53,7 @@ struct Watcher: Identifiable, Equatable, Sendable {
 
     private static func why(_ reason: String?) -> String {
         switch reason {
-        case "noDevice": "no phone registered"
+        case "noDevice": "app not set up on their phone"
         case "off": "notifications off"
         case "refused": "Apple didn't accept it"
         default: "sending isn't set up on the server"

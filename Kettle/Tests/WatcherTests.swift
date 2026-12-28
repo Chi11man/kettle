@@ -25,7 +25,7 @@ struct WatcherTests {
         #expect(SentTo.merged([sent(sam)], with: [failed(kim, "off")]) == [sent(sam), failed(kim, "off")])
     }
 
-    @Test("Why not", arguments: [("noDevice", "no phone registered"), ("off", "notifications off"),
+    @Test("Why not", arguments: [("noDevice", "app not set up on their phone"), ("off", "notifications off"),
                                  ("refused", "Apple didn't accept it"), ("unavailable", "sending isn't set up on the server")])
     func reasons(reason: String, words: String) {
         #expect(list([sam], [failed(sam, reason)]).map(\.text) == ["Couldn't reach Sam: \(words)"])

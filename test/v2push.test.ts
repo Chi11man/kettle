@@ -7,7 +7,7 @@ import type { User, V2Trip } from "../src/v2/store";
 import { pollV2Trips } from "../src/v2/tripCron";
 import { START_WAIT_MS } from "../src/v2/handlers";
 import { MemoryKV, setup, T0 } from "./helpers";
-import { household, trip, v2, type Setup } from "./v2helpers";
+import { household, signIn, trip, v2, type Setup } from "./v2helpers";
 
 const MIN = 60;
 const hex = (c: string) => c.repeat(64);
@@ -773,6 +773,28 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
       } else await v2(s, sam, `/v2/trip/${how}`, {});
       expect(s.kv.raw(key)).toBeNull();
     }
+  });
+
+  it("someone who joins mid-trip: no phone, said at once; then sent, once they have one", async () => {
+    const { s, push, alex, sam, alexId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", go);
+    const { body: invite } = await v2(s, sam, "/v2/households/invites", {});
+    const { token: kim, body: kimBody } = await signIn(s, "apple-kim", "Kim");
+    await v2(s, kim, "/v2/households/join", { code: invite.code });
+    const kimId = kimBody.user.id as string;
+    const kims = async () => (await seen(s, sam)).sentTo.find((w: { id: string }) => w.id === kimId);
+    expect(await kims()).toEqual({ id: kimId, sent: false, reason: "noDevice" });
+    expect((await seen(s, sam)).sentTo).toContainEqual({ id: alexId, sent: true });
+    expect([...s.kv.data.keys()].some((k) => k.includes(":sent:") && k.includes(kimId))).toBe(false); // worked out, not saved
+
+    await startToken(s, kim, hex("c"), { deviceId: "kim-phone-1", env: "production" });
+    expect(await kims()).toBeUndefined(); // a phone now, and not sent yet: "Sending…"
+    push.take();
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", { ...drive(30, 35), leftAt: T0 });
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["start"]);
+    expect(await kims()).toEqual({ id: kimId, sent: true });
   });
 
   it("answers a start only once the pushes are sent, with each watcher's result", async () => {

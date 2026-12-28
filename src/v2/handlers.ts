@@ -392,10 +392,18 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   return json({ ok: true });
 };
 
-/** Who has been sent the caller's own trip: [{ id, sent, reason? }]. Someone not in it: not known yet. */
+/**
+ * Who has been sent the caller's own trip: [{ id, sent, reason? }]. Someone not in it: not known yet. Someone with no
+ * status and no phone (they joined mid-trip, say) can't be sent anything, so that's said at once, and not saved.
+ */
 async function sentTo(store: V2Store, trip: V2Trip, members: string[]): Promise<SentTo[] | undefined> {
   if (trip.status !== "enRoute") return undefined;
-  const list = sentToList(await store.sentStatuses(trip, members.filter((id) => id !== trip.travellerId)));
+  const others = members.filter((id) => id !== trip.travellerId);
+  const known = await store.sentStatuses(trip, others);
+  await Promise.all(others.filter((id) => !known.has(id)).map(async (id) => {
+    if (!(await store.pushDevices(id)).devices.length) known.set(id, "noDevice");
+  }));
+  const list = sentToList(known);
   return list.length ? list : undefined;
 }
 
