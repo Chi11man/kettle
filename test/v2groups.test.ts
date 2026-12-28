@@ -303,6 +303,26 @@ describe("groups: who sees a trip", () => {
   });
 });
 
+describe("groups: an update", () => {
+  it("can't change who sees the trip, whatever it says", async () => {
+    const { w, home, work } = await world();
+    await w.go("Sam", [home]);
+    const { status, body } = await w.go("Sam", [home, work], { start: undefined, leftAt: T0, etaEarly: T0 + 40 * MIN, etaLate: T0 + 45 * MIN });
+    expect([status, body.trip.groupIds]).toEqual([200, [home]]);
+    expect(await w.sees("Robin")).toEqual([]);
+  });
+
+  it("waits for the trip's start to be visible, and never guesses who it's for", async () => {
+    const { w, s, push, home } = await world();
+    push.take();
+    s.clock.t += 60;
+    const { status } = await w.go("Sam", [home], { start: undefined, leftAt: T0 });
+    expect(status).toBe(503);
+    expect(push.take()).toEqual([]);
+    expect(await w.sees("Alex")).toEqual([]);
+  });
+});
+
 describe("groups: leaving during a trip", () => {
   it("stops sharing with that group only, and rejoining doesn't bring it back", async () => {
     const { w, s, push, home, work } = await world();

@@ -3,7 +3,7 @@ import { normaliseInviteCode } from "./crypto";
 
 // GET /join/<code>: the page an invite link opens. A tap on "Open in Kettle" opens the app with the code
 // (custom URL scheme = the app's bundle id, the first of APPLE_CLIENT_IDS). The page never looks the code up:
-// it says nothing about any household and can't be used to test which codes exist.
+// it says nothing about any group and can't be used to test which codes exist.
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const HEADERS = {
@@ -54,7 +54,7 @@ export function joinPage(rawCode: string, env: Env): Response {
     : "";
   return page(
     `${APP_NAME} invite`,
-    `<h1>You're invited to a household on ${APP_NAME}</h1><div class="code">${escapeHtml(code)}</div>${open}
+    `<h1>You're invited to a group on ${APP_NAME}</h1><div class="code">${escapeHtml(code)}</div>${open}
 <p>Or open ${APP_NAME}, sign in, and enter this code. It works once, within 48 hours of being made.</p>`,
     200,
   );

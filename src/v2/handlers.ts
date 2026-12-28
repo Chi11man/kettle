@@ -389,11 +389,11 @@ const REPEATED_START = 2 * 60;
  * that has ended is refused (410), so a phone still following an old trip can never bring it back.
  * With neither (app builds from before this rule), it's refused: that's how a trip nobody started got in.
  */
-function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, groupIds: string[], now: number): number {
+function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, groupIds: string[] | null, now: number): number {
   const underWay = existing?.status === "enRoute" ? existing : null;
   if (body.start === true) {
     const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode &&
-      sameGroups(underWay.groupIds, groupIds) && now - underWay.leftAt < REPEATED_START;
+      groupIds && sameGroups(underWay.groupIds, groupIds) && now - underWay.leftAt < REPEATED_START;
     return repeated ? underWay.leftAt : now;
   }
   const leftAt = parseTime(body.leftAt, "leftAt");
@@ -413,24 +413,23 @@ function parseGroupIds(v: unknown): string[] {
 const UPDATE_APP = "Please update the app";
 
 /**
- * The groups a request's trip is for. The app sends `groupIds` with every request, but only a start sets them: after
- * that the trip keeps its own. A start names only groups the traveller is in, or it's refused, never quietly trimmed.
- * App builds from before groups (POST /v2/trip) send none: theirs is for the original household and nothing else.
+ * The groups a new trip is for. Only a start names them, so nothing sent later can change who sees a trip. They must all
+ * be the traveller's own, or it's refused, never quietly trimmed. App builds from before groups (POST /v2/trip) name none:
+ * theirs is for the original household and nothing else. null: an update, which keeps the trip's own.
  */
-function chosenGroups(body: Record<string, unknown>, mine: Mine, old: boolean): string[] {
+function chosenGroups(body: Record<string, unknown>, mine: Mine, old: boolean): string[] | null {
   if (old) {
     const original = originalOf(mine);
     if (!original) throw new HttpError(410, UPDATE_APP);
     return [original.id];
   }
+  if (body.start !== true) return null;
   const asked = parseGroupIds(body.groupIds);
-  const allowed = asked.filter((id) => mine.groups.some((g) => g.id === id));
-  if (body.start === true && allowed.length < asked.length) throw new HttpError(403, NOT_IN_GROUP);
-  if (!allowed.length) throw new HttpError(410, "That trip has ended."); // left them all: it's shared with nobody
-  return allowed;
+  if (asked.some((id) => !mine.groups.some((g) => g.id === id))) throw new HttpError(403, NOT_IN_GROUP);
+  return asked;
 }
 
-// POST /v2/groups/trip { groupIds, destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip }
+// POST /v2/groups/trip { start: true, groupIds, … } or { leftAt, … }, with { destinationName, mode, etaEarly, etaLate, statusText? } → { trip }
 //   410 if that trip has ended. A start's `trip` also has `sentTo`: who has been sent it.
 //   or, to follow a live train: { groupIds, destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds?, start }
 // POST /v2/trip: the same without groupIds, from app builds from before groups. 410 with neither start nor leftAt.
@@ -453,6 +452,8 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     const sameTrip = existing?.status === "enRoute" && existing.leftAt === leftAt ? existing : null;
     // An update never adds a group, and drops one the traveller has left since, so that rejoining doesn't bring it back.
     const groupIds = sameTrip ? sameTrip.groupIds.filter((id) => mine.groups.some((g) => g.id === id)) : asked;
+    // Too new for this KV location to have seen its start, which said who it's for: the next update will do.
+    if (!groupIds) throw new HttpError(503, "Try again in a moment.");
     if (!groupIds.length) throw new HttpError(410, "That trip has ended.");
     const shared = await groupsOf(env).shared(user.id);
     const watchers = watchersOf(shared, user.id, groupIds);
