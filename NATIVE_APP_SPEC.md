@@ -210,11 +210,11 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 - ~~If a watcher has no registered device at all, show "Couldn't reach \<name\>: app not set up on their phone" immediately instead of "Sending…"~~ Built; needs testing on phones
 - ~~At the safety cap, the "Still heading to …?" notification must not offer "Yes, still going" (the Live Activity already hides it)~~ Built; needs testing on phones
 - ~~Remove the old v2 start path: `POST /v2/trip` with neither `start` nor `leftAt`, kept for app builds before 28 Dec 2026. It's how the ghost trip got in~~ Built; update both phones before deploying the Worker
+- **I've arrived** and **End trip** with no connection are kept on the phone and sent again until the server accepts them (before, they only showed an error). Built; needs testing on phones (`docs/ios-test-trips.md`)
 - **Before the friends and family beta:** when someone's phone registers during a trip in their household, send them the current trip straight away, instead of showing "Sending…" until the arrival window next changes
 
 **Next, in this order**
 
-- **M6.2** Siri and the Action button
 - **M6.3** Share into the app
 - **M6.4** Darwin: National Rail's own train feed, in place of Realtime Trains (whose licence is for personal use only)
 - **Logs hold IDs only**
@@ -224,6 +224,10 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
   - First: the app's places import still uses v1 `GET /places`. It must move to v2, or be removed, before v1 is retired.
 
 **After the beta:** scaling, App Store submission.
+
+**Later, if testers ask**
+
+- **M6.2** Siri and the Action button: built but not tested on phones, then shelved on 28 Dec 2026. The code is on the branch `shelved/m6.2-siri` (local only, not pushed).
 
 **Business track:** next job from the calendar, customer text with a live web link (no app needed), job-app integrations.
 

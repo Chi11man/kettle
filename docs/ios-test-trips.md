@@ -37,7 +37,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **Transit:** a bus or Tube trip. If Apple Maps has no transit times there, it says so and suggests Drive or Walk.
 - [ ] **Precise Location off** (Settings → Two Sugars → Location → Precise Location): starting a trip shows a note that arrival isn't detected; **I've arrived** still works. Turn it back on afterwards.
 - [ ] **Location denied:** Go explains how to allow it in Settings.
-- [ ] **No signal at arrival** (if it happens): the trip stays until the next fix can be sent, or tap **I've arrived** later.
+- [ ] **No signal at arrival** (if it happens): the trip stays, and ends by itself once there's a connection.
 - [ ] **Sign out during a trip:** the trip is cancelled first; the watcher sees **Cancelled**.
 
 ## P0 batch, 28 Dec 2026 (deploy the Worker first, then update both phones)
@@ -53,6 +53,16 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **Next day:** drive somewhere without starting a trip. Nothing appears on the watcher's phone.
 - [ ] **Mode:** pick Walk, then a place whose usual mode is Drive: it stays Walk. The other way round works too.
 - [ ] **Battery:** after a trip of 30 minutes or more, note Two Sugars' use in Settings → Battery.
+
+## Ending a trip with no connection
+
+- [ ] **I've arrived:** during a walk or drive, turn on airplane mode and tap **I've arrived** on the trip card. A message says it can't connect, and the card says it's waiting. Turn airplane mode off and lock the phone: within about a minute the watcher sees **Arrived**, and the traveller's Live Activity and blue pill go.
+- [ ] **End trip:** the same; the watcher sees **Cancelled**.
+- [ ] **From the Lock Screen:** the same, tapping the button on the Live Activity with the phone locked. (Nothing changes there until it's sent.)
+- [ ] **Relaunch:** tap **I've arrived** offline, then swipe the app away. Turn airplane mode off and open the app: the trip ends and the watcher sees **Arrived**.
+- [ ] **Train with no last leg:** tap **End trip** offline. The message says it's sent when there's a connection *and the app is open*. Go back online with the app open: the watcher sees **Cancelled**.
+- [ ] **Never a later trip:** tap **End trip** offline and leave the phone offline. Sign in with the same Apple ID on a second phone, and start a new trip there. Put the first phone back online with the app open: the old trip goes from it, and the new trip carries on.
+- [ ] **Expired:** tap **End trip** offline and leave it offline until 45 minutes after the window. The trip says it has ended. Go online and start a new trip: it isn't ended.
 
 ## What to send back
 
