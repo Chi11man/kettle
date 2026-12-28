@@ -23,6 +23,9 @@ final class TripController {
     /// Precise Location is off for Two Sugars: arrival can't be detected automatically.
     private(set) var preciseLocationOff = false
 
+    /// Whether each of the others has been sent this trip.
+    private(set) var watchers: [Watcher] = []
+
     /// "Open in Google Maps?": asked once, when a trip has just started.
     var navigationOffer: NavigationApp?
     /// The navigation app didn't open. Shown on the trip, which carries on.
@@ -37,6 +40,7 @@ final class TripController {
     @ObservationIgnored private let trainStore = TrainTripStore.onThisPhone
     /// Runs for as long as there's a trip: see `watch()`.
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var sentTo: (trip: Double, answers: [SentTo])?
     @ObservationIgnored private let myActivity = MyTripActivity()
     @ObservationIgnored private let stillHeading = StillHeadingAlert()
     @ObservationIgnored private let log = TripLog.shared
@@ -115,7 +119,7 @@ final class TripController {
                     guard now - lastTrainCheck >= 60 else { continue }
                     lastTrainCheck = now
                     await self.session.refreshTrips()
-                    self.syncTrain()
+                    self.refreshed()
                     self.lookCloserIfDue()
                 } else {
                     self.recomputeIfDue()
@@ -146,12 +150,46 @@ final class TripController {
         let now = Date().timeIntervalSince1970
         switch phase {
         case .active(let trip):
-            myActivity.show(MyTripState(trip: trip.liveState), mode: trip.mode, trip: trip.id)
+            myActivity.show(MyTripState(trip: trip.liveState, sentLine: Watcher.line(watchers)), mode: trip.mode, trip: trip.id)
             stillHeading.schedule(place: trip.destination.name, trip: trip.id, etaLate: trip.sentWindow?.etaLate, now: now)
         case .train(let trip) where trip.finalLeg != nil:
-            myActivity.show(MyTripState(trip: trip.liveState), mode: .train, trip: trip.leftAt)
+            myActivity.show(MyTripState(trip: trip.liveState, sentLine: Watcher.line(watchers)), mode: .train, trip: trip.leftAt)
             stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, etaLate: trip.etaLate, now: now)
         case .train, .idle, .starting: break
+        }
+    }
+
+    /// The household's trips have just been loaded.
+    func refreshed() {
+        syncTrain()
+        if updateWatchers() { present() }
+    }
+
+    /// True if anything changed.
+    @discardableResult
+    private func updateWatchers() -> Bool {
+        var latest: [Watcher] = []
+        if let id = current?.id, case .signedIn(let me) = session.phase, let household = me.household {
+            if let answers = session.trips.first(where: { $0.mine == true && $0.leftAt == id })?.sentTo { sentTo = (id, answers) }
+            latest = Watcher.list(others: household.members.filter { $0.id != me.user.id },
+                                  sentTo: sentTo?.trip == id ? sentTo?.answers : nil, startedAt: id, now: Date().timeIntervalSince1970)
+        }
+        guard latest != watchers else { return false }
+        watchers = latest
+        return true
+    }
+
+    /// Just after Go: the Worker sends the trip on once it has answered this phone, so look a few times, soon.
+    private func followSending() {
+        guard let id = current?.id else { return }
+        updateWatchers()
+        Task { [weak self] in
+            for seconds in [1.0, 2, 3, 5, 10, 20, 25] { // 66 s in all: past Watcher.patience
+                guard let self, self.current?.id == id, self.watchers.contains(where: { $0.status == .sending }) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                await self.session.refreshTrips()
+                self.refreshed()
+            }
         }
     }
 
@@ -191,6 +229,7 @@ final class TripController {
             phase = .active(trip)
             log.add("started: \(mode.rawValue), \(Self.minutes(seconds)) min to go")
             watch()
+            followSending()
             present()
             // Only now that the others can see the trip: Two Sugars may not be on screen again.
             navigationOffer = Navigator.chosen.offer(for: mode, installed: Navigator.installed)
@@ -269,6 +308,7 @@ final class TripController {
         // While the app is running (in the background too, with a final leg): notice when the trip is over, so
         // location never outlives it.
         watch()
+        followSending()
         present()
     }
 
@@ -340,7 +380,8 @@ final class TripController {
         Task {
             defer { recomputing = false }
             let seconds = await JourneyTime.seconds(from: from, to: trip.destination.coordinate, mode: trip.mode)
-            guard var current = activeTrip, current.id == trip.id else { return } // over, or another trip by now
+            // Over, or another trip by now. iOS may have suspended the app while it waited, so the clock is checked again.
+            guard !endIfExpired(), var current = activeTrip, current.id == trip.id else { return }
             let now = Date().timeIntervalSince1970
             // No answer (e.g. transit data missing): keep the last ETA; its window still narrows with time.
             current.recalculated(seconds: seconds, from: from, now: now)
@@ -437,6 +478,8 @@ final class TripController {
         trainStore.clear()
         watcher?.cancel()
         watcher = nil
+        watchers = []
+        sentTo = nil
         navigationOffer = nil
         navigationProblem = nil
         phase = .idle

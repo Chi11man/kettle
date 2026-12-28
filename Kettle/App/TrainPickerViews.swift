@@ -242,6 +242,7 @@ struct MyTrainCard: View {
             }
             Text(trip.statusText).font(.subheadline).foregroundStyle(trip.isLate ? Color.kettleAmber : Color.kettleTeal)
             Text("Others see this. It follows the train by itself.").font(.footnote).foregroundStyle(.secondary)
+            WatchersView()
             if let leg = trip.finalLeg {
                 Button {
                     Task { await trips.navigate() }

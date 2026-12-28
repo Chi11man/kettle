@@ -11,6 +11,14 @@ struct PushRegistrationTests {
         return object
     }
 
+    @Test("Live Activities off: the start token is sent as null, not left out")
+    func activitiesOff() async throws {
+        let worker = FakeWorker(body: #"{"ok":true}"#)
+        try await worker.api().registerActivitiesOff(device: PushDevice(id: "phone-1234", env: "production"))
+        let body = try JSONSerialization.jsonObject(with: await worker.last.httpBody!) as! [String: Any]
+        #expect(body["token"] is NSNull && body["kind"] as? String == "start" && body["deviceId"] as? String == "phone-1234")
+    }
+
     @Test func tokensAreLowerCaseHex() {
         #expect(PushToken.hex(Data([0x00, 0x0f, 0xab, 0xff])) == "000fabff")
         #expect(PushToken.hex(Data()) == "")

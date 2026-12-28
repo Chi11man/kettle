@@ -16,6 +16,8 @@ struct MyTripAttributes: Codable, Hashable, Sendable {
 
 struct MyTripState: Codable, Hashable, Sendable {
     var trip: LiveTripState
+    /// "Sent to Sam": whether the others have been sent it. nil: no one to send to.
+    var sentLine: String?
 }
 
 extension LiveTripState {

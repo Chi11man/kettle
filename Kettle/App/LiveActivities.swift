@@ -47,7 +47,9 @@ final class LiveActivities {
         sentWithSession = api.token
         if newSession { unsent.formUnion(activityTokens.keys) }
         Task {
-            if newSession || status.sent != .done, let startToken { await sendStartToken(startToken, with: api) }
+            if status.activitiesEnabled == false {
+                if newSession { await sendActivitiesOff(with: api) }
+            } else if newSession || status.sent != .done, let startToken { await sendStartToken(startToken, with: api) }
             for id in unsent { await sendActivityToken(id) }
         }
     }
@@ -92,7 +94,10 @@ final class LiveActivities {
         status.activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
         Task {
             for await enabled in ActivityAuthorizationInfo().activityEnablementUpdates {
+                let changed = status.activitiesEnabled != enabled
                 status.activitiesEnabled = enabled
+                guard changed, let api = api() else { continue }
+                if enabled { if let startToken { await sendStartToken(startToken, with: api) } } else { await sendActivitiesOff(with: api) }
             }
         }
         Task {
@@ -120,6 +125,12 @@ final class LiveActivities {
         } catch {
             status.sent = .failed(error.localizedDescription)
         }
+    }
+
+    private func sendActivitiesOff(with api: KettleAPI) async {
+        let device = device
+        await PushRetry.run { try await api.registerActivitiesOff(device: device) }
+        status.sent = .waiting
     }
 
     /// Without this token the Worker can't update or end the activity, so it's worth a few tries. Usually runs in

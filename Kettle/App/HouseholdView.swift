@@ -89,7 +89,7 @@ struct HouseholdView: View {
                 case .idle, .starting: break
                 }
             }
-            .onChange(of: session.tripsLoadedAt) { trips.syncTrain() }
+            .onChange(of: session.tripsLoadedAt) { trips.refreshed() }
             .sheet(item: $invite) { InviteView(invite: $0) }
             .sheet(isPresented: $startingTrip) { StartTripView() }
             .sheet(item: navigationOffer) { NavigationOfferView(app: $0) }

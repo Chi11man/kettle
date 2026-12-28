@@ -76,6 +76,7 @@ struct MyTripCard: View {
                 Text("Others see this. It updates as you go.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            WatchersView()
             if trips.preciseLocationOff {
                 Text("Precise Location is off, so arrival isn't detected. Tap I've arrived when you get there.")
                     .font(.footnote).foregroundStyle(Color.kettleAmber)
@@ -88,6 +89,31 @@ struct MyTripCard: View {
             EndTripButtons()
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Who has been sent this trip: "Sending to Sam…", "Sent to Sam", or why not. Never "seen": nothing says so.
+struct WatchersView: View {
+    @Environment(TripController.self) private var trips
+
+    var body: some View {
+        ForEach(trips.watchers) { watcher in
+            Label(watcher.text, systemImage: symbol(watcher.status))
+                .font(.footnote)
+                .foregroundStyle(colour(watcher.status))
+        }
+    }
+
+    private func symbol(_ status: Watcher.Status) -> String {
+        switch status {
+        case .sending: "paperplane"
+        case .sent: "checkmark.circle"
+        case .failed: "exclamationmark.triangle"
+        }
+    }
+
+    private func colour(_ status: Watcher.Status) -> Color {
+        if case .failed = status { .kettleAmber } else { .secondary }
     }
 }
 

@@ -45,6 +45,24 @@ extension KettleAPI {
         let leftAt: Double?
     }
 
+    /// Live Activities are switched off on this phone: the Worker drops its start token, and can then tell a
+    /// traveller why this person wasn't reached.
+    func registerActivitiesOff(device: PushDevice) async throws {
+        struct Body: Encodable {
+            let deviceId: String
+            let env: String
+            enum Key: CodingKey { case deviceId, env, kind, token }
+            func encode(to encoder: any Encoder) throws {
+                var fields = encoder.container(keyedBy: Key.self)
+                try fields.encode(deviceId, forKey: .deviceId)
+                try fields.encode(env, forKey: .env)
+                try fields.encode("start", forKey: .kind)
+                try fields.encodeNil(forKey: .token) // a plain optional would leave it out
+            }
+        }
+        let _: OK = try await sendAuthorised("POST", "/v2/push/register", body: Body(deviceId: device.id, env: device.env))
+    }
+
     /// The token that lets the Worker start a Live Activity on this phone when someone else sets off.
     func registerPushToStart(_ token: Data, device: PushDevice) async throws {
         let body = Registration(deviceId: device.id, env: device.env, kind: "start", token: PushToken.hex(token),

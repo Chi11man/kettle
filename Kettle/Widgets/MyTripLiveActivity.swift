@@ -27,7 +27,12 @@ struct MyTripLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.trip.state == .enRoute { EndTripIntentButtons(trip: context.attributes.trip) }
+                    if context.state.trip.state == .enRoute {
+                        VStack(spacing: 6) {
+                            SentLine(text: context.state.sentLine)
+                            EndTripIntentButtons(trip: context.attributes.trip)
+                        }
+                    }
                 }
             } compactLeading: {
                 TripRing(display: display, size: 24, lineWidth: 2.5)
@@ -46,13 +51,38 @@ struct MyTripLiveActivity: Widget {
 private struct MyTripBanner: View {
     let context: ActivityViewContext<MyTripAttributes>
 
+    private var display: LiveTripDisplay {
+        LiveTripDisplay(context.attributes, state: context.state, isStale: context.isStale)
+    }
+
+    /// Kept under 160 points tall, where iOS cuts a Lock Screen activity off: so no road bar, and one status line.
     var body: some View {
-        VStack(spacing: 0) {
-            LockScreenBanner(display: LiveTripDisplay(context.attributes, state: context.state, isStale: context.isStale))
-            if context.state.trip.state == .enRoute {
-                EndTripIntentButtons(trip: context.attributes.trip)
-                    .padding([.horizontal, .bottom], 16)
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                TripRing(display: display, size: 48, lineWidth: 4.5)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(display.title).font(.subheadline.weight(.semibold)).foregroundStyle(LivePalette.ink).lineLimit(1)
+                    Text(display.mainLine)
+                        .font(.title3.weight(.bold).monospacedDigit())
+                        .foregroundStyle(LivePalette.ink)
+                        .lineLimit(1)
+                    if display.tone != .onTheWay || context.state.sentLine == nil { StatusLine(display: display) }
+                    else { SentLine(text: context.state.sentLine) }
+                }
+                Spacer(minLength: 0)
             }
+            if context.state.trip.state == .enRoute { EndTripIntentButtons(trip: context.attributes.trip) }
+        }
+        .padding(12)
+    }
+}
+
+private struct SentLine: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Text(text).font(.footnote).foregroundStyle(LivePalette.quiet).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

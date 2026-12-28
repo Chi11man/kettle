@@ -153,6 +153,8 @@ struct SharedTrip: Decodable, Hashable, Sendable, Identifiable {
     let updatedAt: Double
     /// Only in `GET /v2/trips`: whether it's the caller's own trip.
     let mine: Bool?
+    /// Only for the caller's own trip, once the Worker has tried to send it.
+    let sentTo: [SentTo]?
 
     var id: String { travellerId }
 }

@@ -1,8 +1,8 @@
 import { HttpError, json, readJson } from "../http";
-import { formatWindow, windowMiddle } from "../tripMath";
+import { expiryTime, formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
-import type { Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
+import type { Household, SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
 import { currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
 /**
@@ -229,9 +229,40 @@ export async function notifyTrip(
     `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${phones.length} device(s), ` +
       `${phones.filter((p) => p.device.startToken).length} start token(s)`,
   );
-  for (const { userId, device } of phones) await notifyDevice(store, sender, userId, device, traveller, trip, previous, now, canStart);
+  const outcomes = new Map<string, SendOutcome[]>(others.map((id) => [id, []]));
+  for (const { userId, device } of phones) {
+    const outcome = await notifyDevice(store, sender, userId, device, traveller, trip, previous, now, canStart);
+    if (outcome) outcomes.get(userId)!.push(outcome);
+  }
+  if (trip.status !== "enRoute") await store.deleteDelivery(household.id, traveller.id);
+  else if (canStart) {
+    const hasPhone = new Set(phones.map((p) => p.userId));
+    await recordDelivery(store, trip, now, others.map((id) => [id, summary(outcomes.get(id)!, hasPhone.has(id))]));
+  }
 }
 
+/** One of someone's phones is enough. */
+function summary(outcomes: SendOutcome[], hasPhone: boolean): SendOutcome {
+  if (!hasPhone) return "noDevice";
+  return outcomes.includes("sent") ? "sent" : outcomes.includes("refused") ? "refused" : "off";
+}
+
+/**
+ * Notes who has been sent the trip, for the traveller's screen (GET /v2/trips, `sentTo`). The first answer stands
+ * until a later try gets through, so a refused token doesn't turn into "off" once it has been forgotten. Written only
+ * when something changes.
+ */
+export async function recordDelivery(store: V2Store, trip: V2Trip, now: number, results: [userId: string, outcome: SendOutcome][]): Promise<void> {
+  const known = await store.delivery(trip.householdId, trip.travellerId);
+  const before = known?.leftAt === trip.leftAt ? known.to : {};
+  const changed = results.filter(([id, outcome]) => !before[id] || (outcome === "sent" && before[id] !== "sent"));
+  if (!changed.length) return;
+  // Deleted when the trip ends; if that's missed, it goes at the latest moment the trip could.
+  const ttl = expiryTime(trip.mode, trip.leftAt, null) - now;
+  await store.saveDelivery(trip.householdId, trip.travellerId, { leftAt: trip.leftAt, to: { ...before, ...Object.fromEntries(changed) } }, ttl);
+}
+
+/** Tells one phone. Answers whether it has been sent the trip; null if this wasn't a try at that. */
 async function notifyDevice(
   store: V2Store,
   sender: PushSender,
@@ -242,7 +273,7 @@ async function notifyDevice(
   previous: V2Trip | null,
   now: number,
   canStart: boolean,
-): Promise<void> {
+): Promise<SendOutcome | null> {
   const [started, known] = await Promise.all([
     store.startedActivity(userId, device.id, traveller.id),
     store.activityToken(userId, device.id, traveller.id),
@@ -255,20 +286,20 @@ async function notifyDevice(
     if (started || known) await store.forgetActivity(userId, device.id, traveller.id);
     // Still showing for a while: remember it, so that setting off again clears it at once.
     if (token && trip.endText) await store.saveActivityToken(userId, device.id, traveller.id, { leftAt: trip.leftAt, token }, 2 * DISMISS_AFTER);
-    return;
+    return null;
   }
   if (token) {
     const ok = await deliver(sender, updateRequest(token, device, trip, traveller, now, updatePriority(trip, previous)), "update", device);
     // The started mark stays: someone who swiped the activity away doesn't get it back for this trip.
     if (ok === "dead") await store.deleteActivityToken(userId, device.id, traveller.id);
-    return;
+    return "sent"; // it has the activity
   }
   if (started?.leftAt === trip.leftAt) {
     // Started once per trip: a second start would make a second activity.
     console.log(`push: ${deviceTag(device)}: activity started, no update token; nothing sent (a new token catches up)`);
-    return;
+    return "sent";
   }
-  if (!canStart) return;
+  if (!canStart) return null;
   // An activity left over from this traveller's earlier trip (a cancelled train still showing, or one that expired
   // unseen): end it first.
   if (known) {
@@ -277,11 +308,12 @@ async function notifyDevice(
   }
   if (!device.startToken) {
     console.log(`push: ${deviceTag(device)}: no start token; nothing sent`);
-    return;
+    return "off";
   }
   const ok = await deliver(sender, startRequest(device, trip, traveller, now), "start", device);
   if (ok === true) await store.saveStartedActivity(userId, device.id, traveller.id, { leftAt: trip.leftAt, startedAt: now });
   if (ok === "dead") await forgetStartToken(store, userId, device);
+  return ok === true ? "sent" : "refused";
 }
 
 /** Drops a start token Apple says is gone, unless the phone has registered a newer one meanwhile. */
@@ -391,7 +423,7 @@ function findOrAddDevice(record: PushDevices, id: string, env: PushDevice["env"]
 
 /**
  * POST /v2/push/register
- *   { deviceId, env: "production"|"development", kind: "start", token }
+ *   { deviceId, env: "production"|"development", kind: "start", token }   (token null: Live Activities are off there)
  *   { deviceId, env, kind: "activity", token, travellerId, leftAt }   (a Live Activity showing travellerId's trip)
  * → { ok }. Registers under the caller only; travellerId must be another member of the caller's household.
  */
@@ -399,8 +431,14 @@ export async function registerPush(user: User, store: V2Store, sender: PushSende
   const body = obj(await readJson(request), "body");
   const deviceId = parseDeviceId(body.deviceId);
   if (body.env !== "production" && body.env !== "development") bad('env must be "production" or "development"');
-  const token = parseToken(body.token);
   const record = await store.pushDevices(user.id);
+  if (body.kind === "start" && body.token === null) {
+    delete findOrAddDevice(record, deviceId, body.env, now).startToken;
+    await store.savePushDevices(user.id, record);
+    console.log(`push register: Live Activities off, device ${deviceId.slice(0, 8)}`);
+    return json({ ok: true });
+  }
+  const token = parseToken(body.token);
 
   if (body.kind === "start") {
     findOrAddDevice(record, deviceId, body.env, now).startToken = token;

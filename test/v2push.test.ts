@@ -646,3 +646,74 @@ describe("A trip nobody ended", () => {
     expect(push.take().map((r) => r.payload.aps.event)).toEqual(["end"]);
   });
 });
+
+describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
+  const seen = async (s: Setup, token: string) => (await v2(s, token, "/v2/trips")).body.trips[0];
+  const go = { ...drive(20, 25), start: true };
+
+  it("sent: Apple accepted it for at least one of their phones", async () => {
+    const { s, push, alex, sam, alexId } = await pair();
+    await startToken(s, alex, hex("a"));
+    await startToken(s, alex, hex("d"), { deviceId: "alex-ipad-01", env: "production" });
+    push.answers.set(hex("a"), { status: 500 });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await v2(s, sam, "/v2/trip", go);
+    vi.restoreAllMocks();
+    expect((await seen(s, sam)).sentTo).toEqual([{ id: alexId, sent: true }]);
+    expect(await seen(s, alex)).not.toHaveProperty("sentTo"); // the traveller's business only
+  });
+
+  it("not sent, and why: no phone, Live Activities off, refused by Apple, or no APNs on the server", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const reason = async (prepare: (p: Awaited<ReturnType<typeof pair>>) => unknown) => {
+      const p = await pair();
+      await prepare(p);
+      await v2(p.s, p.sam, "/v2/trip", go);
+      return (await seen(p.s, p.sam)).sentTo;
+    };
+    const failed = (r: string) => [{ id: expect.any(String), sent: false, reason: r }];
+    expect(await reason(() => {})).toEqual(failed("noDevice"));
+    expect(await reason(async ({ s, alex }) => {
+      await startToken(s, alex);
+      expect((await register(s, alex, { ...ALEX_PHONE, kind: "start", token: null })).status).toBe(200);
+    })).toEqual(failed("off"));
+    expect(await reason(async ({ s, push, alex }) => {
+      await startToken(s, alex);
+      push.answers.set(hex("a"), { status: 410, reason: "Unregistered" });
+    })).toEqual(failed("refused"));
+    expect(await reason(({ s }) => { s.deps.push = undefined; })).toEqual(failed("unavailable"));
+    vi.restoreAllMocks();
+  });
+
+  it("a refusal stays a refusal, until a later try gets through", async () => {
+    const { s, push, alex, sam } = await pair();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await startToken(s, alex);
+    push.answers.set(hex("a"), { status: 410 });
+    await v2(s, sam, "/v2/trip", go);
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", { ...drive(22, 27), leftAt: T0 });
+    expect((await seen(s, sam)).sentTo[0]).toMatchObject({ sent: false, reason: "refused" });
+    await startToken(s, alex, hex("e"));
+    s.clock.t = T0 + 4 * MIN;
+    await v2(s, sam, "/v2/trip", { ...drive(24, 29), leftAt: T0 });
+    vi.restoreAllMocks();
+    expect((await seen(s, sam)).sentTo[0]).toMatchObject({ sent: true });
+  });
+
+  it("keeps only the outcome, and forgets it when the trip ends", async () => {
+    for (const how of ["arrived", "cancel", "expired"]) {
+      const { s, alex, sam, alexId } = await pair();
+      await startToken(s, alex);
+      await v2(s, sam, "/v2/trip", go);
+      const key = [...s.kv.data.keys()].find((k) => k.includes(":sent:"))!;
+      expect(s.kv.raw(key)).toEqual({ leftAt: T0, to: { [alexId]: "sent" } });
+      expect(s.kv.ttls.get(key)).toBe(4 * 3600);
+      if (how === "expired") {
+        s.clock.t = T0 + 70 * MIN;
+        await pollV2Trips(s.env, s.deps);
+      } else await v2(s, sam, `/v2/trip/${how}`, {});
+      expect(s.kv.raw(key)).toBeNull();
+    }
+  });
+});

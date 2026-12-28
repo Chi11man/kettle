@@ -6,7 +6,7 @@ import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
-import { forgetActivities, logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
+import { forgetActivities, logPushSkipped, notifyTrip, recordDelivery, registerPush, sendTestStart, unregisterPush } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
 
@@ -205,8 +205,13 @@ async function inBackground(deps: Deps, task: Promise<void>): Promise<void> {
 
 /** Sends the trip as just saved to the rest of the household's phones. */
 async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<void> {
-  if (!deps.push) return logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
   const h = await store.household(trip.householdId);
+  if (!deps.push) {
+    logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
+    if (trip.status !== "enRoute") await store.deleteDelivery(trip.householdId, user.id);
+    else if (h) await recordDelivery(store, trip, deps.now(), h.members.filter((id) => id !== user.id).map((id) => [id, "unavailable"]));
+    return;
+  }
   if (h) await inBackground(deps, notifyTrip(store, deps.push, h, user, trip, previous, deps.now()));
 }
 
@@ -336,7 +341,16 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   return json({ ok: true });
 };
 
-// GET /v2/trips → { now, trips }: trips under way in the caller's household (theirs included, marked `mine`).
+/** Who has been sent the caller's own trip: [{ id, sent, reason? }]. undefined: not known yet. */
+async function sentTo(store: V2Store, trip: V2Trip, members: string[]) {
+  const delivery = trip.status === "enRoute" ? await store.delivery(trip.householdId, trip.travellerId) : null;
+  if (delivery?.leftAt !== trip.leftAt) return undefined;
+  return Object.entries(delivery.to)
+    .filter(([id]) => members.includes(id))
+    .map(([id, outcome]) => ({ id, sent: outcome === "sent", ...(outcome === "sent" ? {} : { reason: outcome }) }));
+}
+
+// GET /v2/trips → { now, trips }: trips under way in the caller's household (theirs included, marked `mine`, with `sentTo`).
 export const listTrips: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
@@ -350,7 +364,9 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
     const traveller = memberId === user.id ? user : await store.user(memberId);
     // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
     if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip, now);
-    if (traveller) trips.push({ ...publicTrip(trip, traveller, now), mine: memberId === user.id });
+    if (!traveller) continue;
+    const mine = memberId === user.id;
+    trips.push({ ...publicTrip(trip, traveller, now), mine, ...(mine ? { sentTo: await sentTo(store, trip, h!.members) } : {}) });
   }
   return json({ now, trips }, 200, { "cache-control": "no-store" });
 };

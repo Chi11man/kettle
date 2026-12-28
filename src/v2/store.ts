@@ -25,6 +25,7 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *                                                          as "Running late" for a trip without a train; expires)
  *   v2:hh:<householdId>:ended:<userId> → number           (written only by the cron: the leftAt of an expired trip whose
  *                                                          end the others have been told; expires)
+ *   v2:hh:<householdId>:sent:<userId>  → Delivery         (whether each watcher was sent this trip; deleted when it ends)
  *   v2:stations                        → Station[]        (expires)
  *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
  *   traveller cancelled can't then write it back as under way.
@@ -123,6 +124,15 @@ export interface StartedActivity {
 export interface ActivityToken {
   leftAt: number;
   token: string;
+}
+
+/** What happened when the Worker sent someone a trip. "sent": Apple accepted it for a phone of theirs, no more than that. */
+export type SendOutcome = "sent" | "noDevice" | "off" | "refused" | "unavailable";
+
+/** The start of one trip, per watcher (by person id): only the outcome, no tokens or devices. */
+export interface Delivery {
+  leftAt: number;
+  to: Record<string, SendOutcome>;
 }
 
 /** Longer than any trip (6 h, plus 45 min late): iOS itself ends an activity after 8 hours. */
@@ -383,6 +393,22 @@ export class V2Store {
     return this.put(this.endedKey(householdId, userId), leftAt, 2 * ACTIVE_GRACE);
   }
 
+  private sentKey(householdId: string, userId: string): string {
+    return `v2:hh:${householdId}:sent:${userId}`;
+  }
+
+  delivery(householdId: string, userId: string): Promise<Delivery | null> {
+    return this.getJson<Delivery>(this.sentKey(householdId, userId));
+  }
+
+  saveDelivery(householdId: string, userId: string, value: Delivery, ttl: number): Promise<void> {
+    return this.put(this.sentKey(householdId, userId), value, Math.max(60, ttl));
+  }
+
+  deleteDelivery(householdId: string, userId: string): Promise<void> {
+    return this.kv.delete(this.sentKey(householdId, userId));
+  }
+
   stations(): Promise<Station[] | null> {
     return this.getJson<Station[]>("v2:stations");
   }
@@ -400,5 +426,6 @@ export class V2Store {
     await this.kv.delete(this.trainKey(householdId, userId));
     await this.kv.delete(this.lateKey(householdId, userId));
     await this.kv.delete(this.endedKey(householdId, userId));
+    await this.deleteDelivery(householdId, userId);
   }
 }
