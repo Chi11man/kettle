@@ -8,7 +8,8 @@ struct StartTripView: View {
     @State private var destination: Destination?
     /// The saved place `destination` came from. nil: it was searched for.
     @State private var chosenPlace: SavedPlace.ID?
-    @State private var mode: TravelMode = .drive
+    @State private var modeChoice = ModeChoice()
+    private var mode: TravelMode { modeChoice.mode }
 
     // Train
     @State private var from: Station?
@@ -25,7 +26,7 @@ struct StartTripView: View {
         NavigationStack {
             Form {
                 Section("How?") {
-                    Picker("Mode", selection: $mode) {
+                    Picker("Mode", selection: Binding(get: { mode }, set: { modeChoice.choose($0) })) {
                         ForEach(TravelMode.allCases, id: \.self) { mode in
                             Text(mode.label).tag(mode)
                         }
@@ -110,8 +111,8 @@ struct StartTripView: View {
         guard let chosen = place.destination else { return }
         destination = chosen
         chosenPlace = place.id
-        mode = place.mode
-        if place.mode == .train { // its usual way is by train: pick one, then on to the place
+        modeChoice.suggest(place.mode)
+        if mode == .train { // its usual way is by train: pick one, then on to the place
             finalLegPlace = place
             finalLegMode = place.lastLeg == .drive ? .drive : .walk
             finalLegOn = true
