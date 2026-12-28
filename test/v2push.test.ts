@@ -5,7 +5,8 @@ import { attributes, contentState, headingText } from "../src/v2/push";
 import { TIMED_OUT } from "../src/v2/tripView";
 import type { User, V2Trip } from "../src/v2/store";
 import { pollV2Trips } from "../src/v2/tripCron";
-import { setup, T0 } from "./helpers";
+import { START_WAIT_MS } from "../src/v2/handlers";
+import { MemoryKV, setup, T0 } from "./helpers";
 import { household, trip, v2, type Setup } from "./v2helpers";
 
 const MIN = 60;
@@ -763,7 +764,8 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
       await startToken(s, alex);
       await v2(s, sam, "/v2/trip", go);
       const key = [...s.kv.data.keys()].find((k) => k.includes(":sent:"))!;
-      expect(s.kv.raw(key)).toEqual({ leftAt: T0, to: { [alexId]: "sent" } });
+      expect(s.kv.raw(key)).toEqual({ leftAt: T0, outcome: "sent" });
+      expect(key.endsWith(`:${alexId}`)).toBe(true);
       expect(s.kv.ttls.get(key)).toBe(4 * 3600);
       if (how === "expired") {
         s.clock.t = T0 + 70 * MIN;
@@ -771,5 +773,144 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
       } else await v2(s, sam, `/v2/trip/${how}`, {});
       expect(s.kv.raw(key)).toBeNull();
     }
+  });
+
+  it("answers a start only once the pushes are sent, with each watcher's result", async () => {
+    const s = setup();
+    const push = new FakePush();
+    s.deps.push = push;
+    const later: Promise<unknown>[] = [];
+    s.deps.background = (task) => void later.push(task); // as in production: ctx.waitUntil
+    const [alex, sam, kim] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"], ["apple-kim", "Kim"]]);
+    const [alexId, kimId] = await Promise.all([alex, kim].map(async (t) => (await v2(s, t, "/v2/me")).body.user.id as string));
+    await startToken(s, alex);
+    const { body } = await v2(s, sam, "/v2/trip", go);
+    expect(push.take()).toHaveLength(1);
+    expect(body.trip.sentTo).toEqual([{ id: alexId, sent: true }, { id: kimId, sent: false, reason: "noDevice" }]);
+    // The same tap again (its answer got lost) says the same, and sends nothing.
+    s.clock.t = T0 + 5;
+    expect((await v2(s, sam, "/v2/trip", go)).body.trip).toMatchObject({ leftAt: T0, sentTo: expect.arrayContaining(body.trip.sentTo) });
+    expect(push.take()).toEqual([]);
+    // An update doesn't wait.
+    s.clock.t = T0 + 2 * MIN;
+    expect((await v2(s, sam, "/v2/trip", { ...drive(30, 35), leftAt: T0 })).body.trip).not.toHaveProperty("sentTo");
+    await Promise.all(later);
+  });
+
+  it("answers anyway if Apple is very slow, and saves the status when it's known", async () => {
+    const { s, push, alex, sam, alexId } = await pair();
+    await startToken(s, alex);
+    const later: Promise<unknown>[] = [];
+    s.deps.background = (task) => void later.push(task);
+    let answerPush!: (r: PushResult) => void;
+    const asked = new Promise<void>((sending) => {
+      push.send = () => { sending(); return new Promise((resolve) => { answerPush = resolve; }); };
+    });
+    vi.useFakeTimers();
+    try {
+      const starting = v2(s, sam, "/v2/trip", go);
+      await asked;
+      await vi.advanceTimersByTimeAsync(START_WAIT_MS);
+      const { status, body } = await starting;
+      expect(status).toBe(200);
+      expect(body.trip).not.toHaveProperty("sentTo");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await seen(s, sam)).not.toHaveProperty("sentTo"); // not known yet, rather than failed
+    answerPush({ status: 200 });
+    await Promise.all(later);
+    expect((await seen(s, sam)).sentTo).toEqual([{ id: alexId, sent: true }]);
+  });
+
+  it("is there on the next GET /v2/trips even though KV remembers a miss", async () => {
+    const { s, alex, sam, alexId } = await pair();
+    await startToken(s, alex);
+    const misses = new Set<string>();
+    const get = s.kv.get.bind(s.kv);
+    vi.spyOn(MemoryKV.prototype, "get").mockImplementation(async (key) => {
+      if (!key.includes(":sent:")) return get(key);
+      const value = misses.has(key) ? null : await get(key);
+      if (value === null) misses.add(key);
+      return value;
+    });
+    await v2(s, sam, "/v2/trip", go);
+    const mine = await seen(s, sam);
+    vi.restoreAllMocks();
+    expect(misses.size).toBe(0); // never read before it was written
+    expect(mine.sentTo).toEqual([{ id: alexId, sent: true }]);
+  });
+
+  it("still answers with the result if saving it fails", async () => {
+    const { s, alex, sam, alexId } = await pair();
+    await startToken(s, alex);
+    const put = s.kv.put.bind(s.kv);
+    vi.spyOn(s.kv, "put").mockImplementation(async (key, value, options) => {
+      if (key.includes(":sent:")) throw new Error("KV put failed");
+      return put(key, value, options);
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { status, body } = await v2(s, sam, "/v2/trip", go);
+    const logged = error.mock.calls.flat().join(" ");
+    vi.restoreAllMocks();
+    expect(status).toBe(200);
+    expect(body.trip.sentTo).toEqual([{ id: alexId, sent: true }]);
+    expect(logged).toContain(`sent status not saved: ${alexId} sent`);
+  });
+
+  it("logs each save: the watcher's id and the result, nothing else", async () => {
+    const { s, alex, sam, alexId } = await pair();
+    await startToken(s, alex);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await v2(s, sam, "/v2/trip", go);
+    const lines = log.mock.calls.flat().filter((l) => String(l).startsWith("sent status"));
+    vi.restoreAllMocks();
+    expect(lines).toEqual([`sent status saved: ${alexId} sent`]);
+  });
+});
+
+describe("Tokens Apple says are gone are deleted", () => {
+  const GONE: PushResult[] = [{ status: 410, reason: "Unregistered" }, { status: 400, reason: "BadDeviceToken" }];
+  const quietly = async (run: () => Promise<unknown>) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    try { await run(); } finally { vi.restoreAllMocks(); }
+  };
+  const holds = (s: Setup, token: string) => [...s.kv.data.values()].some((v) => v.includes(token));
+
+  it.each(GONE)("a start token, from a trip or a test push: $status $reason", async (answer) => {
+    for (const path of ["/v2/trip", "/v2/push/test"]) {
+      const { s, push, alex, sam } = await pair();
+      await startToken(s, alex);
+      push.answers.set(hex("a"), answer);
+      await quietly(() => (path === "/v2/trip" ? v2(s, sam, path, drive(20, 25)) : v2(s, alex, path, {})));
+      expect(push.take()).toHaveLength(1);
+      expect(holds(s, hex("a"))).toBe(false);
+    }
+  });
+
+  it.each(GONE)("an activity's token, from an update or a catch-up: $status $reason", async (answer) => {
+    for (const how of ["update", "catch-up"]) {
+      const { s, push, alex, sam, samId } = await pair();
+      await startToken(s, alex);
+      await v2(s, sam, "/v2/trip", drive(20, 25));
+      push.answers.set(hex("b"), answer);
+      s.clock.t = T0 + 2 * MIN;
+      await quietly(async () => {
+        if (how === "update") await activityToken(s, alex, samId, T0);
+        await v2(s, sam, "/v2/trip", drive(30, 35));
+        if (how === "catch-up") await activityToken(s, alex, samId, T0);
+      });
+      expect(push.take().at(-1)).toMatchObject({ token: hex("b") });
+      expect(holds(s, hex("b"))).toBe(false);
+      expect(holds(s, hex("a"))).toBe(true); // the start token is fine
+    }
+  });
+
+  it("but not for other failures", async () => {
+    const { s, push, alex, sam } = await pair();
+    await startToken(s, alex);
+    push.answers.set(hex("a"), { status: 400, reason: "BadExpirationDate" });
+    await quietly(() => v2(s, sam, "/v2/trip", drive(20, 25)));
+    expect(holds(s, hex("a"))).toBe(true);
   });
 });

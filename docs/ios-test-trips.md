@@ -43,7 +43,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 ## P0 batch, 28 Dec 2026 (deploy the Worker first, then update both phones)
 
 - [ ] **Stationary:** start a drive with Google Maps in front, then sit still for 6 minutes. **Testing → Trip log** (tap "Signed in with Apple as…" five times) has a `recalculated` line at least every 2 minutes, and the watcher's window moves later.
-- [ ] **Who was sent it:** after **Go**, "Sending to \<name\>…" becomes "Sent to \<name\>" within seconds. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
+- [ ] **Who was sent it:** after **Go**, "Sent to \<name\>" is there as soon as the trip is (at worst "Sending to \<name\>…" first). `wrangler tail` has `sent status saved: <id> sent` under `POST /v2/trip`. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
 - [ ] **Your own Live Activity:** the traveller's Lock Screen shows the window, "Sent to \<name\>", **I've arrived** and **End trip**, nothing cut off. Each button ends the trip with the phone locked, and the blue location pill goes.
 - [ ] **Still heading?** Start a short walk and don't go. At the late end of the window the question appears; tapping it ends the trip. (The window stops sliding after 30 minutes standing still, so allow for that.)
 - [ ] **Yes, still going:** let the question appear again. The Live Activity now has three buttons, all readable. Tap **Yes, still going** (once on the notification, once on the Live Activity): the trip carries on, the button goes, and Trip log says "still going: open until …" then "extension sent". The watcher sees no change.

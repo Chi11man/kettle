@@ -1,11 +1,19 @@
 import Foundation
 
-/// The Worker's note of whether one other member has been sent this trip (`sentTo` in `GET /v2/trips`).
+/// The Worker's note of whether one other member has been sent this trip (`sentTo` in the answer to Go, and in
+/// `GET /v2/trips`).
 struct SentTo: Decodable, Hashable, Sendable {
     let id: String
     /// Apple accepted it for at least one of their phones. Not that they've seen it.
     let sent: Bool
     let reason: String?
+
+    /// What's known, with a newer answer laid over it. `GET /v2/trips` can be a minute behind the answer to Go, so
+    /// someone it leaves out keeps what they had, and "sent" is never taken back.
+    static func merged(_ known: [SentTo], with latest: [SentTo]) -> [SentTo] {
+        known.filter { old in old.sent || !latest.contains { $0.id == old.id } }
+            + latest.filter { new in !known.contains { $0.id == new.id && $0.sent } }
+    }
 }
 
 /// Another member of the household, and whether this trip has reached them, for the traveller's screen.
@@ -27,17 +35,17 @@ struct Watcher: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// With no word from the Worker for this long after Go, stop saying "Sending…".
-    static let patience: Double = 60
+    /// When to look again after Go while anyone's status is missing: seconds between looks, 30 in all.
+    static let rechecks: [Double] = [1, 2, 3, 5, 8, 11]
 
-    /// `sentTo`: nil until the Worker has said anything about this trip.
-    static func list(others: [Member], sentTo: [SentTo]?, startedAt: Double, now: Double) -> [Watcher] {
+    /// Someone missing from `sentTo` is still "Sending…": no word from the Worker isn't bad news.
+    static func list(others: [Member], sentTo: [SentTo]) -> [Watcher] {
         others.map { member in
             let status: Status
-            if let answer = sentTo?.first(where: { $0.id == member.id }) {
+            if let answer = sentTo.first(where: { $0.id == member.id }) {
                 status = answer.sent ? .sent : .failed(why(answer.reason))
             } else {
-                status = now - startedAt < patience ? .sending : .failed("no answer from the server yet")
+                status = .sending
             }
             return Watcher(id: member.id, name: member.displayName, status: status)
         }

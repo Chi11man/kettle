@@ -205,6 +205,15 @@ struct TripAPITests {
         #expect(body["etaLate"] as? Double == 1_766_254_740)
     }
 
+    @Test("The answer to Go says who has been sent the trip")
+    func sentToInAnswer() async throws {
+        let json = String(tripJSON.dropLast()) + #","sentTo":[{"id":"u_sam","sent":true}]}"#
+        let worker = FakeWorker(body: #"{"trip":"# + json + "}")
+        let trip = try await worker.api().sendTrip(.start, destinationName: "Home", mode: .walk,
+                                                   window: ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740))
+        #expect(trip.sentTo == [SentTo(id: "u_sam", sent: true, reason: nil)])
+    }
+
     @Test("Only Go starts a trip, and an update to one that's over is refused")
     func startAndEnded() async throws {
         let window = ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740)

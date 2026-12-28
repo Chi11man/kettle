@@ -4,17 +4,25 @@ import Testing
 @Suite("Who has been sent the trip, as the traveller sees it")
 struct WatcherTests {
     let sam = Member(id: "u_sam", displayName: "Sam"), kim = Member(id: "u_kim", displayName: "Kim"), lee = Member(id: "u_lee", displayName: "Lee")
-    func list(_ others: [Member], _ sentTo: [SentTo]?, after seconds: Double = 5) -> [Watcher] {
-        Watcher.list(others: others, sentTo: sentTo, startedAt: 1000, now: 1000 + seconds)
-    }
+    func list(_ others: [Member], _ sentTo: [SentTo]) -> [Watcher] { Watcher.list(others: others, sentTo: sentTo) }
     func sent(_ m: Member) -> SentTo { SentTo(id: m.id, sent: true, reason: nil) }
     func failed(_ m: Member, _ why: String) -> SentTo { SentTo(id: m.id, sent: false, reason: why) }
 
-    @Test("Sending, then sent; never still sending after a minute")
+    @Test("A missing status is Sending…, never Couldn't reach; looked for again for 30 seconds")
     func progress() {
-        #expect(list([sam], nil).map(\.text) == ["Sending to Sam…"])
+        #expect(list([sam], []).map(\.text) == ["Sending to Sam…"])
         #expect(list([sam], [sent(sam)]).map(\.text) == ["Sent to Sam"])
-        #expect(list([sam], nil, after: 61).map(\.text) == ["Couldn't reach Sam: no answer from the server yet"])
+        #expect(list([sam, kim], [sent(sam)]).map(\.status) == [.sent, .sending])
+        #expect(Watcher.rechecks.reduce(0, +) == 30)
+    }
+
+    @Test("A late or stale answer never takes back a sent, or anyone's status by leaving them out")
+    func merging() {
+        #expect(SentTo.merged([], with: [sent(sam)]) == [sent(sam)])
+        #expect(SentTo.merged([sent(sam)], with: []) == [sent(sam)])
+        #expect(SentTo.merged([sent(sam)], with: [failed(sam, "noDevice")]) == [sent(sam)])
+        #expect(SentTo.merged([failed(sam, "refused")], with: [sent(sam)]) == [sent(sam)])
+        #expect(SentTo.merged([sent(sam)], with: [failed(kim, "off")]) == [sent(sam), failed(kim, "off")])
     }
 
     @Test("Why not", arguments: [("noDevice", "no phone registered"), ("off", "notifications off"),

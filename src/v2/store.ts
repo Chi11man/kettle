@@ -25,7 +25,8 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *                                                          as "Running late" for a trip without a train; expires)
  *   v2:hh:<householdId>:ended:<userId> → number           (written only by the cron: the leftAt of an expired trip whose
  *                                                          end the others have been told; expires)
- *   v2:hh:<householdId>:sent:<userId>  → Delivery         (whether each watcher was sent this trip; deleted when it ends)
+ *   v2:hh:<householdId>:sent:<userId>:<watcherId> → SentStatus (whether that watcher was sent this trip; deleted when it
+ *                                                          ends). A key each, so saving one never needs the others read first.
  *   v2:stations                        → Station[]        (expires)
  *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
  *   traveller cancelled can't then write it back as under way.
@@ -133,10 +134,10 @@ export interface ActivityToken {
 /** What happened when the Worker sent someone a trip. "sent": Apple accepted it for a phone of theirs, no more than that. */
 export type SendOutcome = "sent" | "noDevice" | "off" | "refused" | "unavailable";
 
-/** The start of one trip, per watcher (by person id): only the outcome, no tokens or devices. */
-export interface Delivery {
+/** Whether one watcher was sent one trip: only the outcome, no tokens or devices. */
+export interface SentStatus {
   leftAt: number;
-  to: Record<string, SendOutcome>;
+  outcome: SendOutcome;
 }
 
 /** Longer than any trip (6 h, plus 45 min late): iOS itself ends an activity after 8 hours. */
@@ -396,20 +397,27 @@ export class V2Store {
     return this.put(this.endedKey(householdId, userId), leftAt, 2 * ACTIVE_GRACE);
   }
 
-  private sentKey(householdId: string, userId: string): string {
-    return `v2:hh:${householdId}:sent:${userId}`;
+  private sentKey(householdId: string, userId: string, watcherId: string): string {
+    return `v2:hh:${householdId}:sent:${userId}:${watcherId}`;
   }
 
-  delivery(householdId: string, userId: string): Promise<Delivery | null> {
-    return this.getJson<Delivery>(this.sentKey(householdId, userId));
+  /** What's known of who was sent this trip. KV can be up to a minute behind, so an absence proves nothing. */
+  async sentStatuses(trip: V2Trip, watcherIds: string[]): Promise<Map<string, SendOutcome>> {
+    const known = new Map<string, SendOutcome>();
+    await Promise.all(watcherIds.map(async (id) => {
+      const status = await this.getJson<SentStatus>(this.sentKey(trip.householdId, trip.travellerId, id));
+      if (status?.leftAt === trip.leftAt) known.set(id, status.outcome);
+    }));
+    return known;
   }
 
-  saveDelivery(householdId: string, userId: string, value: Delivery, ttl: number): Promise<void> {
-    return this.put(this.sentKey(householdId, userId), value, Math.max(60, ttl));
+  saveSentStatus(trip: V2Trip, watcherId: string, outcome: SendOutcome, ttl: number): Promise<void> {
+    const status: SentStatus = { leftAt: trip.leftAt, outcome };
+    return this.put(this.sentKey(trip.householdId, trip.travellerId, watcherId), status, Math.max(60, ttl));
   }
 
-  deleteDelivery(householdId: string, userId: string): Promise<void> {
-    return this.kv.delete(this.sentKey(householdId, userId));
+  async deleteSentStatuses(householdId: string, userId: string, watcherIds: string[]): Promise<void> {
+    await Promise.all(watcherIds.map((id) => this.kv.delete(this.sentKey(householdId, userId, id))));
   }
 
   stations(): Promise<Station[] | null> {
@@ -430,11 +438,11 @@ export class V2Store {
     return this.put(this.tripKey(trip.householdId, trip.travellerId), trip, ttl);
   }
 
-  async deleteTrip(householdId: string, userId: string): Promise<void> {
+  async deleteTrip(householdId: string, userId: string, watcherIds: string[]): Promise<void> {
     await this.kv.delete(this.tripKey(householdId, userId));
     await this.kv.delete(this.trainKey(householdId, userId));
     await this.kv.delete(this.lateKey(householdId, userId));
     await this.kv.delete(this.endedKey(householdId, userId));
-    await this.deleteDelivery(householdId, userId);
+    await this.deleteSentStatuses(householdId, userId, watcherIds);
   }
 }

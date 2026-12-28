@@ -244,21 +244,27 @@ final class TripController {
     private func updateWatchers() -> Bool {
         var latest: [Watcher] = []
         if let id = current?.id, case .signedIn(let me) = session.phase, let household = me.household {
-            if let answers = session.trips.first(where: { $0.mine == true && $0.leftAt == id })?.sentTo { sentTo = (id, answers) }
+            if let mine = session.trips.first(where: { $0.mine == true && $0.leftAt == id }) { noteSent(mine) }
             latest = Watcher.list(others: household.members.filter { $0.id != me.user.id },
-                                  sentTo: sentTo?.trip == id ? sentTo?.answers : nil, startedAt: id, now: Date().timeIntervalSince1970)
+                                  sentTo: sentTo?.trip == id ? sentTo?.answers ?? [] : [])
         }
         guard latest != watchers else { return false }
         watchers = latest
         return true
     }
 
-    /// Just after Go: the Worker sends the trip on once it has answered this phone, so look a few times, soon.
+    /// Keeps what the Worker says about who has been sent this person's trip.
+    private func noteSent(_ trip: SharedTrip) {
+        guard let answers = trip.sentTo else { return }
+        sentTo = (trip.leftAt, SentTo.merged(sentTo?.trip == trip.leftAt ? sentTo?.answers ?? [] : [], with: answers))
+    }
+
+    /// Just after Go: the answer normally says who has been sent the trip. If anyone's missing, look again for a while.
     private func followSending() {
         guard let id = current?.id else { return }
         updateWatchers()
         Task { [weak self] in
-            for seconds in [1.0, 2, 3, 5, 10, 20, 25] { // 66 s in all: past Watcher.patience
+            for seconds in Watcher.rechecks {
                 guard let self, self.current?.id == id, self.watchers.contains(where: { $0.status == .sending }) else { return }
                 try? await Task.sleep(for: .seconds(seconds))
                 await self.session.refreshTrips()
@@ -303,6 +309,7 @@ final class TripController {
             let window = trip.window(now: now)
             let shared = try await api.sendTrip(.start, destinationName: destination.name, mode: mode, window: window)
             trip.started(leftAt: shared.leftAt, window: window)
+            noteSent(shared)
             store.save(trip)
             phase = .active(trip)
             log.add("started: \(mode.rawValue), \(Self.minutes(seconds)) min to go")
@@ -351,7 +358,9 @@ final class TripController {
                 guard await feed.requestPermission() else { throw TripProblem.noPermission }
                 preciseLocationOff = !feed.isPrecise
             }
-            begin(TrainTrip(try await api.startTrain(choice), finalLeg: choice.finalLeg))
+            let shared = try await api.startTrain(choice)
+            noteSent(shared)
+            begin(TrainTrip(shared, finalLeg: choice.finalLeg))
             await session.refreshTrips()
         } catch {
             phase = .idle
@@ -365,7 +374,9 @@ final class TripController {
         phase = .starting
         lastFinish = nil
         do {
-            begin(TrainTrip(try await api.startReplay(scenario), finalLeg: nil))
+            let shared = try await api.startReplay(scenario)
+            noteSent(shared)
+            begin(TrainTrip(shared, finalLeg: nil))
             await session.refreshTrips()
         } catch {
             phase = .idle

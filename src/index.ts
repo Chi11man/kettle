@@ -95,7 +95,7 @@ export async function everyMinute(env: Env, deps: Deps, wait = (ms: number) => n
 
 export default {
   fetch(request: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
-    // Pushes to the other phones carry on after the traveller's request has been answered.
+    // Updates to the other phones carry on after the traveller's request has been answered.
     return handle(request, env, { ...depsFor(env), background: (task) => ctx.waitUntil(task) });
   },
   scheduled(_controller: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): void {

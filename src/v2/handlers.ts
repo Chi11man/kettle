@@ -7,7 +7,7 @@ import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
-import { forgetActivities, logPushSkipped, notifyTrip, recordDelivery, registerPush, sendTestStart, unregisterPush } from "./push";
+import { forgetActivities, logPushSkipped, notifyTrip, recordSent, registerPush, sendTestStart, sentToList, unregisterPush, type SentTo } from "./push";
 import { INVITE_TTL, MAX_MEMBERS, type Household, type User, type V2Store, type V2Trip } from "./store";
 import { ARRIVED_VISIBLE, capOf, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
 
@@ -180,7 +180,7 @@ async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
   const h = await store.household(user.householdId);
   const members = h?.members ?? [];
   const trip = await currentTrip(store, user.householdId, user.id, deps.now());
-  await store.deleteTrip(user.householdId, user.id);
+  await store.deleteTrip(user.householdId, user.id, members.filter((id) => id !== user.id));
   if (h) {
     h.members = h.members.filter((id) => id !== user.id);
     if (h.members.length) await store.saveHousehold(h);
@@ -198,22 +198,50 @@ async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
 }
 
 /** After the response when the runtime allows (ctx.waitUntil); awaited otherwise (tests). */
-async function inBackground(deps: Deps, task: Promise<void>): Promise<void> {
-  const safe = task.catch((e) => console.error("Push failed:", e instanceof Error ? e.name : "unknown"));
+async function inBackground(deps: Deps, task: Promise<unknown>): Promise<void> {
+  const safe = task.catch(pushFailed);
   if (deps.background) deps.background(safe);
   else await safe;
 }
 
-/** Sends the trip as just saved to the rest of the household's phones. */
-async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<void> {
+const pushFailed = (e: unknown): undefined => void console.error("Push failed:", e instanceof Error ? e.name : "unknown");
+
+/** Sends the trip as just saved to the rest of the household's phones, and notes who was sent it. */
+async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<SentTo[] | undefined> {
   const h = await store.household(trip.householdId);
-  if (!deps.push) {
-    logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
-    if (trip.status !== "enRoute") await store.deleteDelivery(trip.householdId, user.id);
-    else if (h) await recordDelivery(store, trip, deps.now(), h.members.filter((id) => id !== user.id).map((id) => [id, "unavailable"]));
-    return;
+  if (!h) return undefined;
+  if (deps.push) return notifyTrip(store, deps.push, h, user, trip, previous, deps.now());
+  logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
+  const others = h.members.filter((id) => id !== user.id);
+  if (trip.status === "enRoute") return recordSent(store, trip, deps.now(), others.map((id) => [id, "unavailable"]));
+  await store.deleteSentStatuses(h.id, user.id, others);
+  return undefined;
+}
+
+/**
+ * How long a start waits for Apple before it's answered anyway (each push gives up after 5 s). Well inside the
+ * app's 20 s timeout, or a trip that did start would look as if it hadn't.
+ */
+export const START_WAIT_MS = 12_000;
+
+/**
+ * The answer to a POST /v2/trip. A start is sent to the others first, so that the answer can say who was sent it
+ * (`trip.sentTo`). If Apple is very slow, that's left out and the sending carries on. Updates are sent after the answer.
+ */
+async function answerTrip(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, isStart: boolean): Promise<Response> {
+  const telling = tellHousehold(store, deps, user, trip, previous);
+  const answer = publicTrip(trip, user, deps.now());
+  if (!isStart) {
+    await inBackground(deps, telling);
+    return json({ trip: answer });
   }
-  if (h) await inBackground(deps, notifyTrip(store, deps.push, h, user, trip, previous, deps.now()));
+  const safe = telling.catch(pushFailed);
+  deps.background?.(safe); // carries on if this wait runs out, or the phone hangs up
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), START_WAIT_MS); });
+  const sentTo = await Promise.race([safe, tooLong]);
+  clearTimeout(timer);
+  return json({ trip: { ...answer, ...(sentTo ? { sentTo } : {}) } });
 }
 
 // POST /v2/households/leave → { user, household: null }
@@ -261,6 +289,7 @@ function departure(body: Record<string, unknown>, existing: V2Trip | null, desti
 }
 
 // POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip } · 410 if that trip has ended
+//   A start's `trip` also has `sentTo`: who has been sent it.
 //   or, to follow a live train: { destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }
 // Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places. For a
 // train it sends no times either: the Worker works them out, now and every minute.
@@ -280,8 +309,7 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     const leftAt = departure(body, existing, destinationName, mode, now);
     const trip = trainTrip(user, householdId, destinationName, train, lastLeg, service, leftAt, now);
     await followTrain(store, trip, now);
-    await tellHousehold(store, deps, user, trip, existing);
-    return json({ trip: publicTrip(trip, user, now) });
+    return answerTrip(store, deps, user, trip, existing, body.start === true || leftAt === now);
   }
   const etaEarly = parseTime(body.etaEarly, "etaEarly");
   const etaLate = parseTime(body.etaLate, "etaLate");
@@ -316,8 +344,7 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
   // Kept an hour past its hard end, so the cron can tell the others it has ended.
   await store.saveTrip(trip, Math.max(60, expiresAt(trip) - now + 3600));
   await track(store, trip, now);
-  await tellHousehold(store, deps, user, trip, existing);
-  return json({ trip: publicTrip(trip, user, now) });
+  return answerTrip(store, deps, user, trip, existing, body.start === true || leftAt === now);
 };
 
 // POST /v2/trip/extend { leftAt, until } → { ok } · 410 if that trip has ended. "Yes, still going": keeps the trip open
@@ -347,7 +374,7 @@ export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
   if (trip?.status === "enRoute") {
     const cancelled: V2Trip = { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now };
     await store.saveTrip(cancelled, ARRIVED_VISIBLE + 60);
-    await tellHousehold(store, deps, user, cancelled, trip);
+    await inBackground(deps, tellHousehold(store, deps, user, cancelled, trip));
   }
   return json({ ok: true });
 };
@@ -361,17 +388,15 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
   const arrived: V2Trip = { ...trip, status: "arrived", arrivedAt: now, updatedAt: now };
   await store.saveTrip(arrived, ARRIVED_VISIBLE + 60);
-  await tellHousehold(store, deps, user, arrived, trip);
+  await inBackground(deps, tellHousehold(store, deps, user, arrived, trip));
   return json({ ok: true });
 };
 
-/** Who has been sent the caller's own trip: [{ id, sent, reason? }]. undefined: not known yet. */
-async function sentTo(store: V2Store, trip: V2Trip, members: string[]) {
-  const delivery = trip.status === "enRoute" ? await store.delivery(trip.householdId, trip.travellerId) : null;
-  if (delivery?.leftAt !== trip.leftAt) return undefined;
-  return Object.entries(delivery.to)
-    .filter(([id]) => members.includes(id))
-    .map(([id, outcome]) => ({ id, sent: outcome === "sent", ...(outcome === "sent" ? {} : { reason: outcome }) }));
+/** Who has been sent the caller's own trip: [{ id, sent, reason? }]. Someone not in it: not known yet. */
+async function sentTo(store: V2Store, trip: V2Trip, members: string[]): Promise<SentTo[] | undefined> {
+  if (trip.status !== "enRoute") return undefined;
+  const list = sentToList(await store.sentStatuses(trip, members.filter((id) => id !== trip.travellerId)));
+  return list.length ? list : undefined;
 }
 
 // GET /v2/trips → { now, trips }: trips under way in the caller's household (theirs included, marked `mine`, with `sentTo`).
@@ -418,8 +443,7 @@ export const startReplay: V2Handler = async (request, env, deps, store) => {
   const train = replayTrain(scenario, now);
   const trip = trainTrip(user, householdId, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
   await followTrain(store, trip, now);
-  await tellHousehold(store, deps, user, trip, existing);
-  return json({ trip: publicTrip(trip, user, now) });
+  return answerTrip(store, deps, user, trip, existing, true);
 };
 
 // ---- Live Activity push tokens
