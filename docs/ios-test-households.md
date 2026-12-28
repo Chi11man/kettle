@@ -1,4 +1,4 @@
-# Testing households on two phones (needs real phones)
+# Testing groups on two phones (needs real phones)
 
 The app shows as **Two Sugars** on the Home Screen ("Kettle" is the project and the web app).
 
@@ -12,25 +12,25 @@ Everything here needs real iPhones and TestFlight: Sign in with Apple doesn't wo
 
 ## Checklist
 
-Phone A is whoever starts the household, phone B whoever joins.
+Phone A is whoever starts the group, phone B whoever joins.
 
 **Sign in**
 - [ ] A: opening Two Sugars shows three intro screens the first time, then **Sign in with Apple**. Sign in. Apple's sheet asks for your **name only**, not your email (on a first sign-in). You land on **Hi, \<name\>**.
 - [ ] If Apple didn't share a name (you've used Sign in with Apple with this app before), a **Your name** screen appears. Enter a name and tap **Continue**.
 - [ ] Close Two Sugars fully (swipe it away) and reopen it: you're still signed in.
 
-**Start a household and invite**
-- [ ] A: under **Create a household**, keep `Home` and tap **Create household**. After the notifications and Home questions (docs/ios-test-onboarding.md), the screen shows **Home**, with you marked **You**.
-- [ ] A: tap **Invite someone**. You get a code like `K7PQ-M2XD` and an expiry time 48 h away. Tap **Share invite** and send it to B in Messages.
+**Start a group and invite**
+- [ ] A: under **Create a group**, keep `Home` and tap **Create group**. After the notifications and Home questions (docs/ios-test-onboarding.md), the main screen lists **Home** under Groups, marked **Main**. Open it: you're there, marked **You**.
+- [ ] A: in **Home**, tap **Invite someone**. You get a code like `K7PQ-M2XD` and an expiry time 48 h away. Tap **Share invite** and send it to B in Messages.
 
 **Join with the link**
 - [ ] B: install Two Sugars and sign in, so B is on **Hi, \<name\>**.
 - [ ] B: in Messages, tap the link. Safari shows the invite page with the code. Tap **Open in Two Sugars**, then allow it to open.
-- [ ] B: Two Sugars opens with the code **filled in** under Join with an invite code (which comes first), but **not joined yet**. Tap **Join**. After the same questions, B sees Home with both names.
+- [ ] B: Two Sugars opens with the code **filled in** under Join with an invite code (which comes first), but **not joined yet**. Tap **Join**. After the same questions, B has Home, with both names.
 - [ ] A: pull down to refresh, or switch away and back. B is listed.
 
 **Codes and refusals**
-- [ ] A: make another invite. B (already in Home) taps that link: Two Sugars says **You're already in Home** and joins nothing.
+- [ ] A: make another invite. B (already in Home) taps that link and then **Join**: **You're already in that group**.
 - [ ] Re-use the **first** code (on a third Apple Account, or after B leaves): **That invite code isn't valid**. Codes work once.
 - [ ] Typing the code works too: lower case, without the dash, or pasting the whole shared message.
 
@@ -44,7 +44,23 @@ Phone A is whoever starts the household, phone B whoever joins.
 - [ ] **Change name**: the new name shows on the other phone after a refresh.
 - [ ] **Sign out**, then sign in again: you're back in Home.
 - [ ] **Airplane mode**, then open Two Sugars: you see what was there, or **Can't reach Two Sugars** with **Try again**. No crash, and you're not signed out.
-- [ ] Finally, on a **spare Apple Account** if you have one, rather than yours: **Delete account**, then confirm. Two Sugars returns to Sign in with Apple, and that person disappears from the household on the other phone. Leaving with **Leave Home** works the same way, without deleting the account.
+- [ ] Finally, on a **spare Apple Account** if you have one, rather than yours: **Delete account**, then confirm. Two Sugars returns to Sign in with Apple, and that person disappears from every group on the other phone.
+
+**More than one group** (28 Dec 2026; a third person or a spare Apple Account, C, makes this a proper test)
+- [ ] **After the update**, before anything else: each phone still has its old household as its one group, marked **Main**, with the same people and saved places, and no new sign-in.
+- [ ] A: **Create or join a group** → create `Work`. It's listed below Home, without **Main**. Invite C (not B).
+- [ ] An invite link opened by someone already in a group goes to **Create or join** with the code filled in. It still takes a tap on **Join**.
+- [ ] A: **Go somewhere** → a saved place. Beside Go: **Sharing with: Home**. Tap it, tick Work and untick Home, go back: **Sharing with: Work**. **Go**. C gets the trip; B gets nothing: no Live Activity, and nothing under **On the way**.
+- [ ] A: end it, and start again to the same place: it says **Sharing with: Work**. Another place, or a searched address, says **Home**.
+- [ ] Untick everything: **Choose a group** in amber, and **Go** is off.
+- [ ] A shares a trip with both. B sees no sign of Work or C anywhere. A sees **Sent to** once for each person.
+- [ ] Someone in **both** groups gets one Live Activity and one alert.
+- [ ] A, during that trip: open Work → **Leave Work**. It says the trip carries on. C's Live Activity goes at once; B's stays and still updates.
+- [ ] B, during a trip from A shared only with Home: **Leave Home**. It goes from B's Lock Screen, and A's next update doesn't bring it back.
+- [ ] Sharing with one group only, leave it during the trip: it says the trip will end, and it does, on both phones.
+- [ ] **Make this my main group**: the **Main** mark moves on that phone and nobody else's. Leaving the main group with two others left asks which is main next.
+- [ ] **Change the group's name**: the others see it after a refresh.
+- [ ] A sixth group: **You can be in at most 5 groups**.
 
 ## If something fails
 

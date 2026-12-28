@@ -11,7 +11,7 @@ This file covers the current version: no native app. The native iOS app is under
 
 ## Household config
 
-Everything household-specific lives in the gitignored `config.local.json` (see `config.example.json`): Worker name and URL, KV namespace id, traveller ids, whether `/status` is public. `npm run configure` (run by `npm run dev` and `npm run deploy`) writes the gitignored `wrangler.toml` from `wrangler.template.toml`, and `widgets/kettle-scriptable.local.js` with the Worker URL. The Worker reads traveller ids from the `TRAVELLERS` var (`src/travellers.ts`); the web app gets them from `GET /go/config.json`. **Never put real names, URLs, addresses or coordinates in committed files**: use the placeholders (Alex, Sam, `<your-subdomain>`, Reading examples).
+Everything household-specific lives in the gitignored `config.local.json` (see `config.example.json`): Worker name and URL, KV namespace id, groups database id, traveller ids, whether `/status` is public. `npm run configure` (run by `npm run dev` and `npm run deploy`) writes the gitignored `wrangler.toml` from `wrangler.template.toml`, and `widgets/kettle-scriptable.local.js` with the Worker URL. The Worker reads traveller ids from the `TRAVELLERS` var (`src/travellers.ts`); the web app gets them from `GET /go/config.json`. **Never put real names, URLs, addresses or coordinates in committed files**: use the placeholders (Alex, Sam, `<your-subdomain>`, Reading examples).
 
 ---
 
@@ -95,9 +95,9 @@ Writes need `Authorization: Bearer <HOUSEHOLD_TOKEN>` unless stated otherwise. A
 
 The widget can't hold a secret. Default: `GET /status` is unauthenticated with minimal fields (first name, destination display name, times, status), rate-limited, `Cache-Control: max-age=60`. Switchable with `statusPublic` in `config.local.json` (the `STATUS_PUBLIC` var). When false, it needs the Bearer token. Explain this trade-off to the user.
 
-## v2: households (for the native app)
+## v2: groups (for the native app)
 
-`src/v2/`: Sign in with Apple (identity tokens verified in the Worker: RS256 against Apple's keys, issuer, audience = `APPLE_CLIENT_IDS`, expiry, single-use nonce), per-person session tokens (`kt2_…`, only hashes stored), households with single-use invite codes, household-scoped trips (times only, no coordinates). Endpoints, separation rules, live tests and the v1 → households migration plan: `docs/households.md`. **Rules:** a request's household always comes from the caller's account, never from the request; v2 keys live under `v2:`; v1 endpoints stay unchanged until the app replaces them.
+`src/v2/`: Sign in with Apple (identity tokens verified in the Worker: RS256 against Apple's keys, issuer, audience = `APPLE_CLIENT_IDS`, expiry, single-use nonce), per-person session tokens (`kt2_…`, only hashes stored), groups with single-use invite codes (a person can be in 5), and one trip per person, shared only with the groups picked at its start (times only, no coordinates). Endpoints, separation rules, the groups database (D1) and how to set it up, live tests and the v1 migration plan: `docs/households.md`. **Rules:** a group id in a request counts only if D1 says the caller is in that group, otherwise the whole request is refused; check membership in D1 before every push, trip read and activity registration, and share nothing if it can't be reached; watchers are never told anything about groups; membership is never read from KV; v2 keys live under `v2:`; v1 endpoints stay unchanged until the app replaces them.
 
 v2 trains (M5): `docs/households.md` → Trains. The cron makes one request per service, writes live data beside the trip and never into it, and never starts a Live Activity. Replay mode (`trainReplay`, off by default) plays `fixtures/rtt`. Realtime Trains data is for personal use only: a public release needs a commercial licence.
 

@@ -84,7 +84,7 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 - [ ] **Watcher's app swiped away** before the traveller sets off: the Live Activity still starts, and still updates (iOS briefly wakes the app to send the activity's token). If it starts but **never updates**, note it: that's the one case the design can't cover without the app (`wrangler tail` says `activity started, no update token`). Opening the app sends the token, and the Worker catches up at once.
 - [ ] **Watcher offline at the end** (airplane mode when the traveller arrives, then back on): the activity may stay. Open Two Sugars: it ends itself within a moment (the app checks the trips).
 - [ ] **Sign out on the watcher** mid-trip: its Live Activity goes at once, and the traveller's next update doesn't bring it back.
-- [ ] **Traveller leaves the household** mid-trip: the watcher's Live Activity goes at once.
+- [ ] **Traveller leaves the group** mid-trip: the watcher's Live Activity goes at once.
 
 ## What to send back
 

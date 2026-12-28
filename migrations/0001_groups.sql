@@ -1,5 +1,5 @@
 -- Who is in which group (src/v2/groups.ts). This database is the only truth about membership.
--- Ids only: names of people, sessions, push tokens and trips stay in KV.
+-- People appear as ids only: their names, sessions, push tokens and trips stay in KV.
 
 -- Someone whose membership is kept here. No row, but an old household in KV: not moved over yet (scripts/move-groups.mjs).
 CREATE TABLE people (

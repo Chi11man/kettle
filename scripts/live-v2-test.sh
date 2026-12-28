@@ -1,5 +1,5 @@
 #!/bin/bash
-# Live checks for the v2 (households) API against a deployed Worker. Read-only: it creates nothing.
+# Live checks for the v2 (groups) API against a deployed Worker. Read-only: it creates nothing.
 # Usage: scripts/live-v2-test.sh https://kettle.<your-subdomain>.workers.dev
 # A real sign-in needs an identity token from the iOS app, so this checks everything up to that point:
 # v1 still answers, v2 refuses missing/forged credentials, the Worker reaches Apple's key server,
@@ -24,6 +24,8 @@ check "GET /status has trips" true "$(body | jq 'has("trips")')"
 echo "2. v2 needs a per-person token"
 check "GET /v2/me without a token → 401" 401 "$(code "$URL/v2/me")"
 check "GET /v2/trips with a made-up token → 401" 401 "$(code -H 'Authorization: Bearer kt2_madeup' "$URL/v2/trips")"
+check "POST /v2/groups with a made-up token → 401 (404: this Worker is from before groups)" 401 "$(code -X POST -H 'Authorization: Bearer kt2_madeup' -H 'content-type: application/json' --data '{"name":"Test"}' "$URL/v2/groups")"
+check "POST /v2/groups/trip with a made-up token → 401" 401 "$(code -X POST -H 'Authorization: Bearer kt2_madeup' -H 'content-type: application/json' --data '{}' "$URL/v2/groups/trip")"
 check "POST /v2/households/join with a made-up token → 401" 401 "$(code -X POST -H 'Authorization: Bearer kt2_madeup' -H 'content-type: application/json' --data '{"code":"ABCD-EFGH"}' "$URL/v2/households/join")"
 
 echo "3. Sign in with Apple refuses bad tokens"

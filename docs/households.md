@@ -1,6 +1,6 @@
-# Households (v2 API)
+# Groups (v2 API)
 
-The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sign in with Apple**, a **per-person token** for each device, and **households** that people join with an invite code. Each household's data is kept apart from every other's. The v1 endpoints (`/trip`, `/status`, `/owntracks`, `/places`, `/go`…) are unchanged and keep working with the household token until the native app replaces them.
+The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sign in with Apple**, a **per-person token** for each device, and **groups** (called households until 28 Dec 2026) that people join with an invite code. A trip reaches only the groups its traveller picks. The v1 endpoints (`/trip`, `/status`, `/owntracks`, `/places`, `/go`…) are unchanged and keep working with the household token until the native app replaces them.
 
 ## How it works
 
@@ -11,11 +11,14 @@ The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sig
   - the expiry
   - the nonce: the app puts `SHA-256(hex)` of a random nonce in the Apple request, then sends the raw nonce to the Worker. Each nonce works once, so a captured token can't be replayed.
 - **Per-person tokens.** Sign-in returns a session token, `kt2_…`, kept in the app's Keychain and sent as `Authorization: Bearer kt2_…`. One per device, up to 10 per person. Signing out ends that device's session only.
-- **Households.** Someone creates one and invites people with a single-use code like `K7PQ-M2XD` (valid 48 h). A person is in one household at a time; a household holds up to 10 people.
-- **Separation.** Every v2 request finds the caller's household from their own account, never from the request. Trips are stored under their household's id, and nothing lists keys, so no request can read or write another household's data. Tests cover a second household trying to reach the first.
-- **Trips.** The phone works out the ETA with MapKit and sends only times (`etaEarly`, `etaLate`), never places or coordinates. Others in the household see the trip in `GET /v2/trips`.
-- **Live Activities.** When someone sets off, the Worker starts a Live Activity on the *other* members' phones by APNs push-to-start, updates it when the window changes, and ends it on arrival (it stays 5 minutes) or cancel (it goes at once). See *Live Activity pushes* below.
-- **Privacy.** KV stores no Apple user id (only its SHA-256), no session tokens (only their SHA-256), no email and no coordinates. It does keep each phone's APNs tokens, under its owner, so it can push to them. `POST /v2/me/delete` deletes the account, its sessions, its push tokens and its trip.
+- **Groups.** Someone creates one and invites people with a single-use code like `K7PQ-M2XD` (valid 48 h, or until whoever made it leaves). A person can be in 5 groups, and a group holds 10 people. One of a person's groups is their main one, which only they see. Any member can rename a group.
+- **Who sees a trip.** One trip per person, shared with the groups picked at the start and no others. Someone sees it only if they and the traveller are both in one of those groups **now**. That's looked up in the groups database before every push, every trip list and every Live Activity registration, so leaving takes effect at the next one. Someone in two of the groups gets one Live Activity, one set of alerts and one "Sent to" line.
+- **What watchers don't learn.** Nothing they're sent mentions groups: not which ones the traveller is in or picked, nor who else is in them. If a trip isn't shared with someone, every answer they get is the same as if there were no trip.
+- **Group ids in requests** count only if the caller is in that group. Anything else is refused whole, never partly applied. Only a trip's start names groups, so an update can't change who sees it.
+- **Leaving during a trip** stops sharing it with that group and takes it off those phones at once. It carries on for any other groups picked; if there are none, it ends. Rejoining doesn't bring it back.
+- **Trips.** The phone works out the ETA with MapKit and sends only times (`etaEarly`, `etaLate`), never places or coordinates. The people it's shared with see it in `GET /v2/trips`.
+- **Live Activities.** When someone sets off, the Worker starts a Live Activity on the phones of the people it's shared with, by APNs push-to-start, updates it when the window changes, and ends it on arrival (it stays 5 minutes) or cancel (it goes at once). See *Live Activity pushes* below.
+- **Privacy.** The groups database holds each group's name and creator, who is in it and in what order they joined (so that a group whose creator leaves can pass to its longest-standing member), each person's main group, and open invites. People appear there as ids, never names. KV stores no Apple user id (only its SHA-256), no session tokens (only their SHA-256), no email and no coordinates. It does keep each phone's APNs tokens, under its owner, so it can push to them. `POST /v2/me/delete` deletes the account, its memberships, its sessions, its push tokens and its trip.
 
 ## Endpoints
 
@@ -23,41 +26,84 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `POST /v2/auth/apple` | `{ identityToken, nonce, displayName? }` (`displayName` is required the first time) | `{ token, user, household }` · 401 `{ error, reason }` · 429 |
+| `POST /v2/auth/apple` | `{ identityToken, nonce, displayName? }` (`displayName` is required the first time) | as `GET /v2/me`, with `token` · 401 `{ error, reason }` · 429 |
 | `POST /v2/auth/signout` | | `{ ok }` |
-| `GET /v2/me` | | `{ user: { id, displayName }, household: { id, name, members: [{ id, displayName }] } \| null }` |
+| `GET /v2/me` | | `{ user: { id, displayName }, groups: [{ id, name, isMain, members: [{ id, displayName }] }], household }` (`household` is for old app builds: see below) |
 | `POST /v2/me` | `{ displayName }` | as `GET /v2/me` |
-| `POST /v2/me/delete` | | `{ ok }`: leaves the household and deletes the account |
-| `POST /v2/households` | `{ name }` | as `GET /v2/me` · 409 if already in one |
-| `POST /v2/households/invites` | | `{ code, expiresAt }` |
-| `POST /v2/households/join` | `{ code }` (case, spaces and dashes don't matter) | as `GET /v2/me` · 404 invalid or expired · 409 · 429 |
-| `POST /v2/households/leave` | | as `GET /v2/me` (an empty household is deleted) |
-| `POST /v2/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText?, start: true }` to start, or with `leftAt` instead of `start` to update that trip | `{ trip }`, with `trip.sentTo` (as in `GET /v2/trips`) in the answer to a start · 410 if the trip being updated is over, or with neither `start` nor `leftAt` |
-| `POST /v2/trip` (a train) | `{ destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds?, start: true }` | `{ trip }`: the Worker follows the train from here · 404 / 409 with the reason if it can't |
+| `POST /v2/me/delete` | | `{ ok }`: leaves every group and deletes the account |
+| `POST /v2/groups` | `{ name }` | as `GET /v2/me` · 409 if already in 5 |
+| `POST /v2/groups/rename` | `{ groupId, name }` | as `GET /v2/me` · 403 if not in that group (the same for every `groupId`) |
+| `POST /v2/groups/invites` | `{ groupId }` | `{ code, expiresAt }` · 409 if it's full |
+| `POST /v2/groups/join` | `{ code }` (case, spaces and dashes don't matter) | as `GET /v2/me` · 404 invalid or expired · 409 already in it, it's full, or already in 5 · 429 |
+| `POST /v2/groups/leave` | `{ groupId, newMainId? }`: `newMainId` is needed when leaving the main group with more than one other left | as `GET /v2/me` (an empty group is deleted) |
+| `POST /v2/groups/main` | `{ groupId }` | as `GET /v2/me` |
+| `POST /v2/groups/trip` | `{ destinationName, mode, etaEarly, etaLate, statusText?, start: true, groupIds }` to start, or with `leftAt` instead of `start` and `groupIds` to update that trip | `{ trip }`, with `trip.groupIds`, and `trip.sentTo` (as in `GET /v2/trips`) in the answer to a start · 403 if any of the groups isn't the caller's · 410 if the trip being updated is over |
+| `POST /v2/groups/trip` (a train) | `{ destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds?, start: true, groupIds }` | `{ trip }`: the Worker follows the train from here · 404 / 409 with the reason if it can't |
 | `GET /v2/trains/stations` | | `{ stations: [{ crs, name }] }` (kept 7 days) |
 | `GET /v2/trains/departures?from=XXX` | | `{ departures: [{ serviceId, runDate, destination, scheduled, expected, platform, cancelled, statusText }] }` |
 | `GET /v2/trains/calls?serviceId=…&runDate=…&from=XXX` | | `{ calls: [{ crs, name, scheduled, expected, platform, cancelled }] }`: the stops after `from` |
 | `POST /v2/debug/replay` | `{ scenario }`: `on-time`, `delayed`, `platform-change`, `cancelled`, `part-cancelled` or `overdue` | `{ trip }`: a made-up train as your trip · 404 unless `trainReplay` is on |
 | `POST /v2/trip/extend` | `{ leftAt, until }` | `{ ok }`: the trip stays open until then, up to its cap · 410 if it's over |
-| `POST /v2/trip/cancel` | | `{ ok }` (shown as cancelled for 10 min) |
-| `POST /v2/trip/arrived` | | `{ ok }` (shown as arrived for 10 min) |
+| `POST /v2/trip/cancel` | `{ leftAt }` | `{ ok }` (shown as cancelled for 10 min). Does nothing if that trip isn't the one under way |
+| `POST /v2/trip/arrived` | `{ leftAt }` | `{ ok }` (shown as arrived for 10 min) · 404 if that trip isn't the one under way |
 | `GET /join/<code>` | (public, no token) | the invite link's page: the code and an **Open in Two Sugars** button (`<bundle id>://join?code=…`). It never looks the code up. |
-| `POST /v2/push/register` | `{ deviceId, env, kind: "start", token }` (`token: null`: Live Activities are off on this phone) or `{ deviceId, env, kind: "activity", token, travellerId, leftAt }` | `{ ok }` · 403 if `travellerId` isn't another member of your household |
+| `POST /v2/push/register` | `{ deviceId, env, kind: "start", token }` (`token: null`: Live Activities are off on this phone) or `{ deviceId, env, kind: "activity", token, travellerId, leftAt }` | `{ ok }` · 403 if `travellerId` isn't someone you share a group with |
 | `POST /v2/push/unregister` | `{ deviceId }` | `{ ok }`: this phone gets no more Live Activities (the app calls it on sign-out) |
 | `POST /v2/push/test` | `{}` | `{ sent, results: [{ device, token: "…abcd", env, status, reason?, apnsId? }] }`: a test push-to-start (travellerId `test`) to the caller's **own** phones; 503 naming the missing settings if APNs isn't configured |
-| `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine, sentTo? }] }`. `sentTo` is only on your own trip: `[{ id, sent, reason? }]`, reason `noDevice`, `off`, `refused` or `unavailable` |
+| `GET /v2/trips` | | `{ now, trips: [{ travellerId, traveller, destinationName, mode, leftAt, etaEarly, etaLate, window, leftText, status, statusText, updatedAt, mine, groupIds?, sentTo? }] }`. `groupIds` and `sentTo` are only on your own trip. `sentTo` is `[{ id, sent, reason? }]`, reason `noDevice`, `off`, `refused` or `unavailable` |
 
 A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks for a name and resends the same identity token and nonce (the nonce isn't used up by that answer).
 
 `status` is `enRoute`, `late` (past `etaLate`), `arrived` or `cancelled`. Arrived and cancelled trips show for 10 min; a trip nobody ended shows as cancelled, "Trip ended", for 10 min after its hard end. The phone sends a trip only when its window changes, so `updatedAt` is the last change, not the last sign of life.
 
-**Only Go starts a trip.** The app sends `start: true` once, and every update names the trip by its `leftAt`. An update for a trip that has arrived, ended or expired gets 410 and the phone drops the trip, so a phone still following an old trip can't bring it back. (A trip under 5 minutes old that KV hasn't shown yet is accepted.) A request with neither field, from an app build before 28 Dec 2026, gets 410 "Please update the app": that path is how the ghost trip got in.
+**Only Go starts a trip.** The app sends `start: true` once, and every update names the trip by its `leftAt`. An update for a trip that has arrived, ended or expired gets 410 and the phone drops the trip, so a phone still following an old trip can't bring it back. (If the trip is under 5 minutes old and KV hasn't shown it yet, the answer is 503 and the phone tries again.) A request with neither field gets 410 "Please update the app": that path is how the ghost trip got in.
 
 **Hard end** (`expiryTime` in `src/tripMath.ts`, `TripMath.expiry` in the app, both held to `fixtures/trip-math.json`): 45 min after `etaLate`, but never past a safety cap: twice the first journey time plus an hour, at least 4 h and at most 12 h after the start (always 12 h for a train). The first journey time is from the start to the middle of the first window; the cap is fixed then. **Yes, still going** (on the "Still heading to …?" notification, and on the traveller's Live Activity while that question is open) keeps the trip open for the journey time left plus 45 minutes, up to the cap. The window doesn't change, so the others see nothing new. The question comes back when the traveller should have arrived. The cron then sends the others one silent `end`, "Trip ended".
 
-**Who was sent it.** The Worker sends the start pushes before it answers `POST /v2/trip`, and the answer says, per watcher, `sent` (Apple answered 200 for at least one of their phones) or why not. If Apple takes over 12 seconds, the answer leaves `sentTo` out and the sending carries on. Each watcher's status is also saved, in `v2:hh:…:sent:<traveller>:<watcher>`, for `GET /v2/trips`; it's shown only to the traveller and deleted when the trip ends. KV can be a minute behind, so a start writes these without reading them first, and a missing status means "not known yet": the app says "Sending…" and looks again for 30 seconds. Someone with no status and no registered phone (they joined mid-trip, say) is reported as `noDevice` at once, without saving it. The app keeps the answer to Go, and a later read never takes back a "sent". `sent` says nothing about whether anyone saw it. Each save is logged as `sent status saved: <watcher id> <result>`.
+**Who was sent it.** The Worker sends the start pushes before it answers a start, and the answer says, per watcher, `sent` (Apple answered 200 for at least one of their phones) or why not. If Apple takes over 12 seconds, the answer leaves `sentTo` out and the sending carries on. Each watcher's status is also saved, in `v2:sent:<traveller>:<watcher>`, for `GET /v2/trips`; it's shown only to the traveller and deleted when the trip ends. KV can be a minute behind, so a start writes these without reading them first, and a missing status means "not known yet": the app says "Sending…" and looks again for 30 seconds. Someone with no status and no registered phone (they joined mid-trip, say) is reported as `noDevice` at once, without saving it. The app keeps the answer to Go, and a later read never takes back a "sent". `sent` says nothing about whether anyone saw it. Each save is logged as `sent status saved: <watcher id> <result>`.
 
 Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
+
+### Old app builds
+
+App builds from before groups use `POST /v2/households`, `/invites`, `/join` and `/leave`, and `POST /v2/trip`. Those still work, but only for the person's **original household**: the one they were in when the groups database was set up, or made or joined with an old build. A trip from an old build goes to that household and nobody else; if the person has left it, the trip is refused. This, and the `original_group_id` column, go once every phone is updated.
+
+## Groups database
+
+A Cloudflare **D1** database, `kettle-groups`, bound as `GROUPS`. The tables and limits are in `migrations/0001_groups.sql`, the code in `src/v2/groups.ts`. Trips, tokens and sessions stay in KV.
+
+- **D1 rather than KV**, because KV can be a minute out of date, and two changes to one record at once can lose one of them. Leave **read replication off** (it's off unless you turn it on): then every read sees the last change.
+- Each create, join, leave and change of main group is one transaction: all of it happens, or none. The limits of 5 and 10 are enforced inside it.
+- **If the database can't be reached, nothing is shared:** no push goes out and `GET /v2/trips` answers 503. No trip is ended and nobody is taken to have left. The phone's next update, or the cron's next minute, tries again.
+
+### Setting it up, and moving existing households over
+
+Do this **before** deploying a Worker that has groups, while nobody is travelling. From the first `groups:move` until the deploy, nobody should join or leave a household.
+
+```sh
+npx wrangler d1 create kettle-groups --location weur --update-config false
+```
+Prints a `database_id`. Put it in `config.local.json` (gitignored) as `"groupsDatabaseId": "…"`. **Check:** `npx wrangler d1 list` shows `kettle-groups`.
+
+```sh
+npm run groups:schema
+```
+Creates the tables; answer yes. **Check:** it ends with `0001_groups.sql ✅`. Running it again says there are no migrations to apply.
+
+```sh
+npm run groups:move -- --check
+npm run groups:move
+```
+The first only counts: check that the number of people and households is what you expect. The second copies them, so each household becomes its members' first and main group. It reads KV and never writes to it. **Check:** it ends with `Everyone is in the groups database`. Running it again says `Still to move: 0`, and never changes anyone already moved, whatever they've done since. (New setups have nobody to move, and can skip it.)
+
+```sh
+npm run deploy
+scripts/live-v2-test.sh "$KETTLE_URL"
+npm run groups:move -- --check
+```
+**Check:** all the live tests pass, and still to move is 0. Then open the app on each phone: the same household, the same people, no new sign-in. If someone had been missed, they'd see "Can't check your groups right now", and `npm run groups:move` fixes it.
+
+**Undo:** `npx wrangler rollback` puts the previous Worker back. It uses the old KV records, which are as they were on the day of the move, so any groups made since don't exist for it, and it can't see trips started since. Phones need the previous TestFlight build. Nobody should join or leave while it's undone. Deploying again picks up the groups database where it was.
 
 ## Trains
 
@@ -67,7 +113,7 @@ Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 
 - **Window:** from the expected arrival to a margin after it: 2 minutes plus a fifth of the delay, at most 10 minutes. A final leg (`lastLegSeconds`) moves both ends. This maths is only in the Worker, so it isn't in `fixtures/trip-math.json`.
 - **Status line:** `On time` or `5 min late`, then the **arrival** platform when it's known (`5 min late · Platform 3`). Amber from 3 minutes late. A new platform, or turning late, is a high-priority push; a minute's drift is a routine one.
 - **Endings:** the train's actual arrival (or 10 minutes after it was expected, if no arrival is ever reported). With a final leg, the trip carries on as `Train in at …` until the phone arrives. `Cancelled`, `Train now ends at …` or `Not stopping at …` ends the trip, with an alert and the default sound on the others' phones. The message stays on the Lock Screen for 5 minutes, or until the traveller sets off again.
-- **Storage:** the cron writes the live train beside the trip (`v2:hh:…:train:…`), never into it, so a poll can't undo a cancel.
+- **Storage:** the cron writes the live train beside the trip (`v2:train:…`), never into it, so a poll can't undo a cancel.
 - **Replay** (testing): `"trainReplay": true` in `config.local.json`, then deploy. It plays `fixtures/rtt/*.json` through a real trip, 6 times faster than the clock. It's off by default, and makes no Realtime Trains requests.
 
 **Licence:** Realtime Trains data is free for **personal use only**. Any public release needs their commercial licence first (or another feed, such as National Rail's).
@@ -76,7 +122,7 @@ Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 
 
 `src/v2/push.ts` and `src/v2/apns.ts`. Each phone registers, under the signed-in person: its **push-to-start token** (`kind: "start"`), and each running Live Activity's own **token** (`kind: "activity"`, with whose trip it shows and that trip's `leftAt`). `deviceId` is a random id the app makes on first launch; `env` is `production` for TestFlight and App Store builds, `development` for builds from Xcode, and picks the APNs host.
 
-On every trip change (`POST /v2/trip`, `/cancel`, `/arrived`, or leaving the household mid-trip), for each **other** member of the traveller's household, for each of their phones:
+On every trip change (a start or update, `/cancel`, `/arrived`, or leaving a group mid-trip), for each person it's shared with, for each of their phones:
 
 | Trip | That phone has… | Push |
 |---|---|---|
@@ -85,8 +131,9 @@ On every trip change (`POST /v2/trip`, `/cancel`, `/arrived`, or leaving the hou
 | en route | an activity started, token not yet reported | nothing yet: when the phone reports the token, the Worker sends the missed `update` (or `end`, if the trip finished meanwhile) |
 | arrived / cancelled | the activity's token | `end`, dismissed after 5 min (arrived) or at once (cancelled by the traveller). When the train itself was cancelled or cut short: an alert with sound, and dismissed after 5 min |
 | any | an activity for this traveller's *earlier* trip | `end` it at once first |
+| no longer shared with them (someone left the group, or a new trip has other groups) | an activity for it | `end` at once, saying nothing about any new trip |
 
-Every push carries `stale-date` = the middle of the window, where the ring's countdown ends: iOS redraws the activity then, which turns the ring's countdown into "Now" without a push. (It can redraw itself only once, so past the window's end it turns amber, "Running late", at the next push or redraw rather than by itself. The cron sends that push for every kind of trip: one `update` at priority 5 when the window has passed with no arrival, not repeated unless the window changes and that one passes too.) For this the Worker keeps two small things, which expire by themselves: `v2:active`, a list of trips under way (household id, person id, expiry), and the window end already announced (for a train, `lateToldFor` in its live data; for the rest, `v2:hh:…:late:…`). A trip that ended early carries a `headline` (`Trip cancelled`, `Train cancelled`, `Train changed`, `Trip ended`) shown in place of the window, with `Trip ended` as the status. Recipients come from the household's member list only: never the traveller, never another household. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. An `end` that can't reach Apple is tried once more. Every push is logged with its status, reason and `apns-id`, and only the last 4 characters of the token. Failures never fail the traveller's request. The Worker's "started" mark and the phone's token are separate KV keys, so neither write can erase the other. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
+Every push carries `stale-date` = the middle of the window, where the ring's countdown ends: iOS redraws the activity then, which turns the ring's countdown into "Now" without a push. (It can redraw itself only once, so past the window's end it turns amber, "Running late", at the next push or redraw rather than by itself. The cron sends that push for every kind of trip: one `update` at priority 5 when the window has passed with no arrival, not repeated unless the window changes and that one passes too.) For this the Worker keeps two small things, which expire by themselves: `v2:under-way`, a list of trips under way (person id, expiry), and the window end already announced (for a train, `lateToldFor` in its live data; for the rest, `v2:late:…`). A trip that ended early carries a `headline` (`Trip cancelled`, `Train cancelled`, `Train changed`, `Trip ended`) shown in place of the window, with `Trip ended` as the status. Recipients come from the groups database only, checked just before sending: never the traveller, never anyone outside the trip's groups. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. An `end` that can't reach Apple is tried once more. Every push is logged with its status, reason and `apns-id`, and only the last 4 characters of the token. Failures never fail the traveller's request. The Worker's "started" mark and the phone's token are separate KV keys, so neither write can erase the other. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
 
 Secrets: `APNS_KEY_P8` (the whole `.p8`) and `APNS_KEY_ID`, from an APNs key (developer.apple.com → Keys, with Apple Push Notifications service). The team id is the existing `APPLE_TEAM_ID`; the topic is the first `appleClientIds` bundle id. Without them, trips work and no pushes are sent.
 
@@ -122,7 +169,7 @@ curl -s -X POST "$KETTLE_URL/v2/auth/apple" -H 'content-type: application/json' 
 curl -s "$KETTLE_URL/status"                                                      # v1, unchanged
 ```
 
-Once the app can sign in, the full flow is: sign in on each phone → the first person creates the household → **Invite** → the other enters the code → a trip on one phone appears in `GET /v2/trips` on the other.
+Once the app can sign in, the full flow is: sign in on each phone → the first person creates the group → **Invite** → the other enters the code → a trip on one phone appears in `GET /v2/trips` on the other.
 
 ## Moving from v1 to households
 
@@ -151,13 +198,14 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 `Kettle/App` and `Kettle/Core` (docs/ios-build.md):
 
 - **Sign in with Apple** asks for the name only. The app makes a random nonce, gives Apple its SHA-256 and the Worker the raw nonce. The `kt2_…` token goes in the Keychain (after first unlock, this device only, not in backups).
-- **Getting started** (`Kettle/Core/Onboarding.swift` decides which screen comes next): three intro screens → sign in → create a household or join one → notifications → Home → the main screen, with a one-line tip until the first trip. The next screen depends on how things are, not on the one before, so closing the app half-way or arriving by an invite link is fine. Notifications and Home can be skipped with **Not now**, and are offered once: the main screen then has a row to turn notifications on, and Saved places has Home. iOS is asked about notifications only from that screen or row, and about location only when a trip starts (or for "my current location" when saving a place). Someone who refuses location is told why it's needed, with a button to Settings. What's been shown is kept on the phone. On-phone tests: [ios-test-onboarding.md](ios-test-onboarding.md).
-- **No household yet**: create one, or join with a code or a pasted link or message. **In a household**: members (pull to refresh, and refreshed whenever the app comes back), **Invite someone** (code, expiry, Share). **Account**: change name, leave, sign out, delete account.
-- **Invite links** go to the Worker's `/join/<code>` page; its button opens the app (custom URL scheme = bundle id), which fills in the code. Joining always takes a tap on **Join**, so a link alone can't put anyone in a household. Universal Links (opening the app straight from the link) need an Associated Domains capability and a domain of our own: later.
+- **Getting started** (`Kettle/Core/Onboarding.swift` decides which screen comes next): three intro screens → sign in → create a group or join one → notifications → Home → the main screen, with a one-line tip until the first trip. The next screen depends on how things are, not on the one before, so closing the app half-way or arriving by an invite link is fine. Notifications and Home can be skipped with **Not now**, and are offered once: the main screen then has a row to turn notifications on, and Saved places has Home. iOS is asked about notifications only from that screen or row, and about location only when a trip starts (or for "my current location" when saving a place). Someone who refuses location is told why it's needed, with a button to Settings. What's been shown is kept on the phone. On-phone tests: [ios-test-onboarding.md](ios-test-onboarding.md).
+- **In no group yet**: create one, or join with a code or a pasted link or message. **In a group**: the main screen lists the groups; each opens to its members, **Invite someone** (code, expiry, Share), its name, **Make this my main group** and **Leave**. **Create or join a group** adds another. **Account**: change name, sign out, delete account.
+- **Sharing** (`Kettle/Core/Sharing.swift`): the New trip screen shows **Sharing with: …** beside **Go**. It starts with the groups last picked for that saved place, or the main group if none ever were (always, for a searched address or a train with no last leg). A group the person has left is dropped and nothing takes its place, so if none are left, **Go** stays off until they pick. The choices are in `sharing.json` on the phone, and sent nowhere.
+- **Invite links** go to the Worker's `/join/<code>` page; its button opens the app (custom URL scheme = bundle id), which fills in the code. Joining always takes a tap on **Join**, so a link alone can't put anyone in a group. Universal Links (opening the app straight from the link) need an Associated Domains capability and a domain of our own: later.
 - **Saved places** live in a file on the phone and nowhere else: name, emoji, address, usual mode and the point on the map. Home is pinned to the top and can't be deleted; the rest can be reordered, and a swipe deletes with **Undo**. Addresses come from Apple Maps search or the phone's current location (one fix, asked for then), and a small map confirms the pin. The Worker gets a place's name when a trip starts, nothing else. Places from earlier versions carry over: one called "Home" becomes Home, and the old file is kept beside the new one as `places.backup.json`. **Import from the Kettle web app** does migration step 3 below. On-phone tests: [ios-test-places.md](ios-test-places.md).
-- **Trips** (M3): **Go somewhere** → a saved place or **Search for an address** (Apple Maps) → Drive, Walk or Transit → **Go**. The phone takes a location fix (only during the trip, "While Using", about 100 m accuracy, finer within 1 km of the destination), asks MapKit for the journey time, and sends `POST /v2/trip` with the destination's name, the mode and the window. It recalculates at least every 2 minutes, moving or not, and sends only when the window's minutes change. After standing still for 5 minutes within 300 m of the destination, or 30 minutes anywhere, the window stops sliding, so a missed arrival can run late and end. At the late end of the window the traveller's phone asks **Still heading to …? Tap to end the trip.** Each recalculation and send is a line in **Testing → Trip log**, kept on the phone: times only, no places. Arrival is automatic only when all of these hold: within the mode's radius (walk 40 m, drive 80 m, transit 60 m), on fixes accurate to 25 m, two in a row or 30 s there, and MapKit saying under a minute of the journey is left (so a street behind the destination doesn't count). Location takes every fix at best accuracy only within twice that radius. **I've arrived** is the manual override. The others' trips show under **On the way**, refreshed every 30 s while the app is open. On-phone tests: [ios-test-trips.md](ios-test-trips.md).
+- **Trips** (M3): **Go somewhere** → a saved place or **Search for an address** (Apple Maps) → Drive, Walk or Transit → **Go**. The phone takes a location fix (only during the trip, "While Using", about 100 m accuracy, finer within 1 km of the destination), asks MapKit for the journey time, and sends the Worker the destination's name, the mode, the window and the chosen groups' ids. It recalculates at least every 2 minutes, moving or not, and sends only when the window's minutes change. After standing still for 5 minutes within 300 m of the destination, or 30 minutes anywhere, the window stops sliding, so a missed arrival can run late and end. At the late end of the window the traveller's phone asks **Still heading to …? Tap to end the trip.** Each recalculation and send is a line in **Testing → Trip log**, kept on the phone: times only, no places. Arrival is automatic only when all of these hold: within the mode's radius (walk 40 m, drive 80 m, transit 60 m), on fixes accurate to 25 m, two in a row or 30 s there, and MapKit saying under a minute of the journey is left (so a street behind the destination doesn't count). Location takes every fix at best accuracy only within twice that radius. **I've arrived** is the manual override. The others' trips show under **On the way**, refreshed every 30 s while the app is open. On-phone tests: [ios-test-trips.md](ios-test-trips.md).
 - **Navigation** (M6): once the Worker has accepted a new trip, the app asks **Open in Google Maps?** (**Open** or **Not now**), naming the app chosen under **Navigate with** (Google Maps unless changed; Apple Maps if that isn't installed). **Don't open navigation** skips the question. The trip keeps a **Navigate** button either way. Waze only drives, so walks and transit open in Apple Maps. Trains don't ask, but with a last leg the trip has a **Navigate home** button. The destination's coordinates go from Two Sugars to that app on the phone; the Worker gets nothing new. If the app doesn't open, the trip carries on and says so. The links are in `Kettle/Core/Navigation.swift`.
-- **Ending a trip with no connection:** **I've arrived** and **End trip** are kept with the trip on the phone, and sent again every 15 seconds while the app is running, or when it's next opened. The Worker's cancel and arrived calls end whichever trip is under way, so before each retry the app checks `GET /v2/trips`: if the trip it was tapped for has ended, or a newer one has replaced it, nothing is sent and the tap is dropped. It's dropped at the trip's hard end too (`Kettle/Core/SavedFinish.swift`).
+- **Ending a trip with no connection:** **I've arrived** and **End trip** are kept with the trip on the phone, and sent again every 15 seconds while the app is running, or when it's next opened. Each names its trip, so the Worker never ends a different one. Before a retry the app also checks `GET /v2/trips`: if that trip has ended, or a newer one has replaced it, the tap is dropped. It's dropped at the trip's hard end too (`Kettle/Core/SavedFinish.swift`).
 - **Trains** (M5): **Go somewhere** → **Train** → station → train → where to get off → **Go**. Without a final leg the trip follows the train alone and location is never used. With **Then walk or drive home**, it adds a fixed buffer (10 minutes, changed under **Trains**), and location runs at its coarsest (about 1 km) until the train is due in, then as for other trips, to notice arriving home. It has to run from the start because iOS doesn't let an app with "While Using" permission turn it on in the background. On-phone tests: [ios-test-trains.md](ios-test-trains.md).
 - **Live Activity** (M4): the others' trips appear on the Lock Screen and in the Dynamic Island without opening the app: a ring that fills from departure to the middle of the window (the minutes left inside it), name · destination, the window and the status, on deep teal with a mint ring and bar, amber when late. Compact Dynamic Island: ring + `18:40–55`; minimal: ring; expanded: name · destination, the big window, the road bar. A small layout for the Apple Watch Smart Stack. The app sends its tokens at launch (also when iOS wakes it in the background for a new activity), unregisters on sign-out, and ends any activity whose trip has finished when it next loads trips (in case an end push was missed). Two-phone tests: [ios-test-live-activity.md](ios-test-live-activity.md).
 
@@ -165,5 +213,5 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 
 - **Before an App Store release**: an app with Sign in with Apple must revoke the user's Apple tokens when they delete their account (Apple's `/auth/revoke`). That needs a Sign in with Apple key on the Worker and the authorization code from the app. Not needed for TestFlight.
 
-- Workers KV is eventually consistent: a new invite code can take up to about a minute to work if the joiner's request lands in a different Cloudflare location. Two people joining at the very same moment could race on the members list; with households this small, that's an acceptable risk. Durable Objects would remove both if it ever matters.
+- Workers KV is eventually consistent, so another phone can take up to about a minute to see a trip in its list. Who may see it isn't affected: that's in D1.
 - Trains: direct services only, no changes.

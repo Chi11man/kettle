@@ -2,7 +2,7 @@
 
 Trips use real location, Apple Maps and the phone being locked, so this can't be tested in CI. You need two phones in the same household (docs/ios-test-households.md first), a TestFlight build with M3, and the Worker deployed with it (`npm run deploy`; cancelled trips show as Cancelled only after that).
 
-**Traveller** is the phone making the trip; **watcher** is the other one, with Two Sugars open on the household screen.
+**Traveller** is the phone making the trip; **watcher** is the other one, with Two Sugars open on the main screen.
 
 ## 1. A short walk (10–15 minutes)
 
@@ -43,8 +43,8 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 ## P0 batch, 28 Dec 2026 (deploy the Worker first, then update both phones)
 
 - [ ] **Stationary:** start a drive with Google Maps in front, then sit still for 6 minutes. **Testing → Trip log** (tap "Signed in with Apple as…" five times) has a `recalculated` line at least every 2 minutes, and the watcher's window moves later.
-- [ ] **Who was sent it:** after **Go**, "Sent to \<name\>" is there as soon as the trip is (at worst "Sending to \<name\>…" first). `wrangler tail` has `sent status saved: <id> sent` under `POST /v2/trip`. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
-- [ ] **App not set up:** with someone in the household who has never opened the app on a phone (or who joins mid-trip), the traveller sees "Couldn't reach \<name\>: app not set up on their phone", not "Sending…".
+- [ ] **Who was sent it:** after **Go**, "Sent to \<name\>" is there as soon as the trip is (at worst "Sending to \<name\>…" first). `wrangler tail` has `sent status saved: <id> sent` under `POST /v2/groups/trip`. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
+- [ ] **App not set up:** with someone in the group who has never opened the app on a phone (or who joins mid-trip), the traveller sees "Couldn't reach \<name\>: app not set up on their phone", not "Sending…".
 - [ ] **Your own Live Activity:** the traveller's Lock Screen shows the window, "Sent to \<name\>", **I've arrived** and **End trip**, nothing cut off. Each button ends the trip with the phone locked, and the blue location pill goes.
 - [ ] **Still heading?** Start a short walk and don't go. At the late end of the window the question appears; tapping it ends the trip. (The window stops sliding after 30 minutes standing still, so allow for that.)
 - [ ] **Yes, still going:** let the question appear again. The Live Activity now has three buttons, all readable. Tap **Yes, still going** (once on the notification, once on the Live Activity): the trip carries on, the button goes, and Trip log says "still going: open until …" then "extension sent". The watcher sees no change.
@@ -81,3 +81,4 @@ Under **Navigation**, **Navigate with** lists only the apps on this phone, plus 
 - [ ] **Don't open navigation**: no sheet. **Navigate** is still on the trip.
 - [ ] A phone without Google Maps: it isn't listed, and the sheet says Apple Maps.
 - [ ] No connection: the trip doesn't start, you're told why, and there's no sheet.
+- [ ] **Two trips:** with no connection, tap **I've arrived**, close the app, then start a trip on another phone signed in as the same person. Reconnect the first: the new trip isn't ended.

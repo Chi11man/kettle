@@ -1,6 +1,6 @@
 # Testing trains on two phones
 
-You need two phones in the same household, both on a TestFlight build with M5, and the Worker deployed with it. Live Activity updates must already work (docs/ios-test-live-activity.md). The Worker needs its `RTT_TOKEN` secret, as for v1 trains.
+You need two phones in the same group, both on a TestFlight build with M5, and the Worker deployed with it. Live Activity updates must already work (docs/ios-test-live-activity.md). The Worker needs its `RTT_TOKEN` secret, as for v1 trains.
 
 **Traveller** is the phone making the trip; **watcher** is the other one, locked. Keep `npx wrangler tail` running in a terminal.
 

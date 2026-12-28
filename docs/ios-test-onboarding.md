@@ -8,7 +8,7 @@ Saved places are deleted with the app. Do this on a phone without places you'd m
 
 ## All the way through
 - [ ] Three short screens: what it does, privacy, and what will be asked for. **Next** and swiping both work. No permission question yet.
-- [ ] **Get started** → Sign in with Apple → **Create a household** (named Home already) or **Join with an invite code**.
+- [ ] **Get started** → Sign in with Apple → **Create a group** (named Home already) or **Join with an invite code**.
 - [ ] **See trips on your Lock Screen** → **Continue**. Only now does iOS ask about notifications. Allow.
 - [ ] **Where's home?** → **Set up Home** → find the address → **Save**. iOS doesn't ask for location.
 - [ ] The main screen shows a one-line tip under **Go somewhere**.
@@ -24,7 +24,7 @@ Saved places are deleted with the app. Do this on a phone without places you'd m
 
 ## Interruptions
 - [ ] Close the app on each screen and reopen it: you're back where you were, not at the start.
-- [ ] Open an invite link before creating a household: **Join with an invite code** comes first, with the code filled in.
+- [ ] Open an invite link before creating a group: **Join with an invite code** comes first, with the code filled in.
 - [ ] Largest text size (Settings → Accessibility): every screen scrolls, and the buttons stay reachable.
 
 ## Updating
