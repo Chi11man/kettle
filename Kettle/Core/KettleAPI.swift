@@ -84,6 +84,18 @@ struct KettleAPI: Sendable {
         return try await sendAuthorised("POST", "/v2/groups/invites", body: Body(groupId: groupId))
     }
 
+    /// The unused codes this person can cancel: their own, or all of them if they created the group.
+    func invites(to groupId: String) async throws -> [OpenInvite] {
+        struct Answer: Decodable { let invites: [OpenInvite] }
+        let answer: Answer = try await send("GET", "/v2/groups/invites?groupId=\(groupId)", bearer: try sessionToken())
+        return answer.invites
+    }
+
+    func cancelInvite(_ code: String, to groupId: String) async throws {
+        struct Body: Encodable { let groupId: String; let code: String }
+        let _: OK = try await sendAuthorised("POST", "/v2/groups/invites/cancel", body: Body(groupId: groupId, code: code))
+    }
+
     func join(code: String) async throws -> Me {
         struct Body: Encodable { let code: String }
         return try await sendAuthorised("POST", "/v2/groups/join", body: Body(code: code))

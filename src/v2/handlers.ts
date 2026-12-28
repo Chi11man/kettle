@@ -262,6 +262,28 @@ export const createInvite: V2Handler = async (request, env, deps, store) => {
   return invite(env, deps, user, (await groupsFor(env, user)).groups.find((g) => g.id === groupId));
 };
 
+// GET /v2/groups/invites?groupId=… → { invites: [{ code, createdBy, expiresAt }] }: the unused codes the caller can cancel
+export const listInvites: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const groupId = parseGroupId(new URL(request.url).searchParams.get("groupId"));
+  if (!(await groupsFor(env, user)).groups.some((g) => g.id === groupId)) return errorResponse(403, NOT_IN_GROUP);
+  return json({ invites: await groupsOf(env).invites(user.id, groupId, deps.now()) });
+};
+
+// POST /v2/groups/invites/cancel { groupId, code } → { ok }: for whoever made the code, or the group's creator. Everyone
+// else gets the same answer as for a code that doesn't exist.
+export const cancelInvite: V2Handler = async (request, env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  const body = obj(await readJson(request), "body");
+  const groupId = parseGroupId(body.groupId);
+  if (!(await groupsFor(env, user)).groups.some((g) => g.id === groupId)) return errorResponse(403, NOT_IN_GROUP);
+  const code = typeof body.code === "string" ? normaliseInviteCode(body.code) : null;
+  if (!code || !(await groupsOf(env).cancelInvite(user.id, groupId, code))) {
+    return errorResponse(404, "That code has already been used or cancelled, or has run out.");
+  }
+  return json({ ok: true });
+};
+
 // POST /v2/groups/join { code } → as GET /v2/me. Codes are single-use.
 export const joinGroup: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
@@ -698,7 +720,8 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/me/delete": { POST: deleteMe },
   "/v2/groups": { POST: createGroup },
   "/v2/groups/rename": { POST: renameGroup },
-  "/v2/groups/invites": { POST: createInvite },
+  "/v2/groups/invites": { GET: listInvites, POST: createInvite },
+  "/v2/groups/invites/cancel": { POST: cancelInvite },
   "/v2/groups/join": { POST: joinGroup },
   "/v2/groups/leave": { POST: leaveGroup },
   "/v2/groups/remove": { POST: removeMember },

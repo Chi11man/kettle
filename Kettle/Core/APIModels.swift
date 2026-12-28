@@ -25,6 +25,22 @@ struct Invite: Decodable, Equatable, Sendable {
     var expiryDate: Date { Date(timeIntervalSince1970: expiresAt) }
 }
 
+/// `GET /v2/groups/invites`: an unused code this person can cancel.
+struct OpenInvite: Decodable, Equatable, Sendable, Identifiable {
+    let code: String
+    let createdBy: Member.ID
+    let expiresAt: Double
+
+    var id: String { code }
+
+    /// "Made by Kim · until 30 Dec at 18:40"
+    func summary(in group: PeopleGroup, me: Me) -> String {
+        let maker = createdBy == me.user.id ? "you" : group.members.first { $0.id == createdBy }?.displayName ?? "someone"
+        let until = Date(timeIntervalSince1970: expiresAt).formatted(date: .abbreviated, time: .shortened)
+        return "Made by \(maker) · until \(until)"
+    }
+}
+
 /// Every error answer: `{ error, reason? }`.
 struct ErrorBody: Decodable, Sendable {
     let error: String?

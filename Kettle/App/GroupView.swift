@@ -7,6 +7,7 @@ struct GroupView: View {
     @Environment(TripController.self) private var trips
     @Environment(\.dismiss) private var dismiss
     @State private var invite: Invite?
+    @State private var unused: [OpenInvite] = []
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmLeave = false
@@ -45,6 +46,32 @@ struct GroupView: View {
                 Text("Everyone here sees the trips that are shared with \(group.name).")
             }
 
+            if !unused.isEmpty {
+                Section {
+                    ForEach(unused) { open in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(open.code).monospaced()
+                                Text(open.summary(in: group, me: me)).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Cancel", role: .destructive) {
+                                Task {
+                                    await session.cancelInvite(open.code, to: id)
+                                    await loadInvites()
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Cancel the invite \(open.code)")
+                        }
+                    }
+                } header: {
+                    Text("Unused invites")
+                } footer: {
+                    Text("Each lets one person join. A cancelled one stops working at once.")
+                }
+            }
+
             Section {
                 if group.isMain {
                     Label("Your main group", systemImage: "star.fill").foregroundStyle(.secondary)
@@ -65,7 +92,12 @@ struct GroupView: View {
         }
         .disabled(session.isBusy)
         .navigationTitle(group.name)
-        .refreshable { await session.refresh() }
+        .refreshable {
+            await session.refresh()
+            await loadInvites()
+        }
+        .task(id: group.members) { await loadInvites() } // someone joining uses one up; removing someone cancels theirs
+        .onChange(of: invite == nil) { Task { await loadInvites() } }
         .sheet(item: $invite) { InviteView(invite: $0, groupName: group.name) }
         .alert("Group name", isPresented: $renaming) {
             TextField("Name", text: $newName)
@@ -80,7 +112,8 @@ struct GroupView: View {
                 Task { await session.removeMember(member.id, from: group.id) }
             }
         } message: { member in
-            Text(RemovingMember.message(member.displayName, from: group.name))
+            Text(RemovingMember.message(member.displayName, from: group.name,
+                                        codesLeft: unused.contains { $0.createdBy != member.id }))
         }
         .confirmationDialog("Leave \(group.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             let leaving = LeavingGroup(group, me: me, tripGroupIds: trips.sharedWith)
@@ -98,6 +131,10 @@ struct GroupView: View {
 
     private var removingShown: Binding<Bool> {
         Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
+    }
+
+    private func loadInvites() async {
+        if let latest = await session.invites(to: id) { unused = latest }
     }
 
     private func leave(_ group: PeopleGroup, newMain: String? = nil) {

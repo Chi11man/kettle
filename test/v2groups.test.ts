@@ -533,6 +533,49 @@ describe("groups: removing someone", () => {
   });
 });
 
+describe("groups: cancelling an invite", () => {
+  const cancel = (w: World, who: string, groupId: string, code: string) => w.post(who, "/v2/groups/invites/cancel", { groupId, code });
+  const open = async (w: World, who: string, groupId: string) =>
+    (await w.get(who, `/v2/groups/invites?groupId=${groupId}`)).body.invites?.map((i: { code: string }) => i.code).sort();
+
+  it("is for whoever made the code, or the group's creator", async () => {
+    const { w, home } = await world();
+    const [kims, kimsToo, alexs] = [await w.invite("Kim", home), await w.invite("Kim", home), await w.invite("Alex", home)];
+    expect((await cancel(w, "Kim", home, kims.toLowerCase().replace("-", " "))).status).toBe(200); // its maker, however it's typed
+    expect((await cancel(w, "Sam", home, kimsToo)).status).toBe(200); // the creator
+    await w.person("Jo");
+    for (const code of [kims, kimsToo]) expect((await w.post("Jo", "/v2/groups/join", { code })).status).toBe(404);
+    expect((await w.post("Jo", "/v2/groups/join", { code: alexs })).status).toBe(200);
+  });
+
+  it("answers another member as if there were no such code, and it still works", async () => {
+    const { w, home, work } = await world();
+    const code = await w.invite("Kim", home);
+    const other = await cancel(w, "Alex", home, code);
+    expect(other.status).toBe(404);
+    expect(other.body).toEqual((await cancel(w, "Alex", home, "2222-2222")).body);
+    expect((await cancel(w, "Kim", work, code)).status).toBe(404); // the wrong group for that code
+    expect((await cancel(w, "Robin", home, code)).status).toBe(403); // not in the group
+    expect((await w.get("Robin", `/v2/groups/invites?groupId=${home}`)).status).toBe(403);
+    await w.person("Jo");
+    expect((await w.post("Jo", "/v2/groups/join", { code })).status).toBe(200);
+  });
+
+  it("lists only what the person can cancel, and nothing used, cancelled or run out", async () => {
+    const { w, s, home, work } = await world();
+    const [kims, alexs] = [await w.invite("Kim", home), await w.invite("Alex", home)];
+    await w.invite("Kim", work);
+    expect(await open(w, "Sam", home)).toEqual([kims, alexs].sort());
+    expect(await open(w, "Kim", home)).toEqual([kims]);
+    expect((await w.get("Kim", `/v2/groups/invites?groupId=${home}`)).body.invites)
+      .toEqual([{ code: kims, createdBy: w.ids.Kim, expiresAt: T0 + 48 * 3600 }]);
+    await cancel(w, "Kim", home, kims);
+    expect(await open(w, "Sam", home)).toEqual([alexs]);
+    s.clock.t += 48 * 3600;
+    expect(await open(w, "Sam", home)).toEqual([]);
+  });
+});
+
 describe("groups: when the database can't be reached", () => {
   const quietly = async (run: () => Promise<void>) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

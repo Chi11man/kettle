@@ -79,8 +79,10 @@ struct KnownGroupsStore: Sendable {
 
 /// What removing someone means, before the group's creator does it.
 enum RemovingMember {
-    static func message(_ name: String, from group: String) -> String {
+    /// `codesLeft`: there are unused codes made by others, which they may have been given.
+    static func message(_ name: String, from group: String, codesLeft: Bool) -> String {
         "You'll stop seeing each other's trips in \(group), and a trip they've shared only with \(group) ends. "
             + "Invite codes \(name) made for it stop working. Their other groups don't change."
+            + (codesLeft ? " If they've been given one of the other unused invites, cancel it too." : "")
     }
 }

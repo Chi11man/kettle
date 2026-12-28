@@ -114,6 +114,19 @@ struct KettleAPITests {
         #expect(paths == ["/v2/auth/signout", "/v2/me/delete"])
     }
 
+    @Test func unusedInvitesAreListedAndCancelled() async throws {
+        let list = FakeWorker(body: #"{"invites":[{"code":"K7PQ-M2XD","createdBy":"u_2","expiresAt":1766427000}]}"#)
+        let invites = try await list.api().invites(to: "h_1")
+        #expect(await list.last.url?.absoluteString == "https://kettle.example/v2/groups/invites?groupId=h_1")
+        let me = try await FakeWorker(body: meJSON).api().me()
+        #expect(invites.first?.summary(in: me.groups[0], me: me).hasPrefix("Made by Sam · until ") == true)
+
+        let worker = FakeWorker(body: #"{"ok":true}"#)
+        try await worker.api().cancelInvite("K7PQ-M2XD", to: "h_1")
+        #expect(await worker.last.url?.path() == "/v2/groups/invites/cancel")
+        #expect(json(await worker.last) as? [String: String] == ["groupId": "h_1", "code": "K7PQ-M2XD"])
+    }
+
     @Test func anInvalidSessionMeansSignInAgain() async {
         let worker = FakeWorker(status: 401, body: #"{"error":"Unauthorised"}"#)
         await #expect(throws: APIError.unauthorised) { try await worker.api().me() }

@@ -24,6 +24,12 @@ export interface Group {
   members: string[];
 }
 
+export interface OpenInvite {
+  code: string;
+  createdBy: string;
+  expiresAt: number;
+}
+
 export interface Mine {
   /** False: not in this database. Someone with an old household in KV then hasn't been moved over yet. */
   known: boolean;
@@ -112,6 +118,24 @@ export class GroupStore {
       db.prepare("DELETE FROM invites WHERE expires_at <= ?").bind(now),
       db.prepare(`INSERT INTO invites (code, group_id, created_by, expires_at) SELECT ?, ?, ?, ? WHERE ${IS_MEMBER} RETURNING code`)
         .bind(code, groupId, personId, now + INVITE_TTL, groupId, personId),
+    ]);
+    return rows.length > 0;
+  }
+
+  /** The unused codes this person can cancel: their own, or all of them if they created the group. */
+  async invites(personId: string, groupId: string, now: number): Promise<OpenInvite[]> {
+    const [rows] = await this.read((db) => [
+      db.prepare(`SELECT code, created_by, expires_at FROM invites WHERE group_id = ? AND expires_at > ? AND ${CAN_CANCEL} ORDER BY expires_at, code`)
+        .bind(groupId, now, ...canCancel(personId, groupId)),
+    ]);
+    return rows.map((r) => ({ code: r.code as string, createdBy: r.created_by as string, expiresAt: r.expires_at as number }));
+  }
+
+  /** False: there's no such code, or it isn't theirs to cancel. */
+  async cancelInvite(personId: string, groupId: string, code: string): Promise<boolean> {
+    const [rows] = await this.write((db) => [
+      db.prepare(`DELETE FROM invites WHERE code = ? AND group_id = ? AND ${CAN_CANCEL} RETURNING code`)
+        .bind(code, groupId, ...canCancel(personId, groupId)),
     ]);
     return rows.length > 0;
   }
@@ -221,6 +245,8 @@ export class GroupStore {
 type Row = Record<string, unknown>;
 
 const IS_MEMBER = "EXISTS (SELECT 1 FROM memberships WHERE group_id = ? AND person_id = ?)";
+const CAN_CANCEL = `${IS_MEMBER} AND (created_by = ? OR EXISTS (SELECT 1 FROM groups WHERE id = ? AND creator_id = ?))`;
+const canCancel = (personId: string, groupId: string) => [groupId, personId, personId, groupId, personId];
 const LONGEST_STANDING = "(SELECT person_id FROM memberships WHERE group_id = groups.id ORDER BY seq LIMIT 1)";
 const SET_ORIGINAL = "UPDATE SET original_group_id = excluded.original_group_id";
 

@@ -145,6 +145,13 @@ final class Session {
         return invite
     }
 
+    /// nil: they couldn't be loaded.
+    func invites(to id: String) async -> [OpenInvite]? { try? await tripAPI()?.invites(to: id) }
+
+    func cancelInvite(_ code: String, to id: String) async {
+        await perform { try await self.client().cancelInvite(code, to: id) }
+    }
+
     func join(code: String) async -> Bool {
         guard let code = InviteCode.extract(from: code) else {
             errorMessage = "That doesn't look like an invite code. It's 8 letters and numbers, like K7PQ-M2XD."
