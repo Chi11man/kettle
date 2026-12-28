@@ -29,6 +29,14 @@ enum TripMath {
         return apply(Config.train, eta: expectedArrival + lastLeg, share: lastLeg)
     }
 
+    /// The hard end of a trip nobody ended: 45 min after its window, or 4 h after it started (12 h for a train),
+    /// whichever comes first. The Worker works out the same (src/tripMath.ts).
+    static func expiry(mode: TravelMode, leftAt: Double, etaLate: Double?) -> Double {
+        let cap = leftAt + (mode == .train ? Config.maxTrainTrip : Config.maxRoadTrip)
+        guard let etaLate else { return cap }
+        return min(cap, etaLate + Config.expireAfterLate)
+    }
+
     private static func apply(_ rule: Config.WindowRule, eta: Double, share base: Double) -> ArrivalWindow {
         ArrivalWindow(
             etaEarly: floorMin(eta - rule.earlyLead),

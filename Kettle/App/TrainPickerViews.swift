@@ -233,7 +233,6 @@ struct CallingPointsView: View {
 struct MyTrainCard: View {
     let trip: TrainTrip
     @Environment(TripController.self) private var trips
-    @State private var confirmCancel = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -253,20 +252,9 @@ struct MyTrainCard: View {
                 .buttonStyle(.bordered)
             }
             NavigationProblemText()
-            HStack {
-                Button("I've arrived") { Task { await trips.arrive() } }.buttonStyle(.bordered)
-                Spacer()
-                Button("Cancel trip", role: .destructive) { confirmCancel = true }.buttonStyle(.bordered)
-            }
-            .padding(.top, 4)
+            EndTripButtons()
         }
         .padding(.vertical, 4)
-        .confirmationDialog("Cancel this trip?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("Cancel trip", role: .destructive) { Task { await trips.cancel() } }
-            Button("Keep going", role: .cancel) {}
-        } message: {
-            Text("The others will see it as cancelled.")
-        }
     }
 }
 
@@ -298,6 +286,7 @@ struct DebugSection: View {
             Button("Send me a test Live Activity") {
                 Task { testPushResult = await session.sendTestLiveActivity() }
             }
+            NavigationLink("Trip log") { TripLogView() }
             Button("Show onboarding again") { welcome.showAgain() }
             ForEach(ReplayScenario.allCases) { scenario in
                 Button("Replay a train: \(scenario.label)") { Task { await trips.startReplay(scenario) } }
@@ -314,5 +303,21 @@ struct DebugSection: View {
         } message: {
             Text(testPushResult ?? "")
         }
+    }
+}
+
+/// The latest recalculations and sends (TripLog), newest first.
+struct TripLogView: View {
+    private let log = TripLog.shared
+
+    var body: some View {
+        List {
+            if log.lines.isEmpty { Text("Nothing yet. Lines appear during a trip.").foregroundStyle(.secondary) }
+            ForEach(Array(log.lines.enumerated().reversed()), id: \.offset) { _, line in
+                Text(line).font(.footnote.monospaced())
+            }
+        }
+        .navigationTitle("Trip log")
+        .toolbar { ShareLink(item: log.lines.joined(separator: "\n")) }
     }
 }

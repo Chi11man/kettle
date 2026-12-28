@@ -1,16 +1,32 @@
-import { formatTime, formatWindow } from "../tripMath";
-import type { User, V2Trip } from "./store";
+import { expiryTime, formatTime, formatWindow } from "../tripMath";
+import type { User, V2Store, V2Trip } from "./store";
 
 // How a trip is shown to the household: GET /v2/trips, POST /v2/trip and the Live Activity pushes.
 // No coordinates: the Worker never has any.
 
 export const ARRIVED_VISIBLE = 10 * 60;
-export const EXPIRE_AFTER_LATE = 45 * 60;
+/** The end text of a trip nobody finished: not news worth an alert. */
+export const TIMED_OUT = "Trip ended";
+
+export const expiresAt = (trip: V2Trip): number => expiryTime(trip.mode, trip.leftAt, trip.etaLate);
 
 export function isGone(trip: V2Trip, now: number): boolean {
   if (trip.status === "arrived") return now >= trip.updatedAt + ARRIVED_VISIBLE;
   if (trip.status === "cancelled") return now >= trip.updatedAt + ARRIVED_VISIBLE;
-  return trip.etaLate != null && now >= trip.etaLate + EXPIRE_AFTER_LATE;
+  return now >= expiresAt(trip);
+}
+
+/** A trip still marked as under way after its hard end has ended, whatever KV says. */
+export function endedIfExpired(trip: V2Trip, now: number): V2Trip {
+  if (trip.status !== "enRoute" || !isGone(trip, now)) return trip;
+  const at = expiresAt(trip);
+  return { ...trip, status: "cancelled", endText: TIMED_OUT, cancelledAt: at, updatedAt: at };
+}
+
+/** The stored trip as it stands now. Everything that acts on a trip reads it this way. */
+export async function currentTrip(store: V2Store, householdId: string, userId: string, now: number): Promise<V2Trip | null> {
+  const trip = await store.trip(householdId, userId);
+  return trip && endedIfExpired(trip, now);
 }
 
 export function publicTrip(trip: V2Trip, traveller: User, now: number) {

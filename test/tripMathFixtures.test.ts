@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixtures from "../fixtures/trip-math.json";
-import { formatWindow, roadWindow, trainWindow } from "../src/tripMath";
+import { expiryTime, formatWindow, roadWindow, trainWindow } from "../src/tripMath";
 
 // The same fixtures are checked by the iOS app's Swift tests (Kettle/Tests), so both stay in step.
 describe("shared window-maths fixtures", () => {
@@ -10,6 +10,9 @@ describe("shared window-maths fixtures", () => {
   it.each(fixtures.train)("$name", (f) => {
     const w = trainWindow(f.expectedArrival, f.lastLeg, f.cancelled);
     expect(w).toEqual(f.etaEarly == null ? null : { etaEarly: f.etaEarly, etaLate: f.etaLate });
+  });
+  it.each(fixtures.expiry)("hard end: $name", (f) => {
+    expect(expiryTime(f.mode as "drive" | "walk" | "train", f.leftAt, f.etaLate)).toBe(f.expires);
   });
   it.each(fixtures.format)("formats $name", (f) => {
     expect(formatWindow(f)).toBe(f.window);

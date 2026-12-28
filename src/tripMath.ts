@@ -45,6 +45,18 @@ export function trainWindow(expectedArrival: number, lastLegSeconds: number, can
   return { etaEarly: floorMin(arrive - 1 * MIN), etaLate: ceilMin(arrive + Math.max(3 * MIN, 0.2 * lastLeg)) };
 }
 
+/** A trip nobody ended is over this long after the end of its window… */
+export const EXPIRE_AFTER_LATE = 45 * MIN;
+/** …or this long after it started, whichever comes first. */
+export const MAX_ROAD_TRIP = 4 * 60 * MIN;
+export const MAX_TRAIN_TRIP = 12 * 60 * MIN;
+
+/** The hard end of a trip. The phone works out the same (TripMath.swift, fixtures/trip-math.json). */
+export function expiryTime(mode: Mode, leftAt: number, etaLate: number | null): number {
+  const cap = leftAt + (mode === "train" ? MAX_TRAIN_TRIP : MAX_ROAD_TRIP);
+  return etaLate == null ? cap : Math.min(cap, etaLate + EXPIRE_AFTER_LATE);
+}
+
 /** Window for any mode from a central ETA and remaining travel time. */
 export function windowFor(mode: Mode, eta: number, remainingSeconds: number): Window {
   // Train without live data yet (RTT unreachable at start): whole-journey estimate, train margins.

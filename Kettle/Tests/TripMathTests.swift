@@ -20,6 +20,12 @@ struct TripMathTests {
         }
     }
 
+    @Test("A trip's hard end matches the shared fixtures", arguments: TripMathFixtures.shared.expiry.map { $0.name })
+    func expiry(name: String) throws {
+        let f = try #require(TripMathFixtures.shared.expiry.first { $0.name == name })
+        #expect(TripMath.expiry(mode: f.mode, leftAt: f.leftAt, etaLate: f.etaLate) == f.expires)
+    }
+
     @Test("Windows are formatted in London time", arguments: TripMathFixtures.shared.format.map { $0.name })
     func format(name: String) {
         let f = TripMathFixtures.shared.format.first { $0.name == name }!

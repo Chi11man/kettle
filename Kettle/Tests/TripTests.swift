@@ -13,7 +13,7 @@ struct TripTests {
 
     func trip(eta: Double, from: Coordinate, computedAt: Double? = nil, mode: TravelMode = .drive) -> ActiveTrip {
         ActiveTrip(destination: Destination(name: "Home", coordinate: home), mode: mode, startedAt: t0,
-                   eta: eta, etaComputedAt: computedAt ?? t0, etaComputedFrom: from, sentWindow: nil)
+                   eta: eta, etaComputedAt: computedAt ?? t0, etaComputedFrom: from)
     }
 
     @Test func distancesAreInMetres() {
@@ -21,14 +21,82 @@ struct TripTests {
         #expect(home.distance(to: home) == 0)
     }
 
-    @Test("Recompute at most every 2 minutes, and only after moving 200 m")
-    func recomputeThrottle() {
-        let start = north(of: home, 5000)
-        let t = trip(eta: t0 + 1200, from: start)
-        let moved = north(of: home, 4700)
-        #expect(!TripRules.shouldRecompute(t, at: LocationFix(coordinate: moved, accuracy: 65, time: t0 + 60)))
-        #expect(!TripRules.shouldRecompute(t, at: LocationFix(coordinate: north(of: home, 4900), accuracy: 65, time: t0 + 300)))
-        #expect(TripRules.shouldRecompute(t, at: LocationFix(coordinate: moved, accuracy: 65, time: t0 + 120)))
+    @Test("Recalculates within 2 minutes, moving or not")
+    func recomputeInterval() {
+        let t = trip(eta: t0 + 1200, from: north(of: home, 5000))
+        #expect(!TripRules.shouldRecompute(t, now: t0 + 60))
+        #expect(TripRules.shouldRecompute(t, now: t0 + 100))
+        #expect(TripRules.recomputeInterval + TripRules.tick <= 120)
+    }
+
+    /// Recalculates every 2 minutes from `minutes.lowerBound`, always `seconds` away, standing `metres` from home.
+    func standing(_ metres: Double, seconds: Double, minutes: ClosedRange<Int>, _ t: ActiveTrip) -> ActiveTrip {
+        var t = t
+        for m in stride(from: minutes.lowerBound, through: minutes.upperBound, by: 2) {
+            t.recalculated(seconds: seconds, from: north(of: home, metres), now: t0 + Double(m) * 60)
+        }
+        return t
+    }
+
+    @Test("Stuck in traffic: the ETA slips while the phone stands still")
+    func trafficMovesTheWindow() {
+        let t = trip(eta: t0 + 1200, from: north(of: home, 5000))
+        let later = standing(5000, seconds: 1200, minutes: 2...20, t)
+        #expect(later.eta == t0 + 20 * 60 + 1200)
+        #expect(later.window(now: t0 + 1200) != t.window(now: t0))
+    }
+
+    @Test("Missed arrival: near the destination the window stops sliding, so it can pass and the trip can end")
+    func missedArrivalStillEnds() {
+        var t = trip(eta: t0 + 600, from: north(of: home, 5000))
+        t.leftAt = t0
+        t.recalculated(seconds: 90, from: north(of: home, 150), now: t0 + 600) // parked round the corner
+        t = standing(150, seconds: 90, minutes: 12...50, t)
+        t.sentWindow = t.window(now: t0 + 50 * 60)
+        #expect(t.eta < t0 + 16 * 60)
+        #expect(t.expiresAt < t0 + 70 * 60)
+        // A sooner answer still counts, and moving on starts it again.
+        t.recalculated(seconds: 300, from: north(of: home, 3000), now: t0 + 52 * 60)
+        #expect(t.eta == t0 + 57 * 60)
+    }
+
+    @Test("Standing still half an hour anywhere stops it sliding too")
+    func forgottenTrip() {
+        let t = standing(5000, seconds: 1200, minutes: 2...120, trip(eta: t0 + 1200, from: north(of: home, 5000)))
+        #expect(t.eta < t0 + 30 * 60 + 1200)
+    }
+
+    @Test("No answer from MapKit keeps the ETA")
+    func noAnswer() {
+        var t = trip(eta: t0 + 1200, from: north(of: home, 5000))
+        t.recalculated(seconds: nil, from: north(of: home, 4000), now: t0 + 120)
+        #expect(t.eta == t0 + 1200 && t.etaComputedAt == t0 + 120)
+    }
+
+    @Test("GHOST: yesterday's trip is over by the clock, whatever is saved on the phone")
+    func hardEnd() {
+        var t = trip(eta: t0 + 1200, from: home)
+        t.leftAt = t0
+        t.sentWindow = ArrivalWindow(etaEarly: t0 + 1080, etaLate: t0 + 1500)
+        #expect(t.expiresAt == t0 + 1500 + 45 * 60)
+        t.sentWindow = ArrivalWindow(etaEarly: t0 + 5 * 3600, etaLate: t0 + 5 * 3600 + 600)
+        #expect(t.expiresAt == t0 + 4 * 3600)
+    }
+
+    @Test("A trip saved by an older version still loads, and has a hard end")
+    func olderSavedTrip() throws {
+        let json = #"{"destination":{"name":"Home","coordinate":{"latitude":51.45,"longitude":-0.97}},"mode":"drive","startedAt":1766253600,"eta":1766254800,"etaComputedAt":1766253600,"etaComputedFrom":{"latitude":51.5,"longitude":-0.97}}"#
+        let old = try JSONDecoder().decode(ActiveTrip.self, from: Data(json.utf8))
+        #expect(old.leftAt == nil && old.id == t0)
+        #expect(old.expiresAt <= t0 + 4 * 3600)
+    }
+
+    @Test("The question at the late end of the window")
+    func stillHeading() {
+        #expect(StillHeading.question(place: "Mum's") == "Still heading to Mum's? Tap to end the trip.")
+        #expect(StillHeading.question(place: "Home") == "Still heading home? Tap to end the trip.")
+        #expect(StillHeading.delay(etaLate: t0 + 300, now: t0) == 300)
+        #expect(StillHeading.delay(etaLate: t0, now: t0) == nil)
     }
 
     @Test("Location works harder only near the destination")
@@ -86,7 +154,7 @@ struct TripAPITests {
     @Test("Sending a trip sends the destination's name, the mode and two times: nothing else")
     func sendTrip() async throws {
         let worker = FakeWorker(body: #"{"trip":"# + tripJSON + "}")
-        let trip = try await worker.api().sendTrip(destinationName: "Home", mode: .walk,
+        let trip = try await worker.api().sendTrip(.update(leftAt: 1_766_253_600), destinationName: "Home", mode: .walk,
                                                    window: ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740))
         #expect(trip.window == "18:15–18:19")
         #expect(trip.status == .enRoute)
@@ -94,9 +162,23 @@ struct TripAPITests {
         #expect(request.url?.path() == "/v2/trip")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer kt2_session")
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-        #expect(Set(body.keys) == ["destinationName", "mode", "etaEarly", "etaLate"])
+        #expect(Set(body.keys) == ["destinationName", "mode", "etaEarly", "etaLate", "leftAt"])
+        #expect(body["leftAt"] as? Double == 1_766_253_600)
         #expect(body["mode"] as? String == "walk")
         #expect(body["etaLate"] as? Double == 1_766_254_740)
+    }
+
+    @Test("Only Go starts a trip, and an update to one that's over is refused")
+    func startAndEnded() async throws {
+        let window = ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740)
+        let worker = FakeWorker(body: #"{"trip":"# + tripJSON + "}")
+        #expect(try await worker.api().sendTrip(.start, destinationName: "Home", mode: .walk, window: window).leftAt == 1_766_253_600)
+        let body = try JSONSerialization.jsonObject(with: await worker.last.httpBody!) as! [String: Any]
+        #expect(body["start"] as? Bool == true && body["leftAt"] == nil)
+        await #expect(throws: APIError.tripEnded) {
+            _ = try await FakeWorker(status: 410, body: #"{"error":"That trip has ended."}"#).api()
+                .sendTrip(.update(leftAt: 1), destinationName: "Home", mode: .walk, window: window)
+        }
     }
 
     @Test func theHouseholdsTripsAreListed() async throws {

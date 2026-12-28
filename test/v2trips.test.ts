@@ -32,12 +32,15 @@ describe("v2 trips", () => {
     expect(t).toMatchObject({ window: "18:45–18:52", leftAt: T0, updatedAt: T0 + 10 * MIN, statusText: "Traffic on the M4" });
   });
 
-  it("goes late after the window, and disappears 45 minutes later", async () => {
+  it("goes late after the window, ends 45 minutes later, and is gone 10 minutes after that", async () => {
     const { s, alex, sam } = await pair();
     await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
     s.clock.t = T0 + 26 * MIN;
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", statusText: "Running late" });
     s.clock.t = T0 + 25 * MIN + 45 * MIN;
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "cancelled", statusText: "Trip ended" });
+    expect((await v2(s, sam, "/v2/trip/arrived", {})).status).toBe(404); // too late to arrive
+    s.clock.t += 10 * MIN;
     expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
   });
 
@@ -85,6 +88,26 @@ describe("v2 trips", () => {
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ leftAt: s.clock.t, leftText: "left 19:10" });
   });
 
+  it("Go always starts a new trip, except when the same tap is sent twice", async () => {
+    const { s, sam } = await pair();
+    const go = (o = {}) => v2(s, sam, "/v2/trip", trip({ etaEarly: s.clock.t + 20 * MIN, etaLate: s.clock.t + 25 * MIN, start: true, ...o }));
+    expect((await go()).body.trip.leftAt).toBe(T0);
+    s.clock.t = T0 + 20;
+    expect((await go()).body.trip.leftAt).toBe(T0); // the answer got lost, and Go was tapped again
+    expect((await go({ destinationName: "Office" })).body.trip.leftAt).toBe(T0 + 20);
+    s.clock.t = T0 + 30 * MIN;
+    expect((await go({ destinationName: "Office" })).body.trip.leftAt).toBe(T0 + 30 * MIN);
+  });
+
+  it("accepts an update for a trip KV hasn't shown yet, but only a brand-new one", async () => {
+    const { s, sam } = await pair();
+    const update = (leftAt: unknown) => v2(s, sam, "/v2/trip", trip({ etaEarly: s.clock.t + 20 * MIN, etaLate: s.clock.t + 25 * MIN, leftAt }));
+    expect((await update(T0 - 6 * MIN)).status).toBe(410);
+    expect((await update("yesterday")).status).toBe(400);
+    expect((await update(T0 + 60)).status).toBe(410); // from the future
+    expect((await update(T0 - 2 * MIN)).body.trip.leftAt).toBe(T0 - 2 * MIN);
+  });
+
   it.each([
     ["late before early", { etaEarly: T0 + 30 * MIN, etaLate: T0 + 20 * MIN }],
     ["more than 6 hours away", { etaEarly: T0 + 7 * 3600, etaLate: T0 + 7 * 3600 + 300 }],
@@ -112,10 +135,10 @@ describe("v2 trips", () => {
     expect((await v2(s, token, "/v2/trips")).status).toBe(409);
   });
 
-  it("expires trip keys in KV", async () => {
+  it("expires trip keys in KV, an hour after the trip's hard end", async () => {
     const { s, sam } = await pair();
     await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
     const key = [...s.kv.data.keys()].find((k) => k.includes(":trip:"))!;
-    expect(s.kv.ttls.get(key)).toBeGreaterThanOrEqual(4 * 3600);
+    expect(s.kv.ttls.get(key)).toBe((25 + 45 + 60) * MIN);
   });
 });

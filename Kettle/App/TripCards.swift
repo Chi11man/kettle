@@ -61,11 +61,10 @@ struct NavigationProblemText: View {
     }
 }
 
-/// This phone's trip: the window the others see, and Cancel / I've arrived.
+/// This phone's trip: the window the others see, and I've arrived / End trip.
 struct MyTripCard: View {
     let trip: ActiveTrip
     @Environment(TripController.self) private var trips
-    @State private var confirmCancel = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -86,18 +85,33 @@ struct MyTripCard: View {
             }
             .buttonStyle(.bordered)
             NavigationProblemText()
-            HStack {
-                Button("I've arrived") { Task { await trips.arrive() } }
-                    .buttonStyle(.borderedProminent)
-                Spacer()
-                Button("Cancel trip", role: .destructive) { confirmCancel = true }
-                    .buttonStyle(.bordered)
-            }
-            .padding(.top, 4)
+            EndTripButtons()
         }
         .padding(.vertical, 4)
-        .confirmationDialog("Cancel this trip?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("Cancel trip", role: .destructive) { Task { await trips.cancel() } }
+    }
+}
+
+/// The two ways to end a trip, full width so they're easy to find and hit.
+struct EndTripButtons: View {
+    @Environment(TripController.self) private var trips
+    @State private var confirmEnd = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Button { Task { await trips.arrive() } } label: {
+                Label("I've arrived", systemImage: "checkmark").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            Button(role: .destructive) { confirmEnd = true } label: {
+                Label("End trip", systemImage: "xmark").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .font(.headline)
+        .controlSize(.large)
+        .padding(.top, 4)
+        .confirmationDialog("End this trip?", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("End trip", role: .destructive) { Task { await trips.cancel() } }
             Button("Keep going", role: .cancel) {}
         } message: {
             Text("The others will see it as cancelled.")

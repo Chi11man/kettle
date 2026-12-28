@@ -1,5 +1,6 @@
 import type { KV, Mode, TrainRef } from "../types";
 import type { Station } from "./trainParse";
+import { MAX_TRAIN_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
 
 /**
@@ -22,6 +23,8 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   v2:active                          → ActiveEntry[]    (whose trips the cron looks at: ids and an expiry only)
  *   v2:hh:<householdId>:late:<userId>  → number           (written only by the cron: the window end already announced
  *                                                          as "Running late" for a trip without a train; expires)
+ *   v2:hh:<householdId>:ended:<userId> → number           (written only by the cron: the leftAt of an expired trip whose
+ *                                                          end the others have been told; expires)
  *   v2:stations                        → Station[]        (expires)
  *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
  *   traveller cancelled can't then write it back as under way.
@@ -34,7 +37,6 @@ export const SESSION_TTL = 365 * 24 * 3600;
 export const MAX_SESSIONS_PER_USER = 10;
 export const INVITE_TTL = 48 * 3600;
 export const MAX_MEMBERS = 10;
-export const TRIP_TTL = 4 * 3600;
 
 export interface User {
   id: string;
@@ -138,12 +140,14 @@ export interface PushDevices {
   devices: PushDevice[];
 }
 
-/** Trains can run hours late, so their trips are kept longer than TRIP_TTL. */
-export const TRAIN_TTL = 12 * 3600;
+/** Trains can run hours late, so their trips are kept longer. An hour past their hard end, so the cron can end them. */
+export const TRAIN_TTL = MAX_TRAIN_TRIP + 3600;
 /** An unfinished trip is gone 45 min after its window (tripView.ts), so the marker outlives any use for it. */
 const LATE_TTL = 3600;
 /** An entry on the cron's list may end this much sooner than ideal before it's rewritten. */
 const ACTIVE_SLACK = 30 * 60;
+/** Entries outlive the trip's hard end by more than the slack, so the cron always sees it expire and says so. */
+export const ACTIVE_GRACE = ACTIVE_SLACK + 15 * 60;
 
 /** The trip with this live train data in place of what it had. */
 export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
@@ -366,6 +370,19 @@ export class V2Store {
     return this.put(this.lateKey(householdId, userId), etaLate, LATE_TTL);
   }
 
+  private endedKey(householdId: string, userId: string): string {
+    return `v2:hh:${householdId}:ended:${userId}`;
+  }
+
+  /** The `leftAt` of the last expired trip whose end was announced. */
+  announcedEnd(householdId: string, userId: string): Promise<number | null> {
+    return this.getJson<number>(this.endedKey(householdId, userId));
+  }
+
+  saveAnnouncedEnd(householdId: string, userId: string, leftAt: number): Promise<void> {
+    return this.put(this.endedKey(householdId, userId), leftAt, 2 * ACTIVE_GRACE);
+  }
+
   stations(): Promise<Station[] | null> {
     return this.getJson<Station[]>("v2:stations");
   }
@@ -374,7 +391,7 @@ export class V2Store {
     return this.put("v2:stations", stations, 7 * 24 * 3600);
   }
 
-  saveTrip(trip: V2Trip, ttl = TRIP_TTL): Promise<void> {
+  saveTrip(trip: V2Trip, ttl: number): Promise<void> {
     return this.put(this.tripKey(trip.householdId, trip.travellerId), trip, ttl);
   }
 
@@ -382,5 +399,6 @@ export class V2Store {
     await this.kv.delete(this.tripKey(householdId, userId));
     await this.kv.delete(this.trainKey(householdId, userId));
     await this.kv.delete(this.lateKey(householdId, userId));
+    await this.kv.delete(this.endedKey(householdId, userId));
   }
 }

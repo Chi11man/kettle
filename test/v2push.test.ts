@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../fixtures/live-activity.json";
 import type { PushRequest, PushResult, PushSender } from "../src/v2/apns";
-import { attributes, contentState, headingText, TIMED_OUT } from "../src/v2/push";
+import { attributes, contentState, headingText } from "../src/v2/push";
+import { TIMED_OUT } from "../src/v2/tripView";
 import type { User, V2Trip } from "../src/v2/store";
 import { pollV2Trips } from "../src/v2/tripCron";
 import { setup, T0 } from "./helpers";
@@ -315,6 +316,7 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     "no-window-content-state": { updatedAt: number };
     "train-cancelled-content-state": unknown;
     "train-changed-content-state": unknown;
+    "expired-content-state": unknown;
   };
   const user: User = { id: f.trip.travellerId, displayName: f.trip.travellerName, householdId: "h_1", sessions: [], appleKey: "k", createdAt: 0 };
   const base: V2Trip = {
@@ -334,7 +336,7 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     expect(contentState({ ...ended, endText: "Cancelled" }, user, c)).toEqual(f["train-cancelled-content-state"]);
     expect(contentState({ ...ended, endText: "Train now ends at Weston Junction" }, user, c)).toEqual(f["train-changed-content-state"]);
     expect(contentState({ ...ended, endText: "Not stopping at Weston Junction" }, user, c)).toEqual(f["train-changed-content-state"]);
-    expect(contentState({ ...ended, endText: TIMED_OUT }, user, c)).toMatchObject({ headline: "Trip timed out", statusText: "Trip ended" });
+    expect(contentState({ ...ended, endText: TIMED_OUT }, user, c)).toEqual(f["expired-content-state"]);
   });
 
   it("words the start alert plainly", () => {
@@ -518,7 +520,7 @@ describe("Running late, for trips without a train", () => {
     expect(late.payload.aps).toMatchObject({ event: "update", "content-state": { statusText: "Running late", late: true, state: "enRoute", etaLate: T0 + 25 * MIN } });
     expect(late.payload.aps).not.toHaveProperty("alert");
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", statusText: "Running late" });
-    for (const minute of [27, 28, 40, 69, 71]) expect(await poll(minute)).toEqual([]);
+    for (const minute of [27, 28, 40, 69]) expect(await poll(minute)).toEqual([]);
   });
 
   it("says so again only if a new window passes too", async () => {
@@ -559,8 +561,88 @@ describe("Running late, for trips without a train", () => {
       return put(key, value, options);
     };
     const active = JSON.parse((await s.kv.get("v2:active"))!);
-    expect(active).toEqual([{ householdId: expect.any(String), userId: samId, until: T0 + (25 + 45) * MIN }]);
+    expect(active).toEqual([{ householdId: expect.any(String), userId: samId, until: T0 + (25 + 45 + 45) * MIN }]);
     await poll(26);
     expect(puts).toEqual([[`v2:hh:${active[0].householdId}:late:${samId}`, String(T0 + 25 * MIN), 3600]]);
+  });
+});
+
+describe("A trip nobody ended", () => {
+  async function underWay() {
+    const p = await pair();
+    await startToken(p.s, p.alex);
+    await v2(p.s, p.sam, "/v2/trip", { ...drive(20, 25), start: true });
+    await activityToken(p.s, p.alex, p.samId, T0);
+    p.push.take();
+    const poll = async (minute: number) => {
+      p.s.clock.t = T0 + minute * MIN;
+      await pollV2Trips(p.s.env, p.s.deps);
+      return p.push.take();
+    };
+    return { ...p, poll };
+  }
+
+  it("ends on the others' phones 45 minutes after its window: once, saying Trip ended, with no alert", async () => {
+    const { s, alex, poll } = await underWay();
+    expect(await poll(26)).toHaveLength(1); // running late
+    expect(await poll(69)).toEqual([]);
+    const [end, ...rest] = await poll(70);
+    expect(rest).toEqual([]);
+    expect(end).toMatchObject({ token: hex("b") });
+    expect(end.payload.aps).toMatchObject({ event: "end", "content-state": { state: "cancelled", headline: "Trip ended" }, "dismissal-date": T0 + 75 * MIN });
+    expect(end.payload.aps).not.toHaveProperty("alert");
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "cancelled", statusText: "Trip ended" });
+    for (const minute of [71, 72, 75, 90, 200]) expect(await poll(minute)).toEqual([]);
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("still ends if the cron misses a few minutes", async () => {
+    const { poll } = await underWay();
+    await poll(26);
+    expect((await poll(80)).map((r) => r.payload.aps.event)).toEqual(["end"]);
+  });
+
+  it("ends 4 hours after it started, however far its window has slid", async () => {
+    const { s, push, sam, poll } = await underWay();
+    for (let m = 20; m < 240; m += 20) {
+      s.clock.t = T0 + m * MIN;
+      expect((await v2(s, sam, "/v2/trip", { ...drive(m + 20, m + 25), leftAt: T0 })).status).toBe(200);
+    }
+    push.take();
+    expect(await poll(239)).toEqual([]);
+    expect((await poll(240)).map((r) => r.payload.aps.event)).toEqual(["end"]);
+    expect((await v2(s, sam, "/v2/trip", { ...drive(260, 265), leftAt: T0 })).status).toBe(410);
+  });
+
+  it("GHOST: never comes back when the traveller's phone recalculates the next day", async () => {
+    const { s, push, alex, sam, poll } = await underWay();
+    for (let m = 26; m < 120; m++) await poll(m);
+    for (const minute of [71, 125, 20 * 60]) {
+      s.clock.t = T0 + minute * MIN;
+      expect((await v2(s, sam, "/v2/trip", { ...drive(minute + 15, minute + 20), leftAt: T0 })).status).toBe(410);
+    }
+    expect(push.take()).toEqual([]);
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+  });
+
+  it("an update that lands after the arrival or cancel doesn't restart the trip", async () => {
+    for (const how of ["arrived", "cancel"]) {
+      const { s, push, sam } = await underWay();
+      s.clock.t = T0 + 20 * MIN;
+      await v2(s, sam, `/v2/trip/${how}`, {});
+      push.take();
+      expect((await v2(s, sam, "/v2/trip", { ...drive(21, 24), leftAt: T0 })).status).toBe(410);
+      expect(push.take()).toEqual([]);
+    }
+  });
+
+  it("is ended when its activity's token is only reported after the expiry", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", { ...drive(20, 25), start: true });
+    push.take();
+    s.clock.t = T0 + 71 * MIN;
+    await activityToken(s, alex, samId, T0);
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["end"]);
   });
 });

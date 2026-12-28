@@ -39,7 +39,7 @@ struct TrainTests {
         let request = await worker.last
         #expect(request.url?.path() == "/v2/trip")
         let body = try #require(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
-        #expect(Set(body.keys) == ["destinationName", "mode", "train", "lastLegSeconds"])
+        #expect(Set(body.keys) == ["destinationName", "mode", "train", "lastLegSeconds", "start"])
         #expect(body["destinationName"] as? String == "Home")
         #expect(body["lastLegSeconds"] as? Double == 600)
         let train = try #require(body["train"] as? [String: String])
@@ -73,6 +73,9 @@ struct TrainTests {
             == .finished("Eastmere: Arrived 00:46"))
         #expect(trip.update(from: [try shared(tripJSON(status: "cancelled", text: "Train now ends at Weston Junction"))], loadedAt: 1100)
             == .finished("Trip to Eastmere ended: Train now ends at Weston Junction"))
+        #expect(trip.update(from: [try shared(tripJSON(status: "cancelled", text: "Trip ended"))], loadedAt: 1100)
+            == .finished("Trip to Eastmere ended"))
+        #expect(trip.expiresAt == 2920 + 45 * 60)
     }
 
     @Test("A missing trip only counts once the list is fresh and the Worker has had time to store it")

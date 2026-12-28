@@ -35,25 +35,136 @@ final class TripController {
     @ObservationIgnored private var finishing = false
     @ObservationIgnored private var arrival: ArrivalCheck?
     @ObservationIgnored private let trainStore = TrainTripStore.onThisPhone
-    @ObservationIgnored private var trainWatch: Task<Void, Never>?
+    /// Runs for as long as there's a trip: see `watch()`.
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private let myActivity = MyTripActivity()
+    @ObservationIgnored private let stillHeading = StillHeadingAlert()
+    @ObservationIgnored private let log = TripLog.shared
     @ObservationIgnored private var lookingCloser = false
 
     init(session: Session) {
         self.session = session
         feed.onFix = { [weak self] fix in self?.received(fix) }
-        // Carry on with a trip that was under way when the app was last closed (not older than the Worker's limit).
-        if let saved = store.load(), Date().timeIntervalSince1970 - saved.startedAt < 6 * 3600 {
+        TripNotificationDelegate.onTap = { [weak self] button, trip in await self?.press(button, trip: trip) }
+        #if os(iOS)
+        TripIntentHandler.arrived = { [weak self] trip in await self?.press(.arrived, trip: trip) }
+        TripIntentHandler.end = { [weak self] trip in await self?.press(.end, trip: trip) }
+        #endif
+        // Carry on with a trip that was under way when the app was last closed, but never one past its hard end:
+        // `endIfExpired` clears it before location is turned on.
+        if let saved = store.load() {
             phase = .active(saved)
-            feed.start(mode: saved.mode)
+            if !endIfExpired() {
+                feed.start(mode: saved.mode)
+                watch()
+                present()
+            }
+        } else if let train = trainStore.load() {
+            phase = .train(train)
+            if !endIfExpired() { begin(train) }
         } else {
-            store.clear()
-            if let train = trainStore.load() { begin(train) }
+            myActivity.end() // left behind if the app was closed while a trip was ending
+            stillHeading.clear()
         }
     }
 
     var activeTrip: ActiveTrip? {
         if case .active(let trip) = phase { return trip }
         return nil
+    }
+
+    // MARK: The hard end
+
+    /// The current trip, whichever kind: what identifies it, where to, and when it ends whatever happens.
+    private var current: (id: Double, place: String, expiresAt: Double)? {
+        switch phase {
+        case .active(let trip): (trip.id, trip.destination.name, trip.expiresAt)
+        case .train(let trip): (trip.leftAt, trip.destinationName, trip.expiresAt)
+        case .idle, .starting: nil
+        }
+    }
+
+    /// Checked before anything else happens to a trip: on launch, on every fix and tick, and when the app comes back.
+    /// iOS can hold a suspended app for a day and then hand it a location, so time may have jumped.
+    /// The Worker ends its side by the same rule, so there's nothing to send.
+    @discardableResult
+    private func endIfExpired() -> Bool {
+        let now = Date().timeIntervalSince1970
+        guard let current, now >= current.expiresAt else { return false }
+        endedByItself(place: current.place, why: "expired")
+        return true
+    }
+
+    private func endedByItself(place: String, why: String) {
+        log.add("trip ended: \(why)")
+        stopLocally(showing: .expired(destinationName: place, now: Date().timeIntervalSince1970))
+        lastFinish = "Trip to \(place) ended"
+    }
+
+    /// While there's a trip: every few seconds, is it over, and is the ETA due a fresh look? A location trip keeps the
+    /// app running with the phone locked. For a train, once a minute: the Worker does the following.
+    private func watch() {
+        watcher?.cancel()
+        watcher = Task { [weak self] in
+            var lastTrainCheck = Date().timeIntervalSince1970
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(TripRules.tick))
+                guard !Task.isCancelled, let self, !self.endIfExpired() else { return }
+                let now = Date().timeIntervalSince1970
+                if case .train = self.phase {
+                    guard now - lastTrainCheck >= 60 else { continue }
+                    lastTrainCheck = now
+                    await self.session.refreshTrips()
+                    self.syncTrain()
+                    self.lookCloserIfDue()
+                } else {
+                    self.recomputeIfDue()
+                }
+            }
+        }
+    }
+
+    /// The app is on screen again.
+    func wake() {
+        guard !endIfExpired() else { return }
+        switch phase {
+        case .active:
+            feed.resume()
+            present()
+            recomputeIfDue()
+        case .train(let trip):
+            if trip.finalLeg != nil { feed.resume() }
+            present()
+        case .idle, .starting: break
+        }
+    }
+
+    /// Puts the trip as it stands on this phone's Lock Screen, and the question for the end of its window in place.
+    /// A train with no last leg has neither: its trip follows the train alone, with this app asleep, so they'd go out of
+    /// date; the Worker ends it when the train gets in.
+    private func present() {
+        let now = Date().timeIntervalSince1970
+        switch phase {
+        case .active(let trip):
+            myActivity.show(MyTripState(trip: trip.liveState), mode: trip.mode, trip: trip.id)
+            stillHeading.schedule(place: trip.destination.name, trip: trip.id, etaLate: trip.sentWindow?.etaLate, now: now)
+        case .train(let trip) where trip.finalLeg != nil:
+            myActivity.show(MyTripState(trip: trip.liveState), mode: .train, trip: trip.leftAt)
+            stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, etaLate: trip.etaLate, now: now)
+        case .train, .idle, .starting: break
+        }
+    }
+
+    /// A button on the Live Activity or the notification. Only ever ends the trip it was shown for.
+    private func press(_ button: TripButton, trip: Double) async {
+        await withBackgroundTime("End trip") {
+            if self.current?.id == trip {
+                await self.finish(arrived: button == .arrived)
+            } else if self.current == nil {
+                self.myActivity.end()
+            }
+            await self.myActivity.settled()
+        }
     }
 
     // MARK: Start
@@ -74,10 +185,13 @@ final class TripController {
             var trip = ActiveTrip(destination: destination, mode: mode, startedAt: now, eta: now + seconds,
                                   etaComputedAt: now, etaComputedFrom: here.coordinate, sentWindow: nil)
             let window = trip.window(now: now)
-            _ = try await api.sendTrip(destinationName: destination.name, mode: mode, window: window)
+            trip.leftAt = try await api.sendTrip(.start, destinationName: destination.name, mode: mode, window: window).leftAt
             trip.sentWindow = window
             store.save(trip)
             phase = .active(trip)
+            log.add("started: \(mode.rawValue), \(Self.minutes(seconds)) min to go")
+            watch()
+            present()
             // Only now that the others can see the trip: Two Sugars may not be on screen again.
             navigationOffer = Navigator.chosen.offer(for: mode, installed: Navigator.installed)
             await session.refreshTrips()
@@ -154,16 +268,8 @@ final class TripController {
         }
         // While the app is running (in the background too, with a final leg): notice when the trip is over, so
         // location never outlives it.
-        trainWatch?.cancel()
-        trainWatch = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled, let self else { return }
-                await self.session.refreshTrips()
-                self.syncTrain()
-                self.lookCloserIfDue()
-            }
-        }
+        watch()
+        present()
     }
 
     /// Takes the train trip's latest from the household's trips.
@@ -174,6 +280,7 @@ final class TripController {
         case .changed(let latest):
             phase = .train(latest)
             trainStore.save(latest)
+            present()
         case .finished(let message):
             stopLocally()
             lastFinish = message
@@ -209,6 +316,8 @@ final class TripController {
     // MARK: Under way
 
     private func received(_ fix: LocationFix) {
+        guard !endIfExpired() else { return }
+        if phase == .idle { return feed.stop() } // no trip, no location
         if case .train(let trip) = phase { return receivedOnTrain(fix, trip: trip) }
         guard let trip = activeTrip else { return }
         feed.use(TripRules.precision(trip, at: fix))
@@ -219,20 +328,30 @@ final class TripController {
             confirmArrival(from: from, trip: trip)
             return
         }
-        guard !recomputing, TripRules.shouldRecompute(trip, at: fix) else { return }
+        recomputeIfDue()
+    }
+
+    /// A fresh ETA if the last is due one, whether or not the phone has moved: traffic changes while it stands still.
+    private func recomputeIfDue() {
+        guard let trip = activeTrip, !recomputing, !finishing,
+              TripRules.shouldRecompute(trip, now: Date().timeIntervalSince1970) else { return }
         recomputing = true
+        let from = feed.latest?.coordinate ?? trip.etaComputedFrom
         Task {
             defer { recomputing = false }
-            let seconds = await JourneyTime.seconds(from: fix.coordinate, to: trip.destination.coordinate, mode: trip.mode)
-            guard var current = activeTrip else { return }
+            let seconds = await JourneyTime.seconds(from: from, to: trip.destination.coordinate, mode: trip.mode)
+            guard var current = activeTrip, current.id == trip.id else { return } // over, or another trip by now
             let now = Date().timeIntervalSince1970
-            if let seconds { current.eta = now + seconds }
             // No answer (e.g. transit data missing): keep the last ETA; its window still narrows with time.
-            current.etaComputedAt = now
-            current.etaComputedFrom = fix.coordinate
+            current.recalculated(seconds: seconds, from: from, now: now)
+            let still = Int((now - (current.movedAt ?? current.startedAt)) / 60)
+            log.add("recalculated: \(seconds.map { "\(Self.minutes($0)) min to go" } ?? "no answer, ETA kept")"
+                + (still >= 2 ? ", still for \(still) min" : ""))
             await sendIfChanged(current, now: now)
         }
     }
+
+    private static func minutes(_ seconds: Double) -> Int { Int((seconds / 60).rounded()) }
 
     /// Settled inside the radius: arrived only if MapKit agrees under a minute of the journey is left. Catches
     /// the street behind the destination, close in a straight line but minutes away on foot.
@@ -240,7 +359,7 @@ final class TripController {
         Task {
             let seconds = await JourneyTime.seconds(from: from, to: trip.destination.coordinate,
                                                     mode: ArrivalRules.etaMode(for: trip.mode))
-            guard ArrivalRules.etaConfirms(seconds), activeTrip?.startedAt == trip.startedAt, // same trip, still going
+            guard ArrivalRules.etaConfirms(seconds), activeTrip?.id == trip.id, // same trip, still going
                   arrival?.isInside == true else { return }
             await finish(arrived: true)
         }
@@ -249,21 +368,32 @@ final class TripController {
     private func sendIfChanged(_ trip: ActiveTrip, now: Double) async {
         var trip = trip
         let window = trip.window(now: now)
-        if TripRules.needsSending(window, lastSent: trip.sentWindow), let api = session.tripAPI() {
+        if !TripRules.needsSending(window, lastSent: trip.sentWindow) {
+            log.add("window unchanged: nothing to send")
+        } else if let api = session.tripAPI() {
+            let shown = TripMath.formatWindow(etaEarly: window.etaEarly, etaLate: window.etaLate) ?? "–"
             do {
-                _ = try await api.sendTrip(destinationName: trip.destination.name, mode: trip.mode, window: window)
+                _ = try await api.sendTrip(.update(leftAt: trip.leftAt), destinationName: trip.destination.name,
+                                           mode: trip.mode, window: window)
                 trip.sentWindow = window
+                log.add("sent \(shown)")
+            } catch APIError.tripEnded {
+                // The Worker says it's over (expired while this phone was offline, or ended elsewhere).
+                guard activeTrip?.id == trip.id, !finishing else { return }
+                return endedByItself(place: trip.destination.name, why: "the server says it's over")
             } catch APIError.unauthorised {
                 stopLocally()
                 session.signedOutElsewhere()
                 return
             } catch {
                 // Offline or refused: sentWindow is unchanged, so the next recompute tries again.
+                log.add("couldn't send \(shown): tried again next time")
             }
         }
-        guard activeTrip != nil else { return } // cancelled or arrived meanwhile
+        guard activeTrip?.id == trip.id else { return } // cancelled or arrived meanwhile
         store.save(trip)
         phase = .active(trip)
+        present()
     }
 
     // MARK: Finish
@@ -274,12 +404,7 @@ final class TripController {
     func cancel() async { await finish(arrived: false) }
 
     private func finish(arrived: Bool) async {
-        let name: String
-        switch phase {
-        case .active(let trip): name = trip.destination.name
-        case .train(let trip): name = trip.destinationName
-        case .idle, .starting: return
-        }
+        guard !endIfExpired(), let name = current?.place else { return }
         guard !finishing, let api = session.tripAPI() else { return }
         finishing = true
         defer { finishing = false }
@@ -291,23 +416,27 @@ final class TripController {
             // Keep the trip so the others aren't told something stale; automatic arrival retries within 30 s.
             errorMessage = arrived
                 ? "Couldn't tell the others you've arrived. \(error.localizedDescription)"
-                : "Couldn't cancel the trip. \(error.localizedDescription)"
+                : "Couldn't end the trip. \(error.localizedDescription)"
             return
         }
         stopLocally()
+        log.add(arrived ? "arrived" : "ended by the traveller")
         let at = TripMath.formatTime(Date().timeIntervalSince1970)
-        lastFinish = arrived ? "Arrived at \(name) \(at)" : "Trip to \(name) cancelled"
+        lastFinish = arrived ? "Arrived at \(name) \(at)" : "Trip to \(name) ended"
         await session.refreshTrips()
     }
 
-    /// Ends the trip on this phone only (signed out, left the household).
-    func stopLocally() {
+    /// Ends the trip on this phone only (finished, expired, signed out, left the household). Location goes first.
+    /// `final`: what the traveller's Live Activity says for its last few minutes; nil takes it away at once.
+    func stopLocally(showing final: LiveTripState? = nil) {
         feed.stop()
+        myActivity.end(showing: final.map { MyTripState(trip: $0) })
+        stillHeading.clear()
         arrival = nil
         store.clear()
         trainStore.clear()
-        trainWatch?.cancel()
-        trainWatch = nil
+        watcher?.cancel()
+        watcher = nil
         navigationOffer = nil
         navigationProblem = nil
         phase = .idle

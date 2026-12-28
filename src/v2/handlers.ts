@@ -7,8 +7,8 @@ import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
 import { forgetActivities, logPushSkipped, notifyTrip, registerPush, sendTestStart, unregisterPush } from "./push";
-import { INVITE_TTL, MAX_MEMBERS, TRIP_TTL, type Household, type User, type V2Store, type V2Trip } from "./store";
-import { ARRIVED_VISIBLE, EXPIRE_AFTER_LATE, isGone, publicTrip } from "./tripView";
+import { INVITE_TTL, MAX_MEMBERS, type Household, type User, type V2Store, type V2Trip } from "./store";
+import { ARRIVED_VISIBLE, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
 // `Authorization: Bearer kt2_…` (a session token). The caller's household always comes from their own
@@ -178,7 +178,7 @@ async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
   if (!user.householdId) return;
   const h = await store.household(user.householdId);
   const members = h?.members ?? [];
-  const trip = await store.trip(user.householdId, user.id);
+  const trip = await currentTrip(store, user.householdId, user.id, deps.now());
   await store.deleteTrip(user.householdId, user.id);
   if (h) {
     h.members = h.members.filter((id) => id !== user.id);
@@ -229,7 +229,32 @@ function parseTime(v: unknown, field: string): number {
   return Math.round(v);
 }
 
-// POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText? } → { trip }
+/** An update can reach a KV location that hasn't seen the trip's start yet; a trip this new gets the benefit of the doubt. */
+const KV_LAG = 5 * 60;
+/** A start repeated this soon is the same tap again (its answer got lost), not a second trip. */
+const REPEATED_START = 2 * 60;
+
+/**
+ * The departure time (which identifies the trip) for a POST /v2/trip. Trips start only when someone chooses:
+ * the app says `start: true` when they tap Go, and gives the trip's `leftAt` in every update. An update to a trip
+ * that has ended is refused (410), so a phone still following an old trip can never bring it back.
+ * With neither (app builds from before this rule): the trip under way, or a new one.
+ */
+function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, now: number): number {
+  const underWay = existing?.status === "enRoute" ? existing : null;
+  if (body.start === true) {
+    const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode && now - underWay.leftAt < REPEATED_START;
+    return repeated ? underWay.leftAt : now;
+  }
+  if (body.leftAt === undefined) return underWay?.leftAt ?? now;
+  const leftAt = parseTime(body.leftAt, "leftAt");
+  if (underWay?.leftAt === leftAt) return leftAt;
+  const notSeenYet = (!existing || existing.leftAt < leftAt) && leftAt <= now && now - leftAt < KV_LAG;
+  if (notSeenYet) return leftAt;
+  throw new HttpError(410, "That trip has ended.");
+}
+
+// POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip } · 410 if that trip has ended
 //   or, to follow a live train: { destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }
 // Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places. For a
 // train it sends no times either: the Worker works them out, now and every minute.
@@ -245,8 +270,8 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     const lastLeg = parseLastLegSeconds(body.lastLegSeconds);
     if (await limited(env.TRAIN_LIMITER, `train:${user.id}`)) throw new HttpError(429, TOO_MANY_LOOKUPS);
     const service = await fetchService(deps, train);
-    const existing = await store.trip(householdId, user.id);
-    const leftAt = existing?.status === "enRoute" && !isGone(existing, now) ? existing.leftAt : now;
+    const existing = await currentTrip(store, householdId, user.id, now);
+    const leftAt = departure(body, existing, destinationName, mode, now);
     const trip = trainTrip(user, householdId, destinationName, train, lastLeg, service, leftAt, now);
     await followTrain(store, trip, now);
     await tellHousehold(store, deps, user, trip, existing);
@@ -264,21 +289,21 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     }
     statusText = body.statusText.trim() || undefined;
   }
-  const existing = await store.trip(householdId, user.id);
+  const existing = await currentTrip(store, householdId, user.id, now);
   const trip: V2Trip = {
     householdId,
     travellerId: user.id,
     destinationName,
     mode,
     status: "enRoute",
-    // A trip that has already expired (but not yet left KV) doesn't carry its departure time over.
-    leftAt: existing?.status === "enRoute" && !isGone(existing, now) ? existing.leftAt : now,
+    leftAt: departure(body, existing, destinationName, mode, now),
     updatedAt: now,
     etaEarly,
     etaLate,
     ...(statusText ? { statusText } : {}),
   };
-  await store.saveTrip(trip, Math.max(TRIP_TTL, etaLate + EXPIRE_AFTER_LATE - now + 60));
+  // Kept an hour past its hard end, so the cron can tell the others it has ended.
+  await store.saveTrip(trip, Math.max(60, expiresAt(trip) - now + 3600));
   await track(store, trip, now);
   await tellHousehold(store, deps, user, trip, existing);
   return json({ trip: publicTrip(trip, user, now) });
@@ -288,9 +313,9 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
 export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
-  const trip = await store.trip(householdId, user.id);
+  const now = deps.now();
+  const trip = await currentTrip(store, householdId, user.id, now);
   if (trip?.status === "enRoute") {
-    const now = deps.now();
     const cancelled: V2Trip = { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now };
     await store.saveTrip(cancelled, ARRIVED_VISIBLE + 60);
     await tellHousehold(store, deps, user, cancelled, trip);
@@ -302,9 +327,9 @@ export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
 export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
-  const trip = await store.trip(householdId, user.id);
-  if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
   const now = deps.now();
+  const trip = await currentTrip(store, householdId, user.id, now);
+  if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
   const arrived: V2Trip = { ...trip, status: "arrived", arrivedAt: now, updatedAt: now };
   await store.saveTrip(arrived, ARRIVED_VISIBLE + 60);
   await tellHousehold(store, deps, user, arrived, trip);
@@ -320,7 +345,7 @@ export const listTrips: V2Handler = async (request, _env, deps, store) => {
   const active = await store.activeTrips();
   const trips = [];
   for (const memberId of h?.members ?? []) {
-    const trip = await store.trip(householdId, memberId);
+    const trip = await currentTrip(store, householdId, memberId, now);
     if (!trip || isGone(trip, now)) continue;
     const traveller = memberId === user.id ? user : await store.user(memberId);
     // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
@@ -348,8 +373,8 @@ export const startReplay: V2Handler = async (request, env, deps, store) => {
   const { scenario } = obj(await readJson(request), "body");
   if (typeof scenario !== "string" || !Object.hasOwn(REPLAYS, scenario)) bad(`scenario must be one of ${Object.keys(REPLAYS).join(", ")}`);
   const now = deps.now();
-  const existing = await store.trip(householdId, user.id);
-  if (existing?.status === "enRoute" && !isGone(existing, now)) throw new HttpError(409, "Finish your trip first.");
+  const existing = await currentTrip(store, householdId, user.id, now);
+  if (existing?.status === "enRoute") throw new HttpError(409, "Finish your trip first.");
   const train = replayTrain(scenario, now);
   const trip = trainTrip(user, householdId, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
   await followTrain(store, trip, now);

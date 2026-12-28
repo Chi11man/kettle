@@ -1,13 +1,14 @@
 import type { Deps } from "../handlers";
 import { HttpError, json } from "../http";
 import { RttError } from "../rtt";
+import { MAX_TRAIN_TRIP } from "../tripMath";
 import type { TrainRef } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, parseCrs } from "../validate";
 import { replayOf } from "./replay";
-import { TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
+import { ACTIVE_GRACE, TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
 import { parseBoard, parseCalls, parseRide, parseStations } from "./trainParse";
 import { rideState } from "./trainRide";
-import { EXPIRE_AFTER_LATE } from "./tripView";
+import { expiresAt } from "./tripView";
 
 // The app's train screens (stations → departures → calling points) and starting a trip on the chosen train.
 // After that the cron follows it (tripCron.ts). The phone sends station codes and a buffer, never a location.
@@ -103,9 +104,9 @@ export async function followTrain(store: V2Store, trip: V2Trip, now: number): Pr
   await track(store, trip, now);
 }
 
-/** Puts a trip under way on the cron's list, until it would be gone anyway. */
+/** Puts a trip under way on the cron's list, until a while after its hard end (a train's window moves without the phone). */
 export function track(store: V2Store, trip: V2Trip, now: number): Promise<void> {
   const replay = !!trip.train && !!replayOf(trip.train.serviceId);
-  const until = trip.train ? now + TRAIN_TTL : trip.etaLate! + EXPIRE_AFTER_LATE;
+  const until = (trip.train ? trip.leftAt + MAX_TRAIN_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
   return store.trackTrip({ householdId: trip.householdId, userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
 }

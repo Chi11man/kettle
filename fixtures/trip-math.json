@@ -111,5 +111,49 @@
       "etaLate": 1797811500,
       "window": "23:55–00:05"
     }
+  ],
+  "expiry": [
+    {
+      "name": "drive: 45 min after the window",
+      "mode": "drive",
+      "leftAt": 1797789600,
+      "etaLate": 1797791100,
+      "expires": 1797793800
+    },
+    {
+      "name": "drive: 4 h after the start, when that comes first",
+      "mode": "drive",
+      "leftAt": 1797789600,
+      "etaLate": 1797803400,
+      "expires": 1797804000
+    },
+    {
+      "name": "walk",
+      "mode": "walk",
+      "leftAt": 1797789600,
+      "etaLate": 1797790500,
+      "expires": 1797793200
+    },
+    {
+      "name": "train: may run past 4 h",
+      "mode": "train",
+      "leftAt": 1797789600,
+      "etaLate": 1797807600,
+      "expires": 1797810300
+    },
+    {
+      "name": "train: 12 h after the start, when that comes first",
+      "mode": "train",
+      "leftAt": 1797789600,
+      "etaLate": 1797832800,
+      "expires": 1797832800
+    },
+    {
+      "name": "no window",
+      "mode": "train",
+      "leftAt": 1797789600,
+      "etaLate": null,
+      "expires": 1797832800
+    }
   ]
 }

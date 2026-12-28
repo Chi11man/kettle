@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(Session.self) private var session
     @Environment(Places.self) private var places
     @Environment(Welcome.self) private var welcome
+    @Environment(TripController.self) private var trips
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -55,6 +56,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
             places.load()
+            trips.wake()
             Task { await session.refresh() } // e.g. someone joined meanwhile
         }
         .alert(Config.appName, isPresented: errorShown) {

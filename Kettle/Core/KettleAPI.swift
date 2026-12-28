@@ -10,6 +10,8 @@ enum APIError: Error, Equatable, LocalizedError {
     case nameNeeded
     /// The Worker said no; `message` is its own, written to be shown.
     case refused(status: Int, message: String, reason: String?)
+    /// The trip being updated is over (arrived, ended or expired). It can't be brought back.
+    case tripEnded
     /// No answer: offline, timed out, or cancelled.
     case unreachable
     /// An answer this app doesn't understand.
@@ -21,6 +23,7 @@ enum APIError: Error, Equatable, LocalizedError {
         case .unauthorised: "You've been signed out. Sign in again."
         case .nameNeeded: "Choose the name others will see."
         case .refused(_, let message, _): message
+        case .tripEnded: "That trip has ended."
         case .unreachable: "Can't reach \(Config.appName). Check your connection and try again."
         case .unexpected: "Something went wrong. Try again."
         }
@@ -86,11 +89,26 @@ struct KettleAPI: Sendable {
 
     // MARK: Trips (times only, never places)
 
-    /// Starts or updates this person's trip. The Worker keeps the original departure time while it's under way.
-    func sendTrip(destinationName: String, mode: TravelMode, window: ArrivalWindow) async throws -> SharedTrip {
-        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let etaEarly: Double; let etaLate: Double }
+    enum TripCall: Sendable {
+        /// Someone tapped Go: the only thing that starts a trip.
+        case start
+        /// A new window for the trip that left then. Refused (`tripEnded`) once that trip is over.
+        case update(leftAt: Double?)
+    }
+
+    /// Starts or updates this person's trip. The answer's `leftAt` identifies it from then on.
+    func sendTrip(_ call: TripCall, destinationName: String, mode: TravelMode, window: ArrivalWindow) async throws -> SharedTrip {
+        struct Body: Encodable {
+            let destinationName: String; let mode: TravelMode; let etaEarly: Double; let etaLate: Double
+            var start: Bool?
+            var leftAt: Double?
+        }
         struct Answer: Decodable { let trip: SharedTrip }
-        let body = Body(destinationName: destinationName, mode: mode, etaEarly: window.etaEarly, etaLate: window.etaLate)
+        var body = Body(destinationName: destinationName, mode: mode, etaEarly: window.etaEarly, etaLate: window.etaLate)
+        switch call {
+        case .start: body.start = true
+        case .update(let leftAt): body.leftAt = leftAt
+        }
         let answer: Answer = try await send("POST", "/v2/trip", body: body, bearer: try sessionToken())
         return answer.trip
     }
@@ -172,6 +190,7 @@ struct KettleAPI: Sendable {
         if error?.reason == "nameNeeded" { throw APIError.nameNeeded }
         // A 401 with a reason is a refused Apple sign-in; without one, the session token isn't valid.
         if http.statusCode == 401, error?.reason == nil { throw APIError.unauthorised }
+        if http.statusCode == 410 { throw APIError.tripEnded }
         throw APIError.refused(status: http.statusCode,
                                message: error?.error ?? "The server answered \(http.statusCode). Try again.",
                                reason: error?.reason)

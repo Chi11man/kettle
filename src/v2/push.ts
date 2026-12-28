@@ -3,7 +3,7 @@ import { formatWindow } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
 import type { Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
-import { publicTrip } from "./tripView";
+import { currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
 /**
  * Live Activities on the other members' phones (v2 decision 4).
@@ -22,8 +22,6 @@ import { publicTrip } from "./tripView";
 export const MAX_DEVICES = 10;
 /** How long an arrival, or a train's bad news, stays on the Lock Screen after the end push. */
 export const DISMISS_AFTER = 5 * 60;
-/** The end text of a trip nobody finished: not news worth an alert. */
-export const TIMED_OUT = "Trip timed out";
 /** A window move this big is worth a high-priority (immediate) push; smaller ones go at priority 5. */
 const BIG_CHANGE = 5 * 60;
 
@@ -43,7 +41,7 @@ export function contentState(trip: V2Trip, traveller: User, now: number) {
     etaEarly: trip.etaEarly,
     etaLate: trip.etaLate,
     state: trip.status,
-    statusText: trip.status === "cancelled" ? "Trip ended" : shown.statusText,
+    statusText: trip.endText === TIMED_OUT ? "No arrival recorded" : trip.status === "cancelled" ? "Trip ended" : shown.statusText,
     updatedAt: trip.updatedAt,
     ...(shown.status === "late" ? { late: true } : {}), // a late train, or past the window: amber
     ...(trip.status === "cancelled" ? { headline: endedHeadline(trip) } : {}), // in place of the window
@@ -307,7 +305,7 @@ async function catchUp(
   activity: { leftAt: number; token: string },
   now: number,
 ): Promise<void> {
-  const trip = await store.trip(user.householdId!, travellerId);
+  const trip = await currentTrip(store, user.householdId!, travellerId, now);
   // No trip: KV may not have caught up with the start yet, so leave the activity alone.
   if (!trip || trip.leftAt < activity.leftAt) return;
   const traveller = await store.user(travellerId);

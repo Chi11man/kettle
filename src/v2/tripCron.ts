@@ -1,12 +1,12 @@
 import type { Deps } from "../handlers";
 import { RttError } from "../rtt";
 import type { Env } from "../types";
-import { logPushSkipped, notifyTrip, TIMED_OUT } from "./push";
+import { logPushSkipped, notifyTrip } from "./push";
 import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
 import { V2Store, withLive, type ActiveEntry, type V2TrainState, type V2Trip } from "./store";
 import { parseRide } from "./trainParse";
 import { rideChanged, rideState } from "./trainRide";
-import { isGone } from "./tripView";
+import { endedIfExpired, isGone, TIMED_OUT } from "./tripView";
 
 /**
  * Most services asked about in one minute: 10 × 60 = 600 an hour, which leaves 150 of the 750 for boards. With
@@ -21,8 +21,9 @@ interface Followed {
 
 /**
  * Every minute: follows each v2 train trip, with one request per *service* however many people are on it or
- * watching. Other trips are kept fresh by the phone, so they're only checked for lateness. Any trip past the end of its window with no arrival gets one "Running late" update, and no more unless
- * the window changes. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
+ * watching. Other trips are kept fresh by the phone, so they're only checked for lateness. Any trip past the end of
+ * its window with no arrival gets one "Running late" update, and no more unless the window changes. Any trip past its
+ * hard end is ended on the others' phones, silently. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
  */
 export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
   const now = deps.now();
@@ -35,7 +36,8 @@ export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Pr
     const trip = await store.trip(entry.householdId, entry.userId);
     if (!trip || trip.status !== "enRoute") continue;
     if (!trip.train) {
-      if (pastWindow(trip, now) && !isGone(trip, now)) await announceLate(store, deps, entry, trip);
+      if (isGone(trip, now)) await announceEnd(store, deps, entry, trip, now);
+      else if (pastWindow(trip, now)) await announceLate(store, deps, entry, trip);
       continue;
     }
     if (isGone(trip, now)) {
@@ -127,6 +129,21 @@ async function announceLate(store: V2Store, deps: Deps, entry: ActiveEntry, trip
     await tell(store, deps, entry, { ...trip, lateToldFor: trip.etaLate! }, trip);
   } catch (e) {
     console.error("Late update failed:", e instanceof Error ? e.name : "unknown");
+  }
+}
+
+/** A drive, walk or transit trip nobody ended has reached its hard end: takes it off the others' phones, once. */
+async function announceEnd(store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip, now: number): Promise<void> {
+  try {
+    const { householdId, userId } = entry;
+    if ((await store.announcedEnd(householdId, userId)) === trip.leftAt) return;
+    await store.saveAnnouncedEnd(householdId, userId, trip.leftAt);
+    const latest = await store.trip(householdId, userId);
+    if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt) return; // ended, or a new trip, meanwhile
+    console.log(`trip (leftAt ${trip.leftAt}): expired, ended`);
+    await tell(store, deps, entry, { ...endedIfExpired(trip, now), updatedAt: now }, trip);
+  } catch (e) {
+    console.error("Expiry update failed:", e instanceof Error ? e.name : "unknown");
   }
 }
 

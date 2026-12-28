@@ -40,6 +40,35 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     var etaComputedFrom: Coordinate
     /// The window the Worker last accepted. nil until the first send succeeds.
     var sentWindow: ArrivalWindow?
+    /// The Worker's departure time, which identifies the trip in every update. nil: saved by an older version.
+    var leftAt: Double?
+    /// Where the phone last was after moving `TripRules.movedDistance`, and when. nil: not since the start.
+    var restingAt: Coordinate?
+    var movedAt: Double?
+
+    var id: Double { leftAt ?? startedAt }
+
+    /// When the trip ends whatever happens: worked out from what the Worker was last told, so both agree.
+    var expiresAt: Double {
+        let late = sentWindow?.etaLate ?? window(now: etaComputedAt).etaLate
+        return TripMath.expiry(mode: mode, leftAt: id, etaLate: late)
+    }
+
+    /// Takes a new answer from MapKit (nil: it had none, so the last ETA stands) for the position `from`.
+    mutating func recalculated(seconds: Double?, from: Coordinate, now: Double) {
+        if from.distance(to: restingAt ?? etaComputedFrom) >= TripRules.movedDistance {
+            restingAt = from
+            movedAt = now
+        } else if restingAt == nil {
+            restingAt = etaComputedFrom
+        }
+        if let seconds {
+            let fresh = now + seconds
+            eta = TripRules.holdsWindow(self, at: from, now: now) ? min(eta, fresh) : fresh
+        }
+        etaComputedAt = now
+        etaComputedFrom = from
+    }
 
     /// The window now: the margin is a share of the travel time left, so it narrows on the way.
     func window(now: Double) -> ArrivalWindow {
@@ -55,16 +84,28 @@ enum LocationPrecision: Sendable {
 
 /// When to recompute and send. Arrival has its own, stricter rules (Arrival.swift).
 enum TripRules {
-    /// Recompute the ETA at most this often…
-    static let recomputeInterval: Double = 120
-    /// …and only after moving at least this far since the last ETA.
-    static let recomputeDistance: Double = 200
+    /// Recalculate once the last ETA is this old, moving or not: in a queue, the arrival slips while the phone stands
+    /// still. With a look every `tick`, that's always within 2 minutes.
+    static let recomputeInterval: Double = 100
+    static let tick: Double = 15
+    /// Moving less than this counts as standing still.
+    static let movedDistance: Double = 200
+    /// Standing still this long (seconds) near the destination, or `restAnywhere` elsewhere, isn't traffic: the window
+    /// stops sliding along with the clock. It can then pass, so the trip shows late, the traveller is asked, and it ends.
+    static let restNearDestination: Double = 5 * 60
+    static let restAnywhere: Double = 30 * 60
+    static let nearDestination: Double = 300
     /// Within this distance, location switches to finer updates so the arrival isn't missed.
     static let approachRadius: Double = 1000
 
-    static func shouldRecompute(_ trip: ActiveTrip, at fix: LocationFix) -> Bool {
-        fix.time - trip.etaComputedAt >= recomputeInterval
-            && fix.coordinate.distance(to: trip.etaComputedFrom) >= recomputeDistance
+    static func shouldRecompute(_ trip: ActiveTrip, now: Double) -> Bool {
+        now - trip.etaComputedAt >= recomputeInterval
+    }
+
+    static func holdsWindow(_ trip: ActiveTrip, at point: Coordinate, now: Double) -> Bool {
+        let still = now - (trip.movedAt ?? trip.startedAt)
+        let near = point.distance(to: trip.destination.coordinate) <= nearDestination
+        return still >= (near ? restNearDestination : restAnywhere)
     }
 
     /// How hard location should work: low power on the way, finer within 1 km, and every fix near the door

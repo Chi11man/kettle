@@ -132,6 +132,9 @@ struct TrainTrip: Codable, Equatable, Sendable {
         isLate = shared.status == .late
     }
 
+    /// When the trip ends whatever happens. The Worker applies the same rule.
+    var expiresAt: Double { TripMath.expiry(mode: .train, leftAt: leftAt, etaLate: etaLate) }
+
     /// With a final leg, the front door only counts from about when the train gets in: starting a trip from home,
     /// or passing it on the train, isn't arriving.
     func arrivalCounts(at now: Double) -> Bool {
@@ -155,6 +158,7 @@ struct TrainTrip: Codable, Equatable, Sendable {
         }
         switch shared.status {
         case .arrived: return .finished("\(destinationName): \(shared.statusText)")
+        case .cancelled where shared.statusText == "Trip ended": return .finished("Trip to \(destinationName) ended") // expired
         case .cancelled: return .finished("Trip to \(destinationName) ended: \(shared.statusText)")
         case .enRoute, .late:
             let latest = TrainTrip(shared, finalLeg: finalLeg)
@@ -225,12 +229,12 @@ extension KettleAPI {
     /// Starts a trip on this train. No times and no location: the Worker follows the train.
     func startTrain(_ choice: TrainChoice) async throws -> SharedTrip {
         struct Ref: Encodable { let serviceId: String; let runDate: String; let fromCrs: String; let toCrs: String }
-        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let train: Ref; let lastLegSeconds: Double }
+        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let train: Ref; let lastLegSeconds: Double; let start: Bool }
         struct Answer: Decodable { let trip: SharedTrip }
         let body = Body(destinationName: choice.destinationName, mode: .train,
                         train: Ref(serviceId: choice.serviceId, runDate: choice.runDate,
                                    fromCrs: choice.from.crs, toCrs: choice.to.crs),
-                        lastLegSeconds: choice.finalLeg?.seconds ?? 0)
+                        lastLegSeconds: choice.finalLeg?.seconds ?? 0, start: true)
         let answer: Answer = try await sendAuthorised("POST", "/v2/trip", body: body)
         return answer.trip
     }

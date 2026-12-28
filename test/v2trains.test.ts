@@ -390,7 +390,7 @@ describe("a train trip, from start to arrival", () => {
     s.clock.t = at(42 + 45);
     await pollV2Trips(s.env, s.deps);
     const pushes = take();
-    expect(pushes).toMatchObject([{ event: "end", "content-state": { headline: "Trip timed out", statusText: "Trip ended" } }]);
+    expect(pushes).toMatchObject([{ event: "end", "content-state": { headline: "Trip ended" } }]);
     expect(pushes[0]).not.toHaveProperty("alert");
   });
 

@@ -1,9 +1,8 @@
 import CoreLocation
 
 /// The phone's location, only while a trip is under way (v2 decision 5), or once when saving a place as "my
-/// current location". Low power by default: about 100 m
-/// accuracy and a fix only after moving 100 m. Finer (10 m / 25 m) within 1 km, and every fix at the best
-/// accuracy just round the destination, so arrival can be confirmed. Locations go to the trip, never anywhere else, and are never logged.
+/// current location". Low power by default: about 100 m accuracy, which rarely needs GPS. Finer (10 m) within 1 km,
+/// and the best accuracy just round the destination, so arrival can be confirmed. Locations go to the trip, never anywhere else, and are never logged.
 @MainActor
 final class LocationFeed: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
@@ -61,6 +60,9 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
     }
 
+    /// Back on screen mid-trip: iOS doesn't let a relaunch in the background turn location on, so ask again.
+    func resume() { manager.startUpdatingLocation() }
+
     /// One fix, then location is off again. For saving a place, never for trips.
     func singleFix(timeout: Double) async -> LocationFix? {
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
@@ -83,11 +85,13 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
             manager.desiredAccuracy = kCLLocationAccuracyKilometer
             manager.distanceFilter = 1000
         case .low:
+            // No distance filter: with one, iOS (16.4 on) may suspend the app while the phone stands still, and then
+            // nothing is recalculated. The accuracy, not the filter, decides how hard the radios work.
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-            manager.distanceFilter = 100
+            manager.distanceFilter = kCLDistanceFilterNone
         case .approach:
             manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-            manager.distanceFilter = 25
+            manager.distanceFilter = kCLDistanceFilterNone
         case .doorstep:
             // Fixes keep coming while standing still, so "2 in a row" or "30 s inside" can be seen.
             manager.desiredAccuracy = kCLLocationAccuracyBest

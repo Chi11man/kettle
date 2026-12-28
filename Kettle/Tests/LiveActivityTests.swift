@@ -14,9 +14,10 @@ struct LiveActivityTests {
         let noWindow: LiveTripState
         let trainCancelled: LiveTripState
         let trainChanged: LiveTripState
+        let expired: LiveTripState
         enum CodingKeys: String, CodingKey {
             case attributes, contentState = "content-state", lateTrain = "late-train-content-state", arrived = "arrived-content-state", noWindow = "no-window-content-state"
-            case trainCancelled = "train-cancelled-content-state", trainChanged = "train-changed-content-state"
+            case trainCancelled = "train-cancelled-content-state", trainChanged = "train-changed-content-state", expired = "expired-content-state"
         }
     }
 
@@ -115,6 +116,19 @@ struct LiveActivityTests {
             let d = LiveTripDisplay(attributes: fixture.attributes, state: state, isStale: false, now: at(5))
             #expect(d.mainLine == line && d.status == "Trip ended" && d.tone == .cancelled)
         }
+    }
+
+    @Test("Expired: Trip ended, on the others' phones and the traveller's own")
+    func expired() {
+        let d = LiveTripDisplay(attributes: fixture.attributes, state: fixture.expired, isStale: false, now: at(5))
+        #expect(d.mainLine == "Trip ended" && d.status == "No arrival recorded" && d.tone == .cancelled)
+        #expect(LiveTripState.expired(destinationName: "Home", now: fixture.expired.updatedAt) == fixture.expired)
+    }
+
+    @Test("The traveller's own reads the same as the others'")
+    func ownTrip() {
+        let own = LiveTripDisplay(MyTripAttributes(mode: .drive, trip: t0), state: MyTripState(trip: fixture.contentState), isStale: false, now: at(10))
+        #expect(own.title == "You · Home" && own.mainLine == "18:40–18:55")
     }
 
     @Test("Compact window: shortened within an hour, full across hours")
