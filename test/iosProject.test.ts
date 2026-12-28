@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import appIconSet from "../Kettle/App/Assets.xcassets/AppIcon.appiconset/Contents.json";
 import codemagic from "../codemagic.yaml?raw";
 import projectYml from "../Kettle/project.yml?raw";
 import gettingStartedSwift from "../Kettle/App/GettingStartedViews.swift?raw";
 import introSwift from "../Kettle/App/IntroView.swift?raw";
 import configSwift from "../Kettle/Shared/Config.swift?raw";
+import icon from "../Kettle/App/Assets.xcassets/AppIcon.appiconset/icon-light.png";
 import bundle from "../Kettle/Widgets/KettleWidgetsBundle.swift?raw";
 
 // The iOS app can't be built on every machine, so check the settings that signing and TestFlight depend on.
@@ -54,6 +56,15 @@ describe("iOS project (Kettle/project.yml)", () => {
   it("shows as Two Sugars on the Home Screen, the same name the app and the invite page use", () => {
     expect(projectYml.match(/CFBundleDisplayName: "Two Sugars"\n/g)).toHaveLength(2);
     expect(configSwift).toMatch(/static let appName = "Two Sugars"/);
+  });
+
+  it("has an app icon Apple accepts: 1024 x 1024 with no transparency, light only for now", () => {
+    expect(projectYml).toMatch(/ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n/);
+    expect(appIconSet.images).toEqual([{ filename: "icon-light.png", idiom: "universal", platform: "ios", size: "1024x1024" }]);
+    const png = new DataView(icon);
+    expect([png.getUint32(16), png.getUint32(20)]).toEqual([1024, 1024]);
+    expect([2, 3]).toContain(png.getUint8(25)); // colour type RGB or palette: no alpha channel
+    expect(new TextDecoder("latin1").decode(icon).includes("tRNS")).toBe(false);
   });
 
   it("declares no non-exempt encryption, so TestFlight builds skip the export-compliance question", () => {
