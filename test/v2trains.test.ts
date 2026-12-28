@@ -205,7 +205,7 @@ const service = (s: Setup, f: ReplayFixture, minute: number, id = TRAIN.serviceI
   s.rail.services.set(`${id}:2026-01-05`, frame(f, minute));
 };
 const start = (s: Setup, token: string, o: object = {}) =>
-  v2(s, token, "/v2/trip", { destinationName: "Eastmere", mode: "train", train: TRAIN, ...o });
+  v2(s, token, "/v2/trip", { destinationName: "Eastmere", mode: "train", train: TRAIN, start: true, ...o });
 
 describe("a train trip, from start to arrival", () => {
   it("follows the delay with nothing sent by the phone, then arrives with the train", async () => {

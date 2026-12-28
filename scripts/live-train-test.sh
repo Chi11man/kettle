@@ -42,7 +42,7 @@ if [[ -n "${KETTLE_SESSION:-}" ]]; then
     if jq -e --arg to "$TO" '.calls[]? | select(.crs==$to and (.cancelled|not))' <<<"$CALLS" >/dev/null; then REF="$T"; break; fi
   done < <(jq -c '[.departures[]? | select(.cancelled|not)][:5][]' <<<"$BOARD")
   [[ -n "$REF" ]] || { echo "None of the next trains stops at $TO."; exit 0; }
-  BODY=$(jq -c --arg f "$FROM" --arg t "$TO" '{destinationName:"Train test",mode:"train",train:{serviceId,runDate,fromCrs:$f,toCrs:$t}}' <<<"$REF")
+  BODY=$(jq -c --arg f "$FROM" --arg t "$TO" '{destinationName:"Train test",mode:"train",start:true,train:{serviceId,runDate,fromCrs:$f,toCrs:$t}}' <<<"$REF")
   trap 'session POST /v2/trip/cancel "{}" >/dev/null' EXIT
   session POST /v2/trip "$BODY" | jq -r '"Started: \(.trip.window // .error) · \(.trip.statusText // "")"'
   for i in $(seq 1 "$MINUTES"); do

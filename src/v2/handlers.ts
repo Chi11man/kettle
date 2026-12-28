@@ -272,7 +272,7 @@ const REPEATED_START = 2 * 60;
  * The departure time (which identifies the trip) for a POST /v2/trip. Trips start only when someone chooses:
  * the app says `start: true` when they tap Go, and gives the trip's `leftAt` in every update. An update to a trip
  * that has ended is refused (410), so a phone still following an old trip can never bring it back.
- * With neither (app builds from before this rule): the trip under way, or a new one.
+ * With neither (app builds from before this rule), it's refused: that's how a trip nobody started got in.
  */
 function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, now: number): number {
   const underWay = existing?.status === "enRoute" ? existing : null;
@@ -280,7 +280,6 @@ function departure(body: Record<string, unknown>, existing: V2Trip | null, desti
     const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode && now - underWay.leftAt < REPEATED_START;
     return repeated ? underWay.leftAt : now;
   }
-  if (body.leftAt === undefined) return underWay?.leftAt ?? now;
   const leftAt = parseTime(body.leftAt, "leftAt");
   if (underWay?.leftAt === leftAt) return leftAt;
   const notSeenYet = (!existing || existing.leftAt < leftAt) && leftAt <= now && now - leftAt < KV_LAG;
@@ -288,8 +287,8 @@ function departure(body: Record<string, unknown>, existing: V2Trip | null, desti
   throw new HttpError(410, "That trip has ended.");
 }
 
-// POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip } · 410 if that trip has ended
-//   A start's `trip` also has `sentTo`: who has been sent it.
+// POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip } · 410 if that trip has ended,
+//   or with neither start nor leftAt. A start's `trip` also has `sentTo`: who has been sent it.
 //   or, to follow a live train: { destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }
 // Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places. For a
 // train it sends no times either: the Worker works them out, now and every minute.
@@ -297,6 +296,7 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
   const householdId = inHousehold(user);
   const body = obj(await readJson(request), "body");
+  if (body.start !== true && body.leftAt === undefined) throw new HttpError(410, "Please update the app");
   const now = deps.now();
   const destinationName = parseName(body.destinationName, "destinationName");
   const mode = parseMode(body.mode);

@@ -34,4 +34,6 @@ export async function household(s: Setup, name: string, people: [sub: string, di
   return tokens;
 }
 
-export const trip = (o: Record<string, unknown> = {}) => ({ destinationName: "Home", mode: "drive", ...o });
+/** A POST /v2/trip body: a start, or with `leftAt` an update to that trip. */
+export const trip = (o: Record<string, unknown> = {}) =>
+  ({ destinationName: "Home", mode: "drive", ...("leftAt" in o ? {} : { start: true }), ...o });

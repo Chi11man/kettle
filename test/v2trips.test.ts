@@ -29,7 +29,7 @@ describe("v2 trips", () => {
     const { s, alex, sam } = await pair();
     await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN }));
     s.clock.t = T0 + 10 * MIN;
-    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 45 * MIN, etaLate: T0 + 52 * MIN, statusText: "Traffic on the M4" }));
+    await v2(s, sam, "/v2/trip", trip({ leftAt: T0, etaEarly: T0 + 45 * MIN, etaLate: T0 + 52 * MIN, statusText: "Traffic on the M4" }));
     const [t] = (await v2(s, alex, "/v2/trips")).body.trips;
     expect(t).toMatchObject({ window: "18:45–18:52", leftAt: T0, updatedAt: T0 + 10 * MIN, statusText: "Traffic on the M4" });
   });
@@ -99,6 +99,24 @@ describe("v2 trips", () => {
     expect((await go({ destinationName: "Office" })).body.trip.leftAt).toBe(T0 + 20);
     s.clock.t = T0 + 30 * MIN;
     expect((await go({ destinationName: "Office" })).body.trip.leftAt).toBe(T0 + 30 * MIN);
+  });
+
+  it("refuses a request that neither starts a trip nor names one, from an old build of the app", async () => {
+    const { s, alex, sam } = await pair();
+    const old = { destinationName: "Home", mode: "drive", etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN };
+    const train = { destinationName: "Home", mode: "train", train: { serviceId: "X1", runDate: "2026-12-20", fromCrs: "AAA", toCrs: "BBB" } };
+    for (const body of [old, { ...old, start: false }, train]) {
+      const res = await v2(s, sam, "/v2/trip", body);
+      expect([res.status, res.body.error]).toEqual([410, "Please update the app"]);
+    }
+    expect(s.rail.asked).toEqual([]);
+    expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
+
+    // With a trip under way it's refused too, and the trip is left alone.
+    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN }));
+    s.clock.t = T0 + 5 * MIN;
+    expect((await v2(s, sam, "/v2/trip", old)).status).toBe(410);
+    expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ leftAt: T0, updatedAt: T0, window: "18:40–18:55" });
   });
 
   it("accepts an update for a trip KV hasn't shown yet, but only a brand-new one", async () => {

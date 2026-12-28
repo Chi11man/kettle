@@ -43,7 +43,9 @@ const startToken = (s: Setup, token: string, value = hex("a"), device = ALEX_PHO
   register(s, token, { ...device, kind: "start", token: value });
 const activityToken = (s: Setup, token: string, travellerId: string, leftAt: number, value = hex("b"), device = ALEX_PHONE) =>
   register(s, token, { ...device, kind: "activity", token: value, travellerId, leftAt });
-const drive = (early: number, late: number) => trip({ etaEarly: T0 + early * MIN, etaLate: T0 + late * MIN });
+/** Go, or with `leftAt` an update to the trip that left then. */
+const drive = (early: number, late: number, leftAt?: number) =>
+  trip({ etaEarly: T0 + early * MIN, etaLate: T0 + late * MIN, ...(leftAt === undefined ? {} : { leftAt }) });
 
 describe("v2 Live Activity pushes", () => {
   it("starts a Live Activity on the other member's phone, with an alert, by push-to-start", async () => {
@@ -78,14 +80,14 @@ describe("v2 Live Activity pushes", () => {
 
     // Before the phone has reported the activity's token: no second start (that would make a second activity).
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(41, 54));
+    await v2(s, sam, "/v2/trip", drive(41, 54, T0));
     expect(push.take()).toEqual([]);
 
     // The token arrives: the missed change goes at once.
     expect((await activityToken(s, alex, samId, T0)).status).toBe(200);
     expect(push.take().map((r) => r.payload.aps.event)).toEqual(["update"]);
     s.clock.t = T0 + 4 * MIN;
-    await v2(s, sam, "/v2/trip", drive(42, 53));
+    await v2(s, sam, "/v2/trip", drive(42, 53, T0));
     const [small] = push.take();
     expect(small).toMatchObject({ token: hex("b"), priority: 5 });
     expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 48 * MIN });
@@ -94,7 +96,7 @@ describe("v2 Live Activity pushes", () => {
 
     // A move of 5 minutes or more goes at high priority.
     s.clock.t = T0 + 6 * MIN;
-    await v2(s, sam, "/v2/trip", drive(48, 58));
+    await v2(s, sam, "/v2/trip", drive(48, 58, T0));
     expect(push.take()[0]).toMatchObject({ token: hex("b"), priority: 10 });
   });
 
@@ -183,7 +185,7 @@ describe("v2 Live Activity pushes", () => {
     await activityToken(s, alex, samId, T0, hex("d")); // from an earlier trip, reported late
     push.take();
     s.clock.t = T0 + 62 * MIN;
-    await v2(s, sam, "/v2/trip", drive(81, 84));
+    await v2(s, sam, "/v2/trip", drive(81, 84, T0 + 60 * MIN));
     expect(push.take().map((r) => r.token)).toEqual([hex("b")]);
   });
 
@@ -195,13 +197,13 @@ describe("v2 Live Activity pushes", () => {
     expect((await v2(s, sam, "/v2/trip", drive(20, 25))).status).toBe(200);
     expect(push.take()).toHaveLength(1);
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(21, 26));
+    await v2(s, sam, "/v2/trip", drive(21, 26, T0));
     expect(push.take()).toEqual([]); // the dead start token was dropped
 
     await activityToken(s, alex, samId, T0);
     push.answers.set(hex("b"), { status: 500, reason: "InternalServerError" });
     s.clock.t = T0 + 4 * MIN;
-    expect((await v2(s, sam, "/v2/trip", drive(22, 27))).status).toBe(200);
+    expect((await v2(s, sam, "/v2/trip", drive(22, 27, T0))).status).toBe(200);
     // Logged by status and reason only, never the token.
     const logged = warn.mock.calls.flat().join(" ");
     expect(logged).toContain("410 Unregistered");
@@ -358,7 +360,7 @@ describe("Live Activity pushes and KV", () => {
     await register(s, alex, { ...ALEX_PHONE, kind: "activity", token: hex("b"), travellerId: samId, leftAt: T0 });
     const writes = s.kv.writes;
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(21, 26));
+    await v2(s, sam, "/v2/trip", drive(21, 26, T0));
     expect(s.kv.writes - writes).toBe(1); // the trip itself, nothing else
   });
 });
@@ -380,7 +382,7 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     };
     await Promise.all([startToken(s, alex, hex("9")), activityToken(s, alex, samId, T0)]);
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(42, 55));
+    await v2(s, sam, "/v2/trip", drive(42, 55, T0));
     expect(events(push)).toEqual([[hex("b"), "update"]]);
   });
 
@@ -396,7 +398,7 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     await v2(s, sam, "/v2/trip", drive(40, 55));
     push.take();
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(42, 55));
+    await v2(s, sam, "/v2/trip", drive(42, 55, T0));
     expect(events(push)).toEqual([[hex("b"), "update"]]);
   });
 
@@ -405,7 +407,7 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     await startToken(s, alex);
     await v2(s, sam, "/v2/trip", drive(40, 55));
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(45, 58));
+    await v2(s, sam, "/v2/trip", drive(45, 58, T0));
     push.take();
     s.clock.t = T0 + 3 * MIN;
     await activityToken(s, alex, samId, T0);
@@ -451,16 +453,16 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     await activityToken(s, alex, samId, T0);
     push.take();
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(40, 55));
-    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 40 * MIN + 20, etaLate: T0 + 55 * MIN + 20 }));
+    await v2(s, sam, "/v2/trip", drive(40, 55, T0));
+    await v2(s, sam, "/v2/trip", trip({ leftAt: T0, etaEarly: T0 + 40 * MIN + 20, etaLate: T0 + 55 * MIN + 20 }));
     expect(push.take()).toEqual([]);
     // Slow drift still adds up to a push.
-    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40 }));
+    await v2(s, sam, "/v2/trip", trip({ leftAt: T0, etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40 }));
     expect(push.take()).toHaveLength(1);
     // A new status line or destination goes at once, at high priority.
-    await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
+    await v2(s, sam, "/v2/trip", trip({ leftAt: T0, etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
     expect(push.take()[0]).toMatchObject({ priority: 10 });
-    await v2(s, sam, "/v2/trip", trip({ destinationName: "Office", etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
+    await v2(s, sam, "/v2/trip", trip({ leftAt: T0, destinationName: "Office", etaEarly: T0 + 41 * MIN, etaLate: T0 + 55 * MIN + 40, statusText: "5 min late" }));
     expect(push.take()[0]).toMatchObject({ priority: 10 });
   });
 
@@ -485,7 +487,7 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     await v2(s, sam, "/v2/trip", drive(20, 25));
     await activityToken(s, alex, samId, T0, token);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await v2(s, sam, "/v2/trip", drive(21, 26));
+    await v2(s, sam, "/v2/trip", drive(21, 26, T0));
     await v2(s, sam, "/v2/trip/cancel", {});
     const lines = log.mock.calls.map((c) => c.join(" "));
     log.mockRestore();
@@ -528,7 +530,7 @@ describe("Running late, for trips without a train", () => {
     const { s, push, sam, poll } = await underWay();
     expect(await poll(26)).toHaveLength(1);
     s.clock.t = T0 + 27 * MIN;
-    await v2(s, sam, "/v2/trip", drive(35, 38));
+    await v2(s, sam, "/v2/trip", drive(35, 38, T0));
     const [update] = push.take();
     expect(update.payload.aps["content-state"]).toMatchObject({ statusText: "On the way", etaLate: T0 + 38 * MIN });
     expect(update.payload.aps["content-state"]).not.toHaveProperty("late");
@@ -572,7 +574,7 @@ describe("A trip nobody ended", () => {
   async function underWay() {
     const p = await pair();
     await startToken(p.s, p.alex);
-    await v2(p.s, p.sam, "/v2/trip", { ...drive(20, 25), start: true });
+    await v2(p.s, p.sam, "/v2/trip", drive(20, 25));
     await activityToken(p.s, p.alex, p.samId, T0);
     p.push.take();
     const poll = async (minute: number) => {
@@ -607,22 +609,22 @@ describe("A trip nobody ended", () => {
     const { s, push, sam, poll } = await underWay();
     for (let m = 20; m < 240; m += 20) {
       s.clock.t = T0 + m * MIN;
-      expect((await v2(s, sam, "/v2/trip", { ...drive(m + 20, m + 25), leftAt: T0 })).status).toBe(200);
+      expect((await v2(s, sam, "/v2/trip", drive(m + 20, m + 25, T0))).status).toBe(200);
     }
     push.take();
     expect(await poll(239)).toEqual([]);
     expect((await poll(240)).map((r) => r.payload.aps.event)).toEqual(["end"]);
-    expect((await v2(s, sam, "/v2/trip", { ...drive(260, 265), leftAt: T0 })).status).toBe(410);
+    expect((await v2(s, sam, "/v2/trip", drive(260, 265, T0))).status).toBe(410);
   });
 
   it("a long drive isn't cut off at 4 hours: its cap is twice the first ETA plus an hour", async () => {
     const { s, push, alex, sam, samId } = await pair();
     await startToken(s, alex);
-    await v2(s, sam, "/v2/trip", { ...drive(290, 310), start: true }); // 5 h: the cap is 11 h
+    await v2(s, sam, "/v2/trip", drive(290, 310)); // 5 h: the cap is 11 h
     await activityToken(s, alex, samId, T0);
     for (let m = 60; m <= 640; m += 20) {
       s.clock.t = T0 + m * MIN;
-      expect((await v2(s, sam, "/v2/trip", { ...drive(m + 20, m + 25), leftAt: T0 })).status).toBe(200);
+      expect((await v2(s, sam, "/v2/trip", drive(m + 20, m + 25, T0))).status).toBe(200);
     }
     push.take();
     s.clock.t = T0 + 659 * MIN;
@@ -643,7 +645,7 @@ describe("A trip nobody ended", () => {
     for (const minute of [70, 100, 149]) expect(await poll(minute)).toEqual([]);
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ status: "late", window: "18:20–18:25" });
     // An hour and more past its window, an update is still accepted, and doesn't undo the extension.
-    expect((await v2(s, sam, "/v2/trip", { ...drive(19, 24), leftAt: T0 })).status).toBe(200);
+    expect((await v2(s, sam, "/v2/trip", drive(19, 24, T0))).status).toBe(200);
     push.take();
     expect((await poll(149)).map((r) => r.payload.aps.event)).not.toContain("end");
     expect((await poll(150)).map((r) => r.payload.aps.event)).toEqual(["end"]);
@@ -676,7 +678,7 @@ describe("A trip nobody ended", () => {
     for (let m = 26; m < 120; m++) await poll(m);
     for (const minute of [71, 125, 20 * 60]) {
       s.clock.t = T0 + minute * MIN;
-      expect((await v2(s, sam, "/v2/trip", { ...drive(minute + 15, minute + 20), leftAt: T0 })).status).toBe(410);
+      expect((await v2(s, sam, "/v2/trip", drive(minute + 15, minute + 20, T0))).status).toBe(410);
     }
     expect(push.take()).toEqual([]);
     expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
@@ -688,7 +690,7 @@ describe("A trip nobody ended", () => {
       s.clock.t = T0 + 20 * MIN;
       await v2(s, sam, `/v2/trip/${how}`, {});
       push.take();
-      expect((await v2(s, sam, "/v2/trip", { ...drive(21, 24), leftAt: T0 })).status).toBe(410);
+      expect((await v2(s, sam, "/v2/trip", drive(21, 24, T0))).status).toBe(410);
       expect(push.take()).toEqual([]);
     }
   });
@@ -696,7 +698,7 @@ describe("A trip nobody ended", () => {
   it("is ended when its activity's token is only reported after the expiry", async () => {
     const { s, push, alex, sam, samId } = await pair();
     await startToken(s, alex);
-    await v2(s, sam, "/v2/trip", { ...drive(20, 25), start: true });
+    await v2(s, sam, "/v2/trip", drive(20, 25));
     push.take();
     s.clock.t = T0 + 71 * MIN;
     await activityToken(s, alex, samId, T0);
@@ -706,7 +708,7 @@ describe("A trip nobody ended", () => {
 
 describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
   const seen = async (s: Setup, token: string) => (await v2(s, token, "/v2/trips")).body.trips[0];
-  const go = { ...drive(20, 25), start: true };
+  const go = drive(20, 25);
 
   it("sent: Apple accepted it for at least one of their phones", async () => {
     const { s, push, alex, sam, alexId } = await pair();
@@ -749,11 +751,11 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
     push.answers.set(hex("a"), { status: 410 });
     await v2(s, sam, "/v2/trip", go);
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", { ...drive(22, 27), leftAt: T0 });
+    await v2(s, sam, "/v2/trip", drive(22, 27, T0));
     expect((await seen(s, sam)).sentTo[0]).toMatchObject({ sent: false, reason: "refused" });
     await startToken(s, alex, hex("e"));
     s.clock.t = T0 + 4 * MIN;
-    await v2(s, sam, "/v2/trip", { ...drive(24, 29), leftAt: T0 });
+    await v2(s, sam, "/v2/trip", drive(24, 29, T0));
     vi.restoreAllMocks();
     expect((await seen(s, sam)).sentTo[0]).toMatchObject({ sent: true });
   });
@@ -792,7 +794,7 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
     expect(await kims()).toBeUndefined(); // a phone now, and not sent yet: "Sending…"
     push.take();
     s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", { ...drive(30, 35), leftAt: T0 });
+    await v2(s, sam, "/v2/trip", drive(30, 35, T0));
     expect(push.take().map((r) => r.payload.aps.event)).toEqual(["start"]);
     expect(await kims()).toEqual({ id: kimId, sent: true });
   });
@@ -815,7 +817,7 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
     expect(push.take()).toEqual([]);
     // An update doesn't wait.
     s.clock.t = T0 + 2 * MIN;
-    expect((await v2(s, sam, "/v2/trip", { ...drive(30, 35), leftAt: T0 })).body.trip).not.toHaveProperty("sentTo");
+    expect((await v2(s, sam, "/v2/trip", drive(30, 35, T0))).body.trip).not.toHaveProperty("sentTo");
     await Promise.all(later);
   });
 
@@ -919,7 +921,7 @@ describe("Tokens Apple says are gone are deleted", () => {
       s.clock.t = T0 + 2 * MIN;
       await quietly(async () => {
         if (how === "update") await activityToken(s, alex, samId, T0);
-        await v2(s, sam, "/v2/trip", drive(30, 35));
+        await v2(s, sam, "/v2/trip", drive(30, 35, T0));
         if (how === "catch-up") await activityToken(s, alex, samId, T0);
       });
       expect(push.take().at(-1)).toMatchObject({ token: hex("b") });
