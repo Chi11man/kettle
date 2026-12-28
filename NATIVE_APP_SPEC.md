@@ -20,15 +20,17 @@ Two iPhones, both on current iOS. It's a personal project, so keep it simple and
 3. **The repo is public.** No URLs, names, home details, station codes or secrets in code, tests or docs: use a gitignored `config.local` with a committed example. Once the app holds a token, set `STATUS_PUBLIC=false`.
 4. **Live Activity only. No Home Screen or Lock Screen widgets.** Like a food-delivery app, it appears only while someone's travelling and disappears after arrival.
    - It's started on the **other** person's phone by APNs push-to-start, so they don't need to open the app. Updated by push; ended a few minutes after arrival, or straight away on cancel.
-   - **Ring design (the "little clock")**: a ring that fills from departure to arrival, with the minutes left until the start of the window inside it ("30m", "1m", then "Now"), and a tick on arrival.
+   - **Ring design (the "little clock")**: a ring that fills from departure to arrival, with the minutes left until the middle of the window (to the nearest minute) inside it ("30m", "1m", then "Now"), and a tick on arrival.
    - **Dynamic Island minimal:** the ring only, minutes included.
    - **Dynamic Island compact:** the ring on the left, the window on the right (`18:40–55`).
    - **Dynamic Island expanded:** name · destination, the window in large type, the road progress bar.
    - **Lock Screen banner:** the ring on the left; on the right "Sam · Home", `18:40–18:55` and a status line ("On the way", "Running late" in amber, "Train cancelled"); the road bar along the bottom.
+   - **The traveller has one too (28 Dec 2026)**, on their own phone: their window, who has been sent the trip, and **I've arrived** / **End trip** buttons. The app runs it, not pushes. This replaces "never shows a Live Activity for its own trip" below.
    - Look: deep teal ground, white ink, mint ring and bar, amber for late. Must work on StandBy and the Apple Watch Smart Stack.
 5. **Battery and data rules:**
-   - **No location tracking outside an active trip.** It starts on Go and stops on arrival or cancel.
-   - Reduced accuracy (about 100 m) with a distance filter; arrival by geofence.
+   - **No location tracking outside an active trip.** It starts on Go and stops on arrival, End trip, or the trip's hard end.
+   - **Every trip has a hard end**, on the phone and the Worker: 45 minutes after the window, or 4 hours after the start (12 hours for a train), whichever comes first. A trip that's over can never be resumed.
+   - Reduced accuracy (about 100 m) with no distance filter (with one, iOS may suspend the app); arrival by the rules in `Kettle/Core/Arrival.swift`.
    - **The phone computes the ETA with MapKit and sends only times, only when they change.** Coordinates never leave the phone.
    - On trains, location is off until the destination station: the Worker follows the live train.
    - OwnTracks is retired.
@@ -185,24 +187,35 @@ worker/
 
 ## Milestones — stop after each one and tell Alex exactly what to test on a device
 
-Updated 23 Dec 2026. These replace the original list (it's in the git history), whose numbers meant different things.
+Updated 28 Dec 2026. These replace the original list (it's in the git history), whose numbers meant different things.
 
 **Done**
 
 - **M0–M4:** scaffold and Codemagic builds, households with Sign in with Apple, trips from the phone, and the Live Activity.
 - **M5 Trains:** done, apart from a sofa test with a real train (`docs/ios-test-trains.md`, part a).
 - **M5.5:** Live Activity tweaks, saved places, housekeeping, onboarding.
+- **M6.1** Go opens navigation.
 
-**Next**
+**Now: P0 batch** (built; needs testing on phones, `docs/ios-test-trips.md`)
 
-- **M6 Hands-free starting:**
-  1. Go opens navigation
-  2. Siri and the Action button
-  3. Share into Kettle
-- **M7 Brand:** Milk & Two Sugars icon, name and colours.
-- **M8 Retire v1.**
+1. No ghost trips: only Go starts a trip, and every trip has a hard end
+2. The ETA is recalculated at least every 2 minutes in the background, moving or not
+3. A mode someone picked is never overwritten
+4. The ring counts down to the middle of the window
+5. The traveller sees who has been sent their trip
+6. App icon (light)
 
-**Public release track:** outside-interests check, ICO, privacy policy, domain, train data licence, scaling, App Store submission.
+**Next, in this order**
+
+- **M6.2** Siri and the Action button
+- **M6.3** Share into the app
+- **M6.4** Darwin: National Rail's own train feed, in place of Realtime Trains (whose licence is for personal use only)
+- **Logs hold IDs only**
+- **Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight
+- **M7 Brand:** name to be confirmed (Homeward or Home Soon)
+- **M8 Retire v1**
+
+**After the beta:** scaling, App Store submission.
 
 **Business track:** next job from the calendar, customer text with a live web link (no app needed), job-app integrations.
 

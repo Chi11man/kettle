@@ -21,7 +21,7 @@ Pick a train leaving within 10 minutes, ideally with a journey of 20–40 minute
 - [ ] When the expected arrival moves on realtimetrains.co.uk, the watcher's window follows within a minute or two. From 3 minutes late it's amber.
 - [ ] `wrangler tail`: `train …: enRoute, …` and `APNs update → … 200` only when something changed, not every minute.
 - [ ] The train arrives: **Arrived 12:34** on the watcher, gone about 5 minutes later. Open the traveller's app: the trip has ended by itself.
-- [ ] Start another and **Cancel trip**: the watcher's Live Activity goes at once and doesn't come back in the next few minutes.
+- [ ] Start another and **End trip**: the watcher's Live Activity goes at once and doesn't come back in the next few minutes.
 
 **Last leg button** (any train): start one with **Then walk or drive home** on.
 

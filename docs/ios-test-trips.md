@@ -19,7 +19,7 @@ Pick somewhere 5–10 minutes' walk away and back, e.g. a saved place, or a shop
 - [ ] If arrival wasn't detected: wait a minute near the door (outdoors if you can: indoors the location may be too rough to count). If still nothing, tap **I've arrived** and note where you were.
 
 **Cancel:**
-- [ ] Traveller: start another walk → **Cancel trip** → confirm. The watcher sees **Cancelled** (for 10 minutes), and the blue pill goes away.
+- [ ] Traveller: start another walk → **End trip** → confirm. The watcher sees **Cancelled** (for 10 minutes), and the blue pill goes away.
 
 ## 2. A drive (15+ minutes)
 
@@ -40,9 +40,20 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **No signal at arrival** (if it happens): the trip stays until the next fix can be sent, or tap **I've arrived** later.
 - [ ] **Sign out during a trip:** the trip is cancelled first; the watcher sees **Cancelled**.
 
+## P0 batch, 28 Dec 2026 (deploy the Worker first, then update both phones)
+
+- [ ] **Stationary:** start a drive with Google Maps in front, then sit still for 6 minutes. **Testing → Trip log** (tap "Signed in with Apple as…" five times) has a `recalculated` line at least every 2 minutes, and the watcher's window moves later.
+- [ ] **Who was sent it:** after **Go**, "Sending to \<name\>…" becomes "Sent to \<name\>" within seconds. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
+- [ ] **Your own Live Activity:** the traveller's Lock Screen shows the window, "Sent to \<name\>", **I've arrived** and **End trip**, nothing cut off. Each button ends the trip with the phone locked, and the blue location pill goes.
+- [ ] **Still heading?** Start a short walk and don't go. At the late end of the window the question appears; tapping it ends the trip. (The window stops sliding after 30 minutes standing still, so allow for that.)
+- [ ] **Hard end:** start another and leave it. 45 minutes after the window, both phones say **Trip ended**, with no alert, and the blue pill goes.
+- [ ] **Next day:** drive somewhere without starting a trip. Nothing appears on the watcher's phone.
+- [ ] **Mode:** pick Walk, then a place whose usual mode is Drive: it stays Walk. The other way round works too.
+- [ ] **Battery:** after a trip of 30 minutes or more, note Two Sugars' use in Settings → Battery.
+
 ## What to send back
 
-For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: 2 min / 200 m between ETAs and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
+For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: how often the ETA is recalculated and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
 
 ## Navigation
 

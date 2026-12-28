@@ -38,7 +38,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
   - [ ] **Compact**: the ring on the left with the minutes inside, readable at that size; `18:12–16` on the right.
   - [ ] **Long-press** it, for the expanded view: the ring, **\<name\> · \<place\>**, the big window, a mode icon, the status and the road bar.
   - [ ] With another app's Live Activity running too (a timer from Clock, say), the **minimal** view: just the ring, with the minutes.
-- [ ] Over the walk, without any update arriving, the ring and the bar fill a little more each time you look. They're full at the window's start.
+- [ ] Over the walk, without any update arriving, the ring and the bar fill a little more each time you look. They're full at the middle of the window.
 - [ ] **The minutes count down by themselves**, `3m`, `2m`, `1m`, changing on the clock's minute with no `APNs update` line in between, on the Lock Screen and in the Dynamic Island. Then **Now** at the window's start. (If it stops at a number, or says `0m` instead of **Now**, note which.)
 - [ ] The traveller's own phone shows **no** Live Activity for their own trip.
 
@@ -55,7 +55,7 @@ In `wrangler tail`, for one trip, in this order:
 - [ ] On each window change: `APNs update → device xxxxxxxx token …wxyz (production, priority 5): 200 apns-id=…` (priority 10 for a move of 5 minutes or more, or a new status). An unchanged window says `window and state unchanged; nothing sent`.
 - [ ] On arrival or cancel: `APNs end → device xxxxxxxx token …wxyz (production, priority 10): 200 apns-id=…`
 
-A quick check without going far: start a **Walk**, wait for the `push register: activity token` line, then **Cancel trip**. The Live Activity goes at once: that proves the token and the end push. An update needs the window to change, so walk for 5 minutes or so.
+A quick check without going far: start a **Walk**, wait for the `push register: activity token` line, then **End trip**. The Live Activity goes at once: that proves the token and the end push. An update needs the window to change, so walk for 5 minutes or so.
 
 ## 3. End on arrival
 
@@ -65,7 +65,7 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 ## 4. End at once on cancel
 
 - [ ] Traveller: start another trip; the watcher gets the Live Activity again (a new one, not the old one back).
-- [ ] Traveller: **Cancel trip** → confirm. The watcher's Live Activity disappears straight away (if you catch it, it says **Trip cancelled** · **Trip ended**).
+- [ ] Traveller: **End trip** → confirm. The watcher's Live Activity disappears straight away (if you catch it, it says **Trip cancelled** · **Trip ended**).
 
 ## 5. A drive, and running late
 
