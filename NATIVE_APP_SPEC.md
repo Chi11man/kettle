@@ -205,6 +205,10 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 5. The traveller sees who has been sent their trip
 6. App icon (light)
 
+**Small fixes (next batch)**
+
+- If a watcher has no registered device at all, show "Couldn't reach \<name\>: app not set up on their phone" immediately instead of "Sending…"
+
 **Next, in this order**
 
 - **M6.2** Siri and the Action button
