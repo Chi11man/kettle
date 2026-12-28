@@ -35,17 +35,18 @@ private func json(_ request: URLRequest) -> [String: Any] {
 
 private let meJSON = """
 {"user":{"id":"u_1","displayName":"Alex"},
- "household":{"id":"h_1","name":"Home","members":[{"id":"u_1","displayName":"Alex"},{"id":"u_2","displayName":"Sam"}]}}
+ "household":null,
+ "groups":[{"id":"h_1","name":"Home","isMain":true,"members":[{"id":"u_1","displayName":"Alex"},{"id":"u_2","displayName":"Sam"}]}]}
 """
 
 @Suite("Kettle API client")
 struct KettleAPITests {
     @Test func signInSendsTheTokenRawNonceAndNameWithoutASessionToken() async throws {
-        let worker = FakeWorker(body: #"{"token":"kt2_new","user":{"id":"u_1","displayName":"Alex"},"household":null}"#)
+        let worker = FakeWorker(body: #"{"token":"kt2_new","user":{"id":"u_1","displayName":"Alex"},"household":null,"groups":[]}"#)
         let result = try await worker.api(token: nil)
             .signInWithApple(identityToken: "apple.jwt.here", nonce: "raw-nonce-1234567890", displayName: "Alex")
         #expect(result.token == "kt2_new")
-        #expect(result.me == Me(user: Member(id: "u_1", displayName: "Alex"), household: nil))
+        #expect(result.me == Me(user: Member(id: "u_1", displayName: "Alex"), groups: []))
 
         let request = await worker.last
         #expect(request.httpMethod == "POST")
@@ -72,12 +73,12 @@ struct KettleAPITests {
         }
     }
 
-    @Test func householdCallsSendThisDevicesSessionToken() async throws {
+    @Test func groupCallsSendThisDevicesSessionToken() async throws {
         let worker = FakeWorker(body: meJSON)
         let me = try await worker.api().join(code: "K7PQ-M2XD")
-        #expect(me.household?.members.map(\.displayName) == ["Alex", "Sam"])
+        #expect(me.groups.first?.members.map(\.displayName) == ["Alex", "Sam"])
         let request = await worker.last
-        #expect(request.url?.path() == "/v2/households/join")
+        #expect(request.url?.path() == "/v2/groups/join")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer kt2_session")
         #expect(json(request)["code"] as? String == "K7PQ-M2XD")
     }
@@ -86,17 +87,21 @@ struct KettleAPITests {
         let worker = FakeWorker(body: meJSON)
         let api = worker.api()
         _ = try await api.me()
-        _ = try await api.createHousehold(name: "Home")
-        _ = try await api.leaveHousehold()
+        _ = try await api.createGroup(name: "Home")
+        _ = try await api.renameGroup("h_1", to: "House")
+        _ = try await api.setMain("h_1")
+        _ = try await api.leaveGroup("h_1", newMain: "h_2")
         _ = try await api.rename(to: "Alex")
         let requests = await worker.requests
         #expect(requests.map { "\($0.httpMethod!) \($0.url!.path())" }
-            == ["GET /v2/me", "POST /v2/households", "POST /v2/households/leave", "POST /v2/me"])
+            == ["GET /v2/me", "POST /v2/groups", "POST /v2/groups/rename", "POST /v2/groups/main", "POST /v2/groups/leave", "POST /v2/me"])
         #expect(json(requests[1])["name"] as? String == "Home")
+        #expect(json(requests[2]) as? [String: String] == ["groupId": "h_1", "name": "House"])
+        #expect(json(requests[4]) as? [String: String] == ["groupId": "h_1", "newMainId": "h_2"])
     }
 
     @Test func invitesSignOutAndDeletion() async throws {
-        let invite = try await FakeWorker(body: #"{"code":"K7PQ-M2XD","expiresAt":1766427000}"#).api().createInvite()
+        let invite = try await FakeWorker(body: #"{"code":"K7PQ-M2XD","expiresAt":1766427000}"#).api().createInvite(to: "h_1")
         #expect(invite == Invite(code: "K7PQ-M2XD", expiresAt: 1_766_427_000))
 
         let worker = FakeWorker(body: #"{"ok":true}"#)

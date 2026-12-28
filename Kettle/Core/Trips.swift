@@ -51,6 +51,8 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     var extendedUntil: Double?
     /// "I've arrived" or "End trip" that hasn't reached the Worker yet. Goes when the trip does.
     var savedFinish: SavedFinish?
+    /// The groups it's shared with, as the Worker has them. nil: saved by an older version.
+    var groupIds: [String]?
 
     var id: Double { leftAt ?? startedAt }
 
@@ -147,7 +149,7 @@ enum TripRules {
     }
 }
 
-/// A trip as the Worker shows it to the household (`GET /v2/trips`, `POST /v2/trip`). No coordinates.
+/// A trip as the Worker shows it (`GET /v2/trips`, `POST /v2/groups/trip`). No coordinates.
 struct SharedTrip: Decodable, Hashable, Sendable, Identifiable {
     enum Status: String, Decodable, Sendable {
         case enRoute, late, arrived, cancelled
@@ -169,6 +171,8 @@ struct SharedTrip: Decodable, Hashable, Sendable, Identifiable {
     let mine: Bool?
     /// Only for the caller's own trip, once the Worker has tried to send it: in the answer to Go, and in `GET /v2/trips`.
     let sentTo: [SentTo]?
+    /// Only for the caller's own trip: the groups it's shared with.
+    let groupIds: [String]?
 
     var id: String { travellerId }
 }

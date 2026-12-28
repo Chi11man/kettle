@@ -28,14 +28,14 @@ struct RootView: View {
                         case .home: HomeStepView()
                         default: IntroView()
                         }
-                    } else if let household = me.household {
+                    } else if !me.groups.isEmpty {
                         switch step(me) {
                         case .notifications: NotificationsStepView()
                         case .home: HomeStepView()
-                        default: HouseholdView(me: me, household: household)
+                        default: MainView(me: me)
                         }
                     } else {
-                        NoHouseholdView(me: me)
+                        NoGroupView(me: me)
                     }
                 case .unavailable(let message):
                     ContentUnavailableView {
@@ -67,7 +67,7 @@ struct RootView: View {
     }
 
     private func step(_ me: Me?) -> Onboarding.Step {
-        welcome.shown.next(signedIn: me != nil, inHousehold: me?.household != nil,
+        welcome.shown.next(signedIn: me != nil, inGroup: me?.groups.isEmpty == false,
                            notifications: session.liveActivities.status.notifications,
                            // Places that can't be read yet: don't ask for a Home that may well be there.
                            hasHome: places.list.home != nil || !places.loaded)

@@ -6,7 +6,7 @@ enum TripFinish: String, Codable, Sendable {
 }
 
 /// "I've arrived" or "End trip" tapped with no connection: kept with the trip and sent again until the Worker accepts it.
-/// The Worker ends whichever trip is under way, without being told which, so this side makes sure it's the right one.
+/// It names its trip, so the Worker never ends another. Asking first tells the traveller the right thing if it's already over.
 struct SavedFinish: Codable, Equatable, Sendable {
     let how: TripFinish
     /// The `leftAt` of the trip it was tapped for.

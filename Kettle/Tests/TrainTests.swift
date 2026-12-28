@@ -35,11 +35,12 @@ struct TrainTests {
     func start() async throws {
         let worker = FakeWorker(body: "{\"trip\":\(tripJSON())}")
         let leg = FinalLeg(place: home, mode: .walk, minutes: 10)
-        _ = try await worker.api().startTrain(choice(leg: leg))
+        _ = try await worker.api().startTrain(choice(leg: leg), groupIds: ["h_1", "h_2"])
         let request = await worker.last
-        #expect(request.url?.path() == "/v2/trip")
+        #expect(request.url?.path() == "/v2/groups/trip")
         let body = try #require(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
-        #expect(Set(body.keys) == ["destinationName", "mode", "train", "lastLegSeconds", "start"])
+        #expect(Set(body.keys) == ["destinationName", "mode", "train", "lastLegSeconds", "start", "groupIds"])
+        #expect(body["groupIds"] as? [String] == ["h_1", "h_2"])
         #expect(body["destinationName"] as? String == "Home")
         #expect(body["lastLegSeconds"] as? Double == 600)
         let train = try #require(body["train"] as? [String: String])

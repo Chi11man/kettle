@@ -125,6 +125,8 @@ struct TrainTrip: Codable, Equatable, Sendable {
     var extendedUntil: Double?
     /// "I've arrived" or "End trip" that hasn't reached the Worker yet. Goes when the trip does.
     var savedFinish: SavedFinish?
+    /// The groups it's shared with, as the Worker has them. nil: saved by an older version.
+    var groupIds: [String]?
 
     init(_ shared: SharedTrip, finalLeg: FinalLeg?) {
         destinationName = shared.destinationName
@@ -134,6 +136,7 @@ struct TrainTrip: Codable, Equatable, Sendable {
         etaLate = shared.etaLate
         statusText = shared.statusText
         isLate = shared.status == .late
+        groupIds = shared.groupIds
     }
 
     /// When the trip ends whatever happens. The Worker applies the same rule.
@@ -235,15 +238,15 @@ extension KettleAPI {
     }
 
     /// Starts a trip on this train. No times and no location: the Worker follows the train.
-    func startTrain(_ choice: TrainChoice) async throws -> SharedTrip {
+    func startTrain(_ choice: TrainChoice, groupIds: [String]) async throws -> SharedTrip {
         struct Ref: Encodable { let serviceId: String; let runDate: String; let fromCrs: String; let toCrs: String }
-        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let train: Ref; let lastLegSeconds: Double; let start: Bool }
+        struct Body: Encodable { let destinationName: String; let mode: TravelMode; let train: Ref; let lastLegSeconds: Double; let start: Bool; let groupIds: [String] }
         struct Answer: Decodable { let trip: SharedTrip }
         let body = Body(destinationName: choice.destinationName, mode: .train,
                         train: Ref(serviceId: choice.serviceId, runDate: choice.runDate,
                                    fromCrs: choice.from.crs, toCrs: choice.to.crs),
-                        lastLegSeconds: choice.finalLeg?.seconds ?? 0, start: true)
-        let answer: Answer = try await sendAuthorised("POST", "/v2/trip", body: body)
+                        lastLegSeconds: choice.finalLeg?.seconds ?? 0, start: true, groupIds: groupIds)
+        let answer: Answer = try await sendAuthorised("POST", "/v2/groups/trip", body: body)
         return answer.trip
     }
 

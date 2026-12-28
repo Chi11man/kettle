@@ -14,7 +14,7 @@ final class TripController {
     }
 
     private(set) var phase: Phase = .idle
-    /// Shown as an alert by the household screen.
+    /// Shown as an alert by the main screen.
     var errorMessage: String?
     /// That message is about location being refused, which only Settings can change: iOS asks once.
     private(set) var needsLocationSetting = false
@@ -251,9 +251,10 @@ final class TripController {
         }
     }
 
-    /// The household's trips have just been loaded.
+    /// The trips have just been loaded.
     func refreshed() {
         syncTrain()
+        syncGroups()
         if updateWatchers() { present() }
     }
 
@@ -261,14 +262,62 @@ final class TripController {
     @discardableResult
     private func updateWatchers() -> Bool {
         var latest: [Watcher] = []
-        if let id = current?.id, case .signedIn(let me) = session.phase, let household = me.household {
+        if let id = current?.id, case .signedIn(let me) = session.phase {
             if let mine = session.trips.first(where: { $0.mine == true && $0.leftAt == id }) { noteSent(mine) }
-            latest = Watcher.list(others: household.members.filter { $0.id != me.user.id },
+            latest = Watcher.list(others: me.others(in: sharedWith ?? []),
                                   sentTo: sentTo?.trip == id ? sentTo?.answers ?? [] : [])
         }
         guard latest != watchers else { return false }
         watchers = latest
         return true
+    }
+
+    /// The groups the trip under way is shared with. nil: no trip.
+    var sharedWith: [String]? {
+        switch phase {
+        case .active(let trip): trip.groupIds ?? []
+        case .train(let trip): trip.groupIds ?? []
+        case .idle, .starting: nil
+        }
+    }
+
+    private func keepGroups(_ ids: [String]) {
+        switch phase {
+        case .active(var trip):
+            guard trip.groupIds != ids else { return }
+            trip.groupIds = ids
+            store.save(trip)
+            phase = .active(trip)
+        case .train(var trip):
+            guard trip.groupIds != ids else { return }
+            trip.groupIds = ids
+            trainStore.save(trip)
+            phase = .train(trip)
+        case .idle, .starting: break
+        }
+    }
+
+    /// The groups as the Worker has them: the person may have left one on another phone.
+    private func syncGroups() {
+        guard let id = current?.id, let ids = session.trips.first(where: { $0.mine == true && $0.leftAt == id })?.groupIds else { return }
+        // A list from a moment ago can still have a group this person has just left.
+        guard case .signedIn(let me) = session.phase else { return }
+        let still = me.groups(ids).map(\.id)
+        if !still.isEmpty { keepGroups(still) } // none: the trip is about to end, which `left` or the Worker sees to
+    }
+
+    /// This person has left a group. The Worker has stopped sharing the trip with it, and ended the trip if that was the
+    /// only one.
+    func left(group id: String) {
+        guard let place = current?.place, let shared = sharedWith, shared.contains(id) else { return }
+        let rest = shared.filter { $0 != id }
+        guard rest.isEmpty else {
+            keepGroups(rest)
+            if updateWatchers() { present() }
+            return
+        }
+        stopLocally()
+        lastFinish = "Trip to \(place) ended"
     }
 
     /// Keeps what the Worker says about who has been sent this person's trip.
@@ -318,7 +367,7 @@ final class TripController {
 
     // MARK: Start
 
-    func start(to destination: Destination, mode: TravelMode) async {
+    func start(to destination: Destination, mode: TravelMode, sharingWith groupIds: [String]) async {
         guard phase == .idle, let api = session.tripAPI() else { return }
         phase = .starting
         lastFinish = nil
@@ -335,8 +384,9 @@ final class TripController {
                                   etaComputedAt: now, etaComputedFrom: here.coordinate, sentWindow: nil)
             let window = trip.window(now: now)
             await finishSettled()
-            let shared = try await api.sendTrip(.start, destinationName: destination.name, mode: mode, window: window)
+            let shared = try await api.sendTrip(.start(groupIds: groupIds), destinationName: destination.name, mode: mode, window: window)
             trip.started(leftAt: shared.leftAt, window: window)
+            trip.groupIds = shared.groupIds ?? groupIds
             noteSent(shared)
             store.save(trip)
             phase = .active(trip)
@@ -383,7 +433,7 @@ final class TripController {
     // MARK: Trains
 
     /// The Worker follows the train from here. Location is used only with a final leg, to see the traveller home.
-    func start(train choice: TrainChoice) async {
+    func start(train choice: TrainChoice, sharingWith groupIds: [String]) async {
         guard phase == .idle, let api = session.tripAPI() else { return }
         phase = .starting
         lastFinish = nil
@@ -393,7 +443,7 @@ final class TripController {
                 preciseLocationOff = !feed.isPrecise
             }
             await finishSettled()
-            let shared = try await api.startTrain(choice)
+            let shared = try await api.startTrain(choice, groupIds: groupIds)
             noteSent(shared)
             begin(TrainTrip(shared, finalLeg: choice.finalLeg))
             await session.refreshTrips()
@@ -436,7 +486,7 @@ final class TripController {
         present()
     }
 
-    /// Takes the train trip's latest from the household's trips.
+    /// Takes the train trip's latest from the trips just loaded.
     func syncTrain() {
         guard case .train(let trip) = phase, !finishing else { return }
         switch trip.update(from: session.trips, loadedAt: session.tripsLoadedAt) {
@@ -559,6 +609,7 @@ final class TripController {
         guard let latest = activeTrip, latest.id == trip.id else { return } // cancelled or arrived meanwhile
         trip.extendedUntil = latest.extendedUntil // it may have been extended while this was on its way
         trip.savedFinish = latest.savedFinish
+        trip.groupIds = latest.groupIds
         store.save(trip)
         phase = .active(trip)
         present()
@@ -569,7 +620,7 @@ final class TripController {
     /// "I've arrived" (or automatic, near the destination).
     func arrive() async { await finish(.arrived) }
 
-    /// "End trip". `keepTrying` is false when signing out or leaving the household: nothing could be sent after that.
+    /// "End trip". `keepTrying` is false when signing out: nothing could be sent after that.
     func cancel(keepTrying: Bool = true) async { await finish(.ended, keepTrying: keepTrying) }
 
     /// Tells the Worker, then ends the trip here. With no connection, the trip and the tap are kept (so the others aren't
@@ -584,8 +635,9 @@ final class TripController {
         }
         finishing = true
         defer { finishing = false }
+        let tripId = workerId
         do {
-            try await send(how, with: api)
+            try await send(how, trip: tripId, with: api)
             finished(how, trip: trip.id)
         } catch APIError.unauthorised {
             signedOut()
@@ -619,7 +671,7 @@ final class TripController {
             case .over:
                 errorMessage = nil
                 return endedByItself(place: current?.place ?? "", why: "\(saved.how.rawValue) not sent, it was already over")
-            case .send: try await send(saved.how, with: api)
+            case .send: try await send(saved.how, trip: workerId, with: api)
             }
             finished(saved.how, trip: saved.trip)
         } catch APIError.unauthorised {
@@ -631,8 +683,17 @@ final class TripController {
         }
     }
 
-    private func send(_ how: TripFinish, with api: KettleAPI) async throws {
-        if how == .arrived { try await api.arrived() } else { try await api.cancelTrip() }
+    /// What the Worker knows the current trip by. nil: a trip saved by a version that didn't keep it.
+    private var workerId: Double? {
+        switch phase {
+        case .active(let trip): trip.leftAt
+        case .train(let trip): trip.leftAt
+        case .idle, .starting: nil
+        }
+    }
+
+    private func send(_ how: TripFinish, trip: Double?, with api: KettleAPI) async throws {
+        if how == .arrived { try await api.arrived(leftAt: trip) } else { try await api.cancelTrip(leftAt: trip) }
     }
 
     private func finished(_ how: TripFinish, trip: Double) {
@@ -665,7 +726,7 @@ final class TripController {
         }
     }
 
-    /// Ends the trip on this phone only (finished, expired, signed out, left the household). Location goes first.
+    /// Ends the trip on this phone only (finished, expired, signed out, left its only group). Location goes first.
     /// `final`: what the traveller's Live Activity says for its last few minutes; nil takes it away at once.
     func stopLocally(showing final: LiveTripState? = nil) {
         feed.stop()

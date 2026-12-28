@@ -1,14 +1,13 @@
 import SwiftUI
 
-/// The household: who's in it, inviting someone, saved places and the account.
-struct HouseholdView: View {
+/// This person's trip, everyone else's that they can see, their groups, saved places and the account.
+struct MainView: View {
     let me: Me
-    let household: Household
     @Environment(Session.self) private var session
     @Environment(TripController.self) private var trips
     @Environment(Welcome.self) private var welcome
     @Environment(\.openURL) private var openURL
-    @State private var invite: Invite?
+    @State private var addingGroup = false
     @State private var startingTrip = false
 
     private var othersTrips: [SharedTrip] { session.trips.filter { $0.mine != true } }
@@ -55,25 +54,22 @@ struct HouseholdView: View {
                 }
 
                 Section {
-                    ForEach(household.members) { member in
-                        HStack {
-                            Text(member.displayName)
-                            Spacer()
-                            if member.id == me.user.id {
-                                Text("You").foregroundStyle(.secondary)
+                    ForEach(me.groups) { group in
+                        NavigationLink { GroupView(id: group.id) } label: {
+                            HStack {
+                                Text(group.name)
+                                Spacer()
+                                if group.isMain { Text("Main").foregroundStyle(.secondary) }
                             }
                         }
                     }
-                    Button {
-                        Task { invite = await session.createInvite() }
-                    } label: {
-                        Label("Invite someone", systemImage: "person.badge.plus")
+                    Button { addingGroup = true } label: {
+                        Label("Create or join a group", systemImage: "plus")
                     }
-                    .disabled(session.isBusy)
                 } header: {
-                    Text("People")
+                    Text("Groups")
                 } footer: {
-                    Text("Everyone here sees each other's trips.")
+                    Text("Open a group to see who's in it or invite someone.")
                 }
 
                 PlacesSection()
@@ -81,7 +77,10 @@ struct HouseholdView: View {
                 TrainSettingsSection()
                 AccountSection(me: me)
             }
-            .navigationTitle(household.name)
+            .navigationTitle(Config.appName)
+            .navigationDestination(isPresented: $addingGroup) { AddGroupView() }
+            // An invite link: the code is filled in there, and joining still takes a tap.
+            .onChange(of: session.pendingInviteCode, initial: true) { _, code in if code != nil { addingGroup = true } }
             .refreshable { await session.refresh() }
             .onChange(of: trips.phase, initial: true) { _, phase in
                 switch phase { // the tip has done its job
@@ -90,7 +89,6 @@ struct HouseholdView: View {
                 }
             }
             .onChange(of: session.tripsLoadedAt) { trips.refreshed() }
-            .sheet(item: $invite) { InviteView(invite: $0) }
             .sheet(isPresented: $startingTrip) { StartTripView() }
             .sheet(item: navigationOffer) { NavigationOfferView(app: $0) }
             .task {
@@ -108,11 +106,6 @@ struct HouseholdView: View {
             } message: {
                 Text(trips.errorMessage ?? "")
             }
-            .alert("You're already in \(household.name)", isPresented: pendingInviteShown) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("To join another household, leave this one first, then open the invite link again.")
-            }
         }
     }
 
@@ -122,9 +115,5 @@ struct HouseholdView: View {
 
     private var tripErrorShown: Binding<Bool> {
         Binding(get: { trips.errorMessage != nil }, set: { if !$0 { trips.errorMessage = nil } })
-    }
-
-    private var pendingInviteShown: Binding<Bool> {
-        Binding(get: { session.pendingInviteCode != nil }, set: { if !$0 { session.pendingInviteCode = nil } })
     }
 }

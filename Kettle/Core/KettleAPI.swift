@@ -62,36 +62,49 @@ struct KettleAPI: Sendable {
         let _: OK = try await send("POST", "/v2/auth/signout", bearer: try sessionToken())
     }
 
-    /// Leaves the household and deletes the account, its sessions and its trip.
+    /// Leaves every group and deletes the account, its sessions and its trip.
     func deleteAccount() async throws {
         let _: OK = try await send("POST", "/v2/me/delete", bearer: try sessionToken())
     }
 
-    // MARK: Households
+    // MARK: Groups. A group's id counts only if this person is in it.
 
-    func createHousehold(name: String) async throws -> Me {
+    func createGroup(name: String) async throws -> Me {
         struct Body: Encodable { let name: String }
-        return try await send("POST", "/v2/households", body: Body(name: name), bearer: try sessionToken())
+        return try await sendAuthorised("POST", "/v2/groups", body: Body(name: name))
     }
 
-    func createInvite() async throws -> Invite {
-        try await send("POST", "/v2/households/invites", bearer: try sessionToken())
+    func renameGroup(_ groupId: String, to name: String) async throws -> Me {
+        struct Body: Encodable { let groupId: String; let name: String }
+        return try await sendAuthorised("POST", "/v2/groups/rename", body: Body(groupId: groupId, name: name))
+    }
+
+    func createInvite(to groupId: String) async throws -> Invite {
+        struct Body: Encodable { let groupId: String }
+        return try await sendAuthorised("POST", "/v2/groups/invites", body: Body(groupId: groupId))
     }
 
     func join(code: String) async throws -> Me {
         struct Body: Encodable { let code: String }
-        return try await send("POST", "/v2/households/join", body: Body(code: code), bearer: try sessionToken())
+        return try await sendAuthorised("POST", "/v2/groups/join", body: Body(code: code))
     }
 
-    func leaveHousehold() async throws -> Me {
-        try await send("POST", "/v2/households/leave", bearer: try sessionToken())
+    /// `newMain`: needed when leaving the main group with more than one other left.
+    func leaveGroup(_ groupId: String, newMain: String? = nil) async throws -> Me {
+        struct Body: Encodable { let groupId: String; let newMainId: String? }
+        return try await sendAuthorised("POST", "/v2/groups/leave", body: Body(groupId: groupId, newMainId: newMain))
+    }
+
+    func setMain(_ groupId: String) async throws -> Me {
+        struct Body: Encodable { let groupId: String }
+        return try await sendAuthorised("POST", "/v2/groups/main", body: Body(groupId: groupId))
     }
 
     // MARK: Trips (times only, never places)
 
     enum TripCall: Sendable {
-        /// Someone tapped Go: the only thing that starts a trip.
-        case start
+        /// Someone tapped Go: the only thing that starts a trip, and the only thing that says who it's shared with.
+        case start(groupIds: [String])
         /// A new window for the trip that left then. Refused (`tripEnded`) once that trip is over.
         case update(leftAt: Double?)
     }
@@ -101,15 +114,18 @@ struct KettleAPI: Sendable {
         struct Body: Encodable {
             let destinationName: String; let mode: TravelMode; let etaEarly: Double; let etaLate: Double
             var start: Bool?
+            var groupIds: [String]?
             var leftAt: Double?
         }
         struct Answer: Decodable { let trip: SharedTrip }
         var body = Body(destinationName: destinationName, mode: mode, etaEarly: window.etaEarly, etaLate: window.etaLate)
         switch call {
-        case .start: body.start = true
+        case .start(let groupIds):
+            body.start = true
+            body.groupIds = groupIds
         case .update(let leftAt): body.leftAt = leftAt
         }
-        let answer: Answer = try await send("POST", "/v2/trip", body: body, bearer: try sessionToken())
+        let answer: Answer = try await send("POST", "/v2/groups/trip", body: body, bearer: try sessionToken())
         return answer.trip
     }
 
@@ -119,20 +135,23 @@ struct KettleAPI: Sendable {
         let _: OK = try await send("POST", "/v2/trip/extend", body: Body(leftAt: leftAt, until: until), bearer: try sessionToken())
     }
 
-    func cancelTrip() async throws {
-        let _: OK = try await send("POST", "/v2/trip/cancel", bearer: try sessionToken())
+    /// Which trip a "cancel" or "arrived" is for. The Worker leaves any other alone. nil: a trip from before trips had ids.
+    private struct Finish: Encodable { let leftAt: Double? }
+
+    func cancelTrip(leftAt: Double?) async throws {
+        let _: OK = try await send("POST", "/v2/trip/cancel", body: Finish(leftAt: leftAt), bearer: try sessionToken())
     }
 
     /// Marks the trip arrived. Already finished (404) counts as done.
-    func arrived() async throws {
+    func arrived(leftAt: Double?) async throws {
         do {
-            let _: OK = try await send("POST", "/v2/trip/arrived", bearer: try sessionToken())
+            let _: OK = try await send("POST", "/v2/trip/arrived", body: Finish(leftAt: leftAt), bearer: try sessionToken())
         } catch APIError.refused(status: 404, message: _, reason: _) {
             return
         }
     }
 
-    /// The household's trips, this person's own included (`mine`).
+    /// The trips shared with this person, and their own (`mine`).
     func trips() async throws -> TripsAnswer {
         try await send("GET", "/v2/trips", bearer: try sessionToken())
     }

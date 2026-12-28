@@ -14,7 +14,7 @@ struct NameView: View {
                         .submitLabel(.done)
                         .onSubmit(save)
                 } footer: {
-                    Text("What people in your household see, as in “\(previewName) · Home 18:40–18:55”.")
+                    Text("What people in your groups see, as in “\(previewName) · Home 18:40–18:55”.")
                 }
                 Section {
                     Button("Continue", action: save)

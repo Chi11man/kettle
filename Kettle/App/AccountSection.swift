@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// Name, leave, sign out and delete account: at the bottom of the main screens.
+/// Name, sign out and delete account: at the bottom of the main screens.
 struct AccountSection: View {
     let me: Me
     @Environment(Session.self) private var session
     @Environment(TripController.self) private var trips
     @State private var renaming = false
     @State private var newName = ""
-    @State private var confirmLeave = false
     @State private var confirmDelete = false
     @AppStorage(DebugSection.key) private var showsTesting = false
     @State private var taps = 0
@@ -17,9 +16,6 @@ struct AccountSection: View {
             Button("Change name") {
                 newName = me.user.displayName
                 renaming = true
-            }
-            if let household = me.household {
-                Button("Leave \(household.name)", role: .destructive) { confirmLeave = true }
             }
             Button("Sign out") {
                 Task {
@@ -52,18 +48,7 @@ struct AccountSection: View {
             Button("Save") { Task { await session.rename(to: newName) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("What people in your household see.")
-        }
-        .confirmationDialog(leaveTitle, isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) {
-                Task {
-                    await trips.cancel(keepTrying: false)
-                    trips.stopLocally()
-                    await session.leaveHousehold()
-                }
-            }
-        } message: {
-            Text(leaveMessage)
+            Text("What people in your groups see.")
         }
         .confirmationDialog("Delete your \(Config.appName) account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) {
@@ -73,20 +58,10 @@ struct AccountSection: View {
                 }
             }
         } message: {
-            Text("This takes you out of your household and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
+            Text("This takes you out of all your groups and deletes your account and trips from the server. Saved places on this phone stay until you delete them.")
         }
         if showsTesting { DebugSection() }
     }
 
     private var pushStatus: PushStatus { session.liveActivities.status }
-
-    private var leaveTitle: String { "Leave \(me.household?.name ?? "the household")?" }
-
-    private var leaveMessage: String {
-        guard let household = me.household else { return "" }
-        if household.members.count <= 1 {
-            return "You're the only one in \(household.name), so it will be deleted."
-        }
-        return "You'll stop seeing their trips and they'll stop seeing yours. To come back, you'll need a new invite."
-    }
 }

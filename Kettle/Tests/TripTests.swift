@@ -210,7 +210,7 @@ struct TripAPITests {
         #expect(trip.window == "18:15–18:19")
         #expect(trip.status == .enRoute)
         let request = await worker.last
-        #expect(request.url?.path() == "/v2/trip")
+        #expect(request.url?.path() == "/v2/groups/trip")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer kt2_session")
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         #expect(Set(body.keys) == ["destinationName", "mode", "etaEarly", "etaLate", "leftAt"])
@@ -223,7 +223,7 @@ struct TripAPITests {
     func sentToInAnswer() async throws {
         let json = String(tripJSON.dropLast()) + #","sentTo":[{"id":"u_sam","sent":true}]}"#
         let worker = FakeWorker(body: #"{"trip":"# + json + "}")
-        let trip = try await worker.api().sendTrip(.start, destinationName: "Home", mode: .walk,
+        let trip = try await worker.api().sendTrip(.start(groupIds: ["h_1"]), destinationName: "Home", mode: .walk,
                                                    window: ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740))
         #expect(trip.sentTo == [SentTo(id: "u_sam", sent: true, reason: nil)])
     }
@@ -232,9 +232,10 @@ struct TripAPITests {
     func startAndEnded() async throws {
         let window = ArrivalWindow(etaEarly: 1_766_254_500, etaLate: 1_766_254_740)
         let worker = FakeWorker(body: #"{"trip":"# + tripJSON + "}")
-        #expect(try await worker.api().sendTrip(.start, destinationName: "Home", mode: .walk, window: window).leftAt == 1_766_253_600)
+        #expect(try await worker.api().sendTrip(.start(groupIds: ["h_1"]), destinationName: "Home", mode: .walk, window: window).leftAt == 1_766_253_600)
         let body = try JSONSerialization.jsonObject(with: await worker.last.httpBody!) as! [String: Any]
         #expect(body["start"] as? Bool == true && body["leftAt"] == nil)
+        #expect(body["groupIds"] as? [String] == ["h_1"]) // an update never has them: see sendTrip()
         await #expect(throws: APIError.tripEnded) {
             _ = try await FakeWorker(status: 410, body: #"{"error":"That trip has ended."}"#).api()
                 .sendTrip(.update(leftAt: 1), destinationName: "Home", mode: .walk, window: window)
@@ -250,7 +251,7 @@ struct TripAPITests {
         #expect(body == ["leftAt": 1_766_253_600, "until": 1_766_260_000])
     }
 
-    @Test func theHouseholdsTripsAreListed() async throws {
+    @Test func sharedTripsAreListed() async throws {
         let cancelled = tripJSON.replacingOccurrences(of: #""status":"enRoute","statusText":"On the way""#,
                                                       with: #""status":"cancelled","statusText":"Cancelled","mine":false"#)
         let answer = try await FakeWorker(body: #"{"now":1766253700,"trips":["# + cancelled + "]}").api().trips()
@@ -260,11 +261,14 @@ struct TripAPITests {
 
     @Test func cancelAndArrive() async throws {
         let worker = FakeWorker(body: #"{"ok":true}"#)
-        try await worker.api().cancelTrip()
-        try await worker.api().arrived()
+        try await worker.api().cancelTrip(leftAt: 1_766_253_600)
+        try await worker.api().arrived(leftAt: 1_766_253_600)
+        for request in await worker.requests { // each names its trip, so the Worker never ends another
+            #expect(try JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Double] == ["leftAt": 1_766_253_600])
+        }
         let paths = await worker.requests.map { $0.url!.path() }
         #expect(paths == ["/v2/trip/cancel", "/v2/trip/arrived"])
         // Arriving when the Worker has no trip left (already finished) isn't an error.
-        try await FakeWorker(status: 404, body: #"{"error":"No trip to finish"}"#).api().arrived()
+        try await FakeWorker(status: 404, body: #"{"error":"No trip to finish"}"#).api().arrived(leftAt: 1)
     }
 }

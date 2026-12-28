@@ -1,23 +1,23 @@
 import Foundation
 
-// What the v2 Worker answers (docs/households.md). Household and Member come from Shared/Models.swift.
+// What the v2 Worker answers (docs/households.md). PeopleGroup and Member come from Shared/Models.swift.
 
-/// `GET /v2/me` and most household calls.
+/// `GET /v2/me` and most group calls. `groups` is in the order they were joined.
 struct Me: Decodable, Equatable, Sendable {
     let user: Member
-    let household: Household?
+    let groups: [PeopleGroup]
 }
 
 /// `POST /v2/auth/apple`.
 struct SignInResult: Decodable, Sendable {
     let token: String
     let user: Member
-    let household: Household?
+    let groups: [PeopleGroup]
 
-    var me: Me { Me(user: user, household: household) }
+    var me: Me { Me(user: user, groups: groups) }
 }
 
-/// `POST /v2/households/invites`. `expiresAt` is Unix seconds.
+/// `POST /v2/groups/invites`. `expiresAt` is Unix seconds.
 struct Invite: Decodable, Equatable, Sendable {
     let code: String
     let expiresAt: Double

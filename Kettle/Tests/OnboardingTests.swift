@@ -3,18 +3,18 @@ import Testing
 
 @Suite("Getting started: which screen comes next")
 struct OnboardingTests {
-    private func next(_ o: Onboarding, signedIn: Bool = true, inHousehold: Bool = true,
+    private func next(_ o: Onboarding, signedIn: Bool = true, inGroup: Bool = true,
                       notifications: NotificationPermission = .notAsked, hasHome: Bool = false) -> Onboarding.Step {
-        o.next(signedIn: signedIn, inHousehold: inHousehold, notifications: notifications, hasHome: hasHome)
+        o.next(signedIn: signedIn, inGroup: inGroup, notifications: notifications, hasHome: hasHome)
     }
 
-    @Test("A new person: intro, sign in, household, notifications, Home, then the main screen")
+    @Test("A new person: intro, sign in, a group, notifications, Home, then the main screen")
     func inOrder() {
         var o = Onboarding()
-        #expect(next(o, signedIn: false, inHousehold: false) == .intro)
+        #expect(next(o, signedIn: false, inGroup: false) == .intro)
         o.introSeen = true
-        #expect(next(o, signedIn: false, inHousehold: false) == .signIn)
-        #expect(next(o, inHousehold: false) == .household)
+        #expect(next(o, signedIn: false, inGroup: false) == .signIn)
+        #expect(next(o, inGroup: false) == .group)
         #expect(next(o) == .notifications)
         #expect(next(o, notifications: .allowed) == .home)
         #expect(next(o, notifications: .allowed, hasHome: true) == .main)
@@ -43,12 +43,12 @@ struct OnboardingTests {
         #expect(next(Onboarding(), notifications: .unknown, hasHome: true) == .main)
     }
 
-    @Test("Leaving a household goes back to choosing one, without repeating the rest")
+    @Test("Leaving the last group goes back to choosing one, without repeating the rest")
     func leaving() {
         let o = Onboarding(introSeen: true, notificationsSkipped: true, homeSkipped: true)
-        #expect(next(o, inHousehold: false) == .household)
+        #expect(next(o, inGroup: false) == .group)
         #expect(next(o) == .main)
-        #expect(next(o, signedIn: false, inHousehold: false) == .signIn)
+        #expect(next(o, signedIn: false, inGroup: false) == .signIn)
     }
 
     @Test("Testing: showing it again goes through each screen once, then stops")

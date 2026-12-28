@@ -3,6 +3,7 @@ import SwiftUI
 /// A fresh invite: the code, and a link to share. The link opens the Worker's /join page, whose button opens Kettle.
 struct InviteView: View {
     let invite: Invite
+    let groupName: String
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
 
@@ -16,7 +17,7 @@ struct InviteView: View {
                 Text("Works once, until \(invite.expiryDate.formatted(date: .abbreviated, time: .shortened)).")
                     .foregroundStyle(.secondary)
                 if let link {
-                    ShareLink(item: link, subject: Text("Join my household on \(Config.appName)"), message: Text(message)) {
+                    ShareLink(item: link, subject: Text("Join \(groupName) on \(Config.appName)"), message: Text(message)) {
                         Label("Share invite", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.borderedProminent)
@@ -33,7 +34,7 @@ struct InviteView: View {
                 Spacer()
             }
             .padding(24)
-            .navigationTitle("Invite someone")
+            .navigationTitle("Invite to \(groupName)")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -44,5 +45,5 @@ struct InviteView: View {
     }
 
     private var link: URL? { session.server.map { InviteCode.shareURL(code: invite.code, server: $0) } }
-    private var message: String { "Join my household on \(Config.appName). Code: \(invite.code)" }
+    private var message: String { "Join \(groupName) on \(Config.appName). Code: \(invite.code)" }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What to do with a Live Activity on this phone, given the household's trips from the Worker. Normally the
+/// What to do with a Live Activity on this phone, given the trips shared with this person, from the Worker. Normally the
 /// Worker's pushes end activities; this catches the ones a push couldn't reach (offline, or the phone hadn't
 /// reported the activity's token yet), whenever the app is open and has fresh trips.
 enum LiveActivityCleanup {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Names people and households go by. The Worker accepts 1–30 characters (Unicode code points) after trimming.
+/// Names people and groups go by. The Worker accepts 1–30 characters (Unicode code points) after trimming.
 enum DisplayName {
     static let maxLength = 30
 

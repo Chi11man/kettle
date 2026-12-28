@@ -5,6 +5,7 @@ struct StartTripView: View {
     @Environment(TripController.self) private var trips
     @Environment(\.dismiss) private var dismiss
     @Environment(Places.self) private var places
+    @Environment(Session.self) private var session
     @State private var destination: Destination?
     /// The saved place `destination` came from. nil: it was searched for.
     @State private var chosenPlace: SavedPlace.ID?
@@ -19,6 +20,28 @@ struct StartTripView: View {
     @State private var finalLegPlace: SavedPlace?
     @State private var finalLegMode: TravelMode = .walk
     @AppStorage(FinalLeg.minutesKey) private var finalLegMinutes = FinalLeg.defaultMinutes
+
+    // Sharing
+    @State private var sharing = SharingSelection()
+    /// nil: the file can't be read. Then nothing is assumed, so the groups have to be ticked.
+    @State private var choices: SharingChoices?
+
+    private var me: Me? { if case .signedIn(let me) = session.phase { me } else { nil } }
+
+    /// The saved place this trip ends at, if it does.
+    private var savedPlace: SavedPlace.ID? {
+        mode == .train ? (finalLegOn ? finalLegPlace?.id : nil) : chosenPlace
+    }
+
+    private var groupIds: [String] {
+        guard let me, let choices = choices ?? (sharing.picked == nil ? nil : SharingChoices()) else { return [] }
+        return sharing.groupIds(for: savedPlace, choices: choices, me: me)
+    }
+
+    private var sharingText: String {
+        guard let me, !groupIds.isEmpty else { return "Choose a group" }
+        return "Sharing with: " + me.groups(groupIds).map(\.name).formatted(.list(type: .and))
+    }
 
     private var placesOnMap: [SavedPlace] { places.list.places.filter(\.isOnMap) }
 
@@ -73,25 +96,34 @@ struct StartTripView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        if let me { SharingView(me: me, current: { groupIds }, selection: $sharing) }
+                    } label: {
+                        Label(sharingText, systemImage: "person.2")
+                            .foregroundStyle(groupIds.isEmpty ? Color.kettleAmber : Color.primary)
+                    }
                     Button {
+                        let groups = groupIds // exactly what's shown beside Go
                         if mode == .train {
                             guard let choice = trainChoice else { return }
+                            rememberSharing()
                             dismiss()
-                            Task { await trips.start(train: choice) }
+                            Task { await trips.start(train: choice, sharingWith: groups) }
                             return
                         }
                         guard let destination else { return }
                         let chosenMode = mode
+                        rememberSharing()
                         dismiss()
-                        Task { await trips.start(to: destination, mode: chosenMode) }
+                        Task { await trips.start(to: destination, mode: chosenMode, sharingWith: groups) }
                     } label: {
                         Text("Go").frame(maxWidth: .infinity).font(.headline)
                     }
-                    .disabled(mode == .train ? trainChoice == nil : destination == nil)
+                    .disabled(groupIds.isEmpty || (mode == .train ? trainChoice == nil : destination == nil))
                 } footer: {
                     Text(mode == .train
-                        ? "The others see where you're going, when you'll arrive and how the train is running."
-                        : "Your location is used on this phone only, while the trip is under way. The others see where you're going and when you'll arrive.")
+                        ? "The people you share with see where you're going, when you'll arrive and how the train is running."
+                        : "Your location is used on this phone only, while the trip is under way. The people you share with see where you're going and when you'll arrive.")
                 }
             }
             .navigationTitle("New trip")
@@ -102,9 +134,18 @@ struct StartTripView: View {
             }
             .onAppear {
                 places.load()
+                if choices == nil { choices = SharingChoiceStore.onThisPhone.load() }
                 if finalLegPlace == nil { finalLegPlace = placesOnMap.first } // Home, once it's set up
             }
         }
+    }
+
+    /// Only a choice made by hand: a place whose groups were never changed goes on following the main group.
+    private func rememberSharing() {
+        guard sharing.picked != nil, let place = savedPlace else { return }
+        var all = choices ?? SharingChoices()
+        all.remember(groupIds, for: place)
+        SharingChoiceStore.onThisPhone.save(all)
     }
 
     private func choose(_ place: SavedPlace) {

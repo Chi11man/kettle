@@ -16,7 +16,7 @@ struct SentTo: Decodable, Hashable, Sendable {
     }
 }
 
-/// Another member of the household, and whether this trip has reached them, for the traveller's screen.
+/// Someone this trip is shared with, and whether this trip has reached them, for the traveller's screen.
 struct Watcher: Identifiable, Equatable, Sendable {
     enum Status: Equatable, Sendable {
         case sending, sent

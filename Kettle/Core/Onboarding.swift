@@ -15,27 +15,27 @@ struct Onboarding: Codable, Equatable, Sendable {
     var firstTripStarted = false
 
     enum Step: Equatable, Sendable {
-        case intro, signIn, household, notifications, home, main
+        case intro, signIn, group, notifications, home, main
     }
 
     /// The screen to show now. It depends on how things are, not on which screen came before, so closing the app
     /// half-way, an invite link or an answer given in Settings can't leave anyone stuck. Someone updating the
     /// app, already signed in and set up, goes straight to the main screen.
-    func next(signedIn: Bool, inHousehold: Bool, notifications: NotificationPermission, hasHome: Bool) -> Step {
+    func next(signedIn: Bool, inGroup: Bool, notifications: NotificationPermission, hasHome: Bool) -> Step {
         guard signedIn else { return introSeen ? .signIn : .intro }
-        guard inHousehold else { return .household }
+        guard inGroup else { return .group }
         if notifications == .notAsked, !notificationsSkipped { return .notifications }
         if !hasHome, !homeSkipped { return .home }
         return .main
     }
 
-    /// Testing: the steps shown again to someone already signed in and in a household, whatever is set up. nil: done.
+    /// Testing: the steps shown again to someone already signed in and in a group, whatever is set up. nil: done.
     static func replayStep(after step: Step?) -> Step? {
         switch step {
         case nil: .intro
         case .intro: .notifications
         case .notifications: .home
-        case .home, .signIn, .household, .main: nil
+        case .home, .signIn, .group, .main: nil
         }
     }
 }

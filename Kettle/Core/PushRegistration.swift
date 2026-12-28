@@ -77,7 +77,7 @@ extension KettleAPI {
         let _: OK = try await sendAuthorised("POST", "/v2/push/register", body: body)
     }
 
-    /// Signing out: this phone stops getting Live Activities for the household.
+    /// Signing out: this phone stops getting Live Activities for others' trips.
     func unregisterPush(device: PushDevice) async throws {
         struct Body: Encodable { let deviceId: String }
         let _: OK = try await sendAuthorised("POST", "/v2/push/unregister", body: Body(deviceId: device.id))
@@ -85,7 +85,7 @@ extension KettleAPI {
 }
 
 /// Tries a push registration again when the network or the server let it down: a phone just woken by a
-/// push-to-start may not have a connection yet. A refusal (signed out, not in the household) isn't retried.
+/// push-to-start may not have a connection yet. A refusal (signed out, not in a group with them) isn't retried.
 enum PushRetry {
     static let delays: [Duration] = [.seconds(1), .seconds(3), .seconds(8)]
 

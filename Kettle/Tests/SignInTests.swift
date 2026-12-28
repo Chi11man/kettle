@@ -61,7 +61,7 @@ struct InviteCodeTests {
     @Test func findsTheCodeInLinksAndSharedMessages() {
         #expect(InviteCode.extract(from: "https://kettle.example/join/K7PQ-M2XD") == "K7PQ-M2XD")
         #expect(InviteCode.extract(from: "com.example.kettle://join?code=k7pq-m2xd") == "K7PQ-M2XD")
-        let message = "Join my household on Kettle: https://kettle.example/join/K7PQ-M2XD. Or enter K7PQ-M2XD."
+        let message = "Join Home on Kettle: https://kettle.example/join/K7PQ-M2XD. Or enter K7PQ-M2XD."
         #expect(InviteCode.extract(from: message) == "K7PQ-M2XD")
         #expect(InviteCode.extract(from: "Use code K7PQ-M2XD please") == "K7PQ-M2XD")
     }

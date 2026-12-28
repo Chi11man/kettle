@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Who's signed in on this phone, and their household: the one source of truth for the screens.
+/// Who's signed in on this phone, and their groups: the one source of truth for the screens.
 @MainActor @Observable
 final class Session {
     enum Phase: Equatable {
@@ -21,7 +21,7 @@ final class Session {
     private(set) var isBusy = false
     /// An invite code from a link. Never joined automatically: the person sees it and taps Join.
     var pendingInviteCode: String?
-    /// The household's trips (`GET /v2/trips`), this person's own included (`mine`).
+    /// The trips shared with this person (`GET /v2/trips`), and their own (`mine`).
     private(set) var trips: [SharedTrip] = []
     /// When `trips` last came from the Worker (Unix seconds). nil: not yet, so an empty list means nothing.
     private(set) var tripsLoadedAt: Double?
@@ -44,7 +44,7 @@ final class Session {
 
     // MARK: Account
 
-    /// On launch and whenever the app comes back: who am I, and who's in my household?
+    /// On launch and whenever the app comes back: who am I, and who's in my groups?
     func refresh() async {
         guard let api else { return }
         guard api.token != nil else {
@@ -55,12 +55,7 @@ final class Session {
             let me = try await api.me()
             phase = .signedIn(me)
             liveActivities.signedIn()
-            if me.household != nil {
-                await refreshTrips()
-            } else {
-                trips = []
-                await liveActivities.endFinished(given: []) // left the household: its trips' activities go
-            }
+            await refreshTrips()
         } catch APIError.unauthorised {
             forgetSession()
         } catch {
@@ -113,7 +108,7 @@ final class Session {
         forgetSession()
     }
 
-    /// Deletes the account on the Worker (leaving the household), then signs out.
+    /// Deletes the account on the Worker (leaving every group), then signs out.
     func deleteAccount() async {
         await perform {
             try await self.client().deleteAccount()
@@ -121,36 +116,43 @@ final class Session {
         }
     }
 
-    // MARK: Household
+    // MARK: Groups. Each returns whether it worked; if not, `errorMessage` says why.
 
-    func createHousehold(name: String) async {
-        guard let name = DisplayName.clean(name) else { return }
-        await perform { self.phase = .signedIn(try await self.client().createHousehold(name: name)) }
+    func createGroup(name: String) async -> Bool {
+        guard let name = DisplayName.clean(name) else { return false }
+        return await perform { self.phase = .signedIn(try await self.client().createGroup(name: name)) }
     }
 
-    func createInvite() async -> Invite? {
+    func renameGroup(_ id: String, to name: String) async {
+        guard let name = DisplayName.clean(name) else { return }
+        await perform { self.phase = .signedIn(try await self.client().renameGroup(id, to: name)) }
+    }
+
+    func setMain(_ id: String) async {
+        await perform { self.phase = .signedIn(try await self.client().setMain(id)) }
+    }
+
+    func createInvite(to id: String) async -> Invite? {
         var invite: Invite?
-        await perform { invite = try await self.client().createInvite() }
+        await perform { invite = try await self.client().createInvite(to: id) }
         return invite
     }
 
-    func join(code: String) async {
+    func join(code: String) async -> Bool {
         guard let code = InviteCode.extract(from: code) else {
             errorMessage = "That doesn't look like an invite code. It's 8 letters and numbers, like K7PQ-M2XD."
-            return
+            return false
         }
-        await perform {
+        return await perform {
             self.phase = .signedIn(try await self.client().join(code: code))
             self.pendingInviteCode = nil
         }
     }
 
-    func leaveHousehold() async {
-        await perform {
-            self.phase = .signedIn(try await self.client().leaveHousehold())
-            self.trips = []
-            await self.liveActivities.endFinished(given: [])
-        }
+    func leaveGroup(_ id: String, newMain: String?) async -> Bool {
+        let left = await perform { self.phase = .signedIn(try await self.client().leaveGroup(id, newMain: newMain)) }
+        if left { await refreshTrips() }
+        return left
     }
 
     /// An invite link opened the app.
@@ -160,9 +162,13 @@ final class Session {
 
     // MARK: Trips
 
-    /// Reloads the household's trips. Quiet on failure: the cards keep what they last showed.
+    /// Reloads the trips. Quiet on failure: the cards keep what they last showed.
     func refreshTrips() async {
-        guard let api = tripAPI(), case .signedIn(let me) = phase, me.household != nil else { return }
+        guard let api = tripAPI(), case .signedIn(let me) = phase else { return }
+        guard !me.groups.isEmpty else {
+            trips = []
+            return await liveActivities.endFinished(given: []) // in no group: nobody's trips to show
+        }
         do {
             trips = try await api.trips().trips
             tripsLoadedAt = Date().timeIntervalSince1970
@@ -206,17 +212,20 @@ final class Session {
         return api
     }
 
-    private func perform(_ action: () async throws -> Void) async {
+    @discardableResult
+    private func perform(_ action: () async throws -> Void) async -> Bool {
         isBusy = true
         defer { isBusy = false }
         do {
             try await action()
+            return true
         } catch APIError.unauthorised {
             forgetSession()
             errorMessage = APIError.unauthorised.localizedDescription
         } catch {
             errorMessage = error.localizedDescription
         }
+        return false
     }
 
     private func forgetSession() {

@@ -28,7 +28,7 @@ final class Welcome {
         case .intro: shown.introSeen = true
         case .notifications: shown.notificationsSkipped = true
         case .home: shown.homeSkipped = true
-        case .signIn, .household, .main: break
+        case .signIn, .group, .main: break
         }
     }
 
