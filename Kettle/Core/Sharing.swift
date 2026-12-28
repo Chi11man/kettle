@@ -1,6 +1,7 @@
 import Foundation
 
-// Which groups a trip is shared with. The Worker is told only the groups' ids, and only when a trip starts.
+// Which group a trip is shared with: one, though the Worker accepts several. It's told only the id, and only when a trip
+// starts.
 
 extension Me {
     var mainGroup: PeopleGroup? { groups.first(where: \.isMain) }
@@ -15,34 +16,48 @@ extension Me {
     }
 }
 
-/// The groups last chosen for each saved place. Kept in a file of its own on this phone, and sent nowhere.
+/// The group last chosen for each saved place. Kept in a file of its own on this phone, and sent nowhere.
 struct SharingChoices: Codable, Equatable, Sendable {
-    private(set) var byPlace: [SavedPlace.ID: [String]] = [:]
+    private(set) var byPlace: [SavedPlace.ID: String] = [:]
 
-    mutating func remember(_ groupIds: [String], for place: SavedPlace.ID) { byPlace[place] = groupIds }
+    init() {}
 
-    /// The groups to start with: those last chosen for this place, or the main group if none ever were (or there's no
-    /// saved place). A group the person has left since is dropped and nothing takes its place, so this can be empty:
-    /// then they have to choose.
-    func groupIds(for place: SavedPlace.ID?, me: Me) -> [String] {
-        guard let place, let chosen = byPlace[place] else { return me.mainGroup.map { [$0.id] } ?? [] }
-        return me.groups(chosen).map(\.id)
+    private enum CodingKeys: CodingKey { case byPlace }
+
+    /// The file holds a list for each place, from when a trip could be shared with several groups. A place with more than
+    /// one is forgotten, so it goes back to the main group.
+    init(from decoder: any Decoder) throws {
+        let lists = try decoder.container(keyedBy: CodingKeys.self).decode([SavedPlace.ID: [String]].self, forKey: .byPlace)
+        byPlace = lists.compactMapValues { $0.count == 1 ? $0[0] : nil }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(byPlace.mapValues { [$0] }, forKey: .byPlace)
+    }
+
+    mutating func remember(_ groupId: String, for place: SavedPlace.ID) { byPlace[place] = groupId }
+
+    /// The group to start with: the one last chosen for this place, or the main group if none ever was (or there's no
+    /// saved place). nil: the person has left that group since. Nothing takes its place, so they have to choose.
+    func groupId(for place: SavedPlace.ID?, me: Me) -> String? {
+        guard let place, let chosen = byPlace[place] else { return me.mainGroup?.id }
+        return me.groups([chosen]).first?.id
     }
 }
 
-/// The choice being made on the New trip screen.
+/// The choice being made on the New trip screen: one group.
 struct SharingSelection: Equatable, Sendable {
-    /// Ticked by hand on this screen. It stands whichever place is picked afterwards: picking a place must never add a group.
-    private(set) var picked: [String]?
+    /// Tapped on this screen. It stands whichever place is picked afterwards: picking a place must never change it.
+    private(set) var picked: String?
 
-    func groupIds(for place: SavedPlace.ID?, choices: SharingChoices, me: Me) -> [String] {
-        guard let picked else { return choices.groupIds(for: place, me: me) }
-        return me.groups(picked).map(\.id)
+    func groupId(for place: SavedPlace.ID?, choices: SharingChoices, me: Me) -> String? {
+        guard let picked else { return choices.groupId(for: place, me: me) }
+        return me.groups([picked]).first?.id
     }
 
-    mutating func toggle(_ id: String, from current: [String]) {
-        picked = current.contains(id) ? current.filter { $0 != id } : current + [id]
-    }
+    /// Takes the place of any earlier choice.
+    mutating func choose(_ id: String) { picked = id }
 }
 
 struct SharingChoiceStore: Sendable {

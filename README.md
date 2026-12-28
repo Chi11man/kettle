@@ -17,7 +17,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 - **Driving, walking, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself. Once the trip has started, it offers to open directions in Google Maps, Apple Maps or Waze.
 - **Trains:** the Worker follows the chosen service every minute. The phone's location isn't used at all, unless you add a last leg home from the station.
 - **Watching:** Apple's push service starts, updates and ends the Live Activity. The countdown runs on the phone, so few pushes are needed.
-- **Groups:** sign in with Apple, create a group, and invite people with a single-use code. You can be in several, and pick which ones see each trip.
+- **Groups:** sign in with Apple, create a group, and invite people with a single-use code. You can be in several, and pick which one sees each trip.
 
 ## Privacy
 
@@ -27,13 +27,13 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 |---|---|
 | Where you are | Your display name, and which groups you're in |
 | Saved places: addresses and map positions | The current trip: destination *name*, mode, arrival times, which train, and which groups it's shared with |
-| The route, the distance left, and the groups you last picked for each place | Push tokens, and hashes of sign-in tokens and of your Apple user id |
+| The route, the distance left, and the group you last picked for each place | Push tokens, and hashes of sign-in tokens and of your Apple user id |
 
 - Location is used only during a trip, or once if you save a place as "my current location". It stops when the trip ends.
 - Journey times and address searches use Apple Maps on the phone, so Apple handles those requests, as it does for the Maps app.
 - If you choose to open navigation, the destination is passed to the app you picked (Google Maps, Apple Maps or Waze) on the phone, never to our server. That app then handles it under its own privacy policy.
 - Trips expire by themselves. There's no trip history, no analytics and no third-party code in the app.
-- Only the groups you pick see a trip, and they aren't told about your other groups. People can delete their account from the app.
+- Only the group you pick sees a trip, and it isn't told about your other groups. People can delete their account from the app.
 
 **The older web app is different.** The first version (`/go`, with OwnTracks) still runs alongside the app until it's retired. It sends the traveller's location to the Worker, which keeps only the latest point of a trip under way and deletes it when the trip ends. The Worker also stores that version's saved places with their coordinates. If you only want the iPhone app, don't set it up.
 

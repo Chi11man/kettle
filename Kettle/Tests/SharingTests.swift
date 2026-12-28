@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Suite("Which groups a trip is shared with")
+@Suite("Which group a trip is shared with")
 struct SharingTests {
     let alex = Member(id: "u_alex", displayName: "Alex"), sam = Member(id: "u_sam", displayName: "Sam"), kim = Member(id: "u_kim", displayName: "Kim")
 
@@ -10,55 +10,70 @@ struct SharingTests {
     }
     var three: Me { me([("home", true, [alex, sam, kim]), ("work", false, [alex, kim]), ("club", false, [alex])]) }
 
-    @Test("With no earlier choice, or no saved place, it's the main group only, whichever that is now")
+    @Test("With no earlier choice, or no saved place, it's the main group, whichever that is now")
     func mainByDefault() {
-        #expect(SharingChoices().groupIds(for: "gym", me: three) == ["home"])
-        #expect(SharingChoices().groupIds(for: nil, me: three) == ["home"])
-        #expect(SharingChoices().groupIds(for: "gym", me: me([("home", false, [alex]), ("work", true, [alex])])) == ["work"])
+        #expect(SharingChoices().groupId(for: "gym", me: three) == "home")
+        #expect(SharingChoices().groupId(for: nil, me: three) == "home")
+        #expect(SharingChoices().groupId(for: "gym", me: me([("home", false, [alex]), ("work", true, [alex])])) == "work")
     }
 
     @Test("The last choice is remembered for each place by itself")
     func remembered() {
         var choices = SharingChoices()
-        choices.remember(["work"], for: "gym")
-        choices.remember(["home", "club"], for: "library")
-        choices.remember(["club"], for: "gym")
-        #expect(choices.groupIds(for: "gym", me: three) == ["club"])
-        #expect(choices.groupIds(for: "library", me: three) == ["home", "club"])
-        #expect(choices.groupIds(for: "shop", me: three) == ["home"])
-        #expect(choices.groupIds(for: nil, me: three) == ["home"])
+        choices.remember("work", for: "gym")
+        choices.remember("work", for: "library")
+        choices.remember("club", for: "gym")
+        #expect(choices.groupId(for: "gym", me: three) == "club")
+        #expect(choices.groupId(for: "library", me: three) == "work")
+        #expect(choices.groupId(for: "shop", me: three) == "home")
+        #expect(choices.groupId(for: nil, me: three) == "home")
     }
 
-    @Test("A group since left is dropped and nothing takes its place, not even the main one")
+    @Test("If the remembered group has gone, nothing takes its place, not even the main one, until they choose")
     func left() {
         var choices = SharingChoices()
-        choices.remember(["work", "gone"], for: "gym")
-        choices.remember(["gone"], for: "library")
-        #expect(choices.groupIds(for: "gym", me: three) == ["work"])
-        #expect(choices.groupIds(for: "library", me: three) == [])
+        choices.remember("gone", for: "gym")
+        var selection = SharingSelection()
+        #expect(selection.groupId(for: "gym", choices: choices, me: three) == nil)
+        selection.choose("work")
+        #expect(selection.groupId(for: "gym", choices: choices, me: three) == "work")
     }
 
-    @Test("Joining a group never adds it to a choice")
+    @Test("Joining a group never changes a choice")
     func neverAdded() {
         var choices = SharingChoices()
-        choices.remember(["home"], for: "gym")
+        choices.remember("home", for: "gym")
         let before = me([("home", true, [alex])])
-        #expect(choices.groupIds(for: "gym", me: before) == choices.groupIds(for: "gym", me: three))
-        #expect(SharingChoices().groupIds(for: "shop", me: before) == SharingChoices().groupIds(for: "shop", me: three))
+        for place in ["gym", "shop"] {
+            #expect(choices.groupId(for: place, me: before) == choices.groupId(for: place, me: three))
+        }
     }
 
-    @Test("Ticked by hand, it stands whichever place is picked next")
-    func byHand() {
+    @Test("Tapping a group replaces the last one, tapping it again keeps it, and it stands whichever place is picked next")
+    func oneAtATime() {
         var choices = SharingChoices()
-        choices.remember(["home", "work", "club"], for: "gym")
+        choices.remember("club", for: "gym")
         var selection = SharingSelection()
-        #expect(selection.groupIds(for: "gym", choices: choices, me: three) == ["home", "work", "club"])
-        selection.toggle("work", from: ["home"]) // before a place is picked
-        #expect(selection.groupIds(for: nil, choices: choices, me: three) == ["home", "work"])
-        #expect(selection.groupIds(for: "gym", choices: choices, me: three) == ["home", "work"])
-        selection.toggle("home", from: ["home", "work"])
-        selection.toggle("work", from: ["work"])
-        #expect(selection.groupIds(for: "gym", choices: choices, me: three) == []) // Go is off, not back to a default
+        #expect(selection.groupId(for: "gym", choices: choices, me: three) == "club")
+        for id in ["home", "work", "work"] {
+            selection.choose(id)
+            #expect(selection.groupId(for: nil, choices: choices, me: three) == id)
+            #expect(selection.groupId(for: "gym", choices: choices, me: three) == id)
+        }
+    }
+
+    @Test("A place that remembers more than one group, from an earlier version, goes back to the main group")
+    func severalForgotten() throws {
+        let store = SharingChoiceStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sharing-\(UUID()).json"))
+        defer { try? FileManager.default.removeItem(at: store.fileURL) }
+        // The second has one group left of the two, which still isn't what they chose.
+        try Data(#"{"byPlace":{"gym":["work","club"],"library":["work","gone"],"shop":["work"]}}"#.utf8).write(to: store.fileURL)
+        let choices = try #require(store.load())
+        #expect(choices.groupId(for: "gym", me: three) == "home")
+        #expect(choices.groupId(for: "library", me: three) == "home")
+        #expect(choices.groupId(for: "shop", me: three) == "work")
+        store.save(choices)
+        #expect(store.load() == choices)
     }
 
     @Test("Someone in two of the groups is listed once, and never the traveller")
@@ -74,7 +89,7 @@ struct SharingTests {
         defer { try? FileManager.default.removeItem(at: store.fileURL) }
         #expect(store.load() == SharingChoices())
         var choices = SharingChoices()
-        choices.remember(["work"], for: "gym")
+        choices.remember("work", for: "gym")
         store.save(choices)
         #expect(store.load() == choices)
         try Data("nonsense".utf8).write(to: store.fileURL)

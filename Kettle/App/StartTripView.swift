@@ -23,7 +23,7 @@ struct StartTripView: View {
 
     // Sharing
     @State private var sharing = SharingSelection()
-    /// nil: the file can't be read. Then nothing is assumed, so the groups have to be ticked.
+    /// nil: the file can't be read. Then nothing is assumed, so a group has to be chosen.
     @State private var choices: SharingChoices?
 
     private var me: Me? { if case .signedIn(let me) = session.phase { me } else { nil } }
@@ -33,14 +33,14 @@ struct StartTripView: View {
         mode == .train ? (finalLegOn ? finalLegPlace?.id : nil) : chosenPlace
     }
 
-    private var groupIds: [String] {
-        guard let me, let choices = choices ?? (sharing.picked == nil ? nil : SharingChoices()) else { return [] }
-        return sharing.groupIds(for: savedPlace, choices: choices, me: me)
+    private var groupId: String? {
+        guard let me, let choices = choices ?? (sharing.picked == nil ? nil : SharingChoices()) else { return nil }
+        return sharing.groupId(for: savedPlace, choices: choices, me: me)
     }
 
     private var sharingText: String {
-        guard let me, !groupIds.isEmpty else { return "Choose a group" }
-        return "Sharing with: " + me.groups(groupIds).map(\.name).formatted(.list(type: .and))
+        guard let me, let groupId, let group = me.groups([groupId]).first else { return "Choose a group" }
+        return "Sharing with: \(group.name)"
     }
 
     private var placesOnMap: [SavedPlace] { places.list.places.filter(\.isOnMap) }
@@ -97,29 +97,29 @@ struct StartTripView: View {
 
                 Section {
                     NavigationLink {
-                        if let me { SharingView(me: me, current: { groupIds }, selection: $sharing) }
+                        if let me { SharingView(me: me, current: { groupId }, selection: $sharing) }
                     } label: {
                         Label(sharingText, systemImage: "person.2")
-                            .foregroundStyle(groupIds.isEmpty ? Color.kettleAmber : Color.primary)
+                            .foregroundStyle(groupId == nil ? Color.kettleAmber : Color.primary)
                     }
                     Button {
-                        let groups = groupIds // exactly what's shown beside Go
+                        guard let group = groupId else { return } // exactly what's shown beside Go
                         if mode == .train {
                             guard let choice = trainChoice else { return }
                             rememberSharing()
                             dismiss()
-                            Task { await trips.start(train: choice, sharingWith: groups) }
+                            Task { await trips.start(train: choice, sharingWith: [group]) }
                             return
                         }
                         guard let destination else { return }
                         let chosenMode = mode
                         rememberSharing()
                         dismiss()
-                        Task { await trips.start(to: destination, mode: chosenMode, sharingWith: groups) }
+                        Task { await trips.start(to: destination, mode: chosenMode, sharingWith: [group]) }
                     } label: {
                         Text("Go").frame(maxWidth: .infinity).font(.headline)
                     }
-                    .disabled(groupIds.isEmpty || (mode == .train ? trainChoice == nil : destination == nil))
+                    .disabled(groupId == nil || (mode == .train ? trainChoice == nil : destination == nil))
                 } footer: {
                     Text(mode == .train
                         ? "The people you share with see where you're going, when you'll arrive and how the train is running."
@@ -140,11 +140,11 @@ struct StartTripView: View {
         }
     }
 
-    /// Only a choice made by hand: a place whose groups were never changed goes on following the main group.
+    /// Only a choice made by hand: a place whose group was never changed goes on following the main group.
     private func rememberSharing() {
-        guard sharing.picked != nil, let place = savedPlace else { return }
+        guard sharing.picked != nil, let groupId, let place = savedPlace else { return }
         var all = choices ?? SharingChoices()
-        all.remember(groupIds, for: place)
+        all.remember(groupId, for: place)
         SharingChoiceStore.onThisPhone.save(all)
     }
 

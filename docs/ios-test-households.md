@@ -50,14 +50,14 @@ Phone A is whoever starts the group, phone B whoever joins.
 - [ ] **After the update**, before anything else: each phone still has its old household as its one group, marked **Main**, with the same people and saved places, and no new sign-in.
 - [ ] A: **Create or join a group** → create `Work`. It's listed below Home, without **Main**. Invite C (not B).
 - [ ] An invite link opened by someone already in a group goes to **Create or join** with the code filled in. It still takes a tap on **Join**.
-- [ ] A: **Go somewhere** → a saved place. Beside Go: **Sharing with: Home**. Tap it, tick Work and untick Home, go back: **Sharing with: Work**. **Go**. C gets the trip; B gets nothing: no Live Activity, and nothing under **On the way**.
+- [ ] A: **Go somewhere** → a saved place. Beside Go: **Sharing with: Home**. Tap it, then Work: the tick moves from Home to Work, and tapping Work again keeps it. Go back: **Sharing with: Work**. **Go**. C gets the trip; B gets nothing: no Live Activity, and nothing under **On the way**.
 - [ ] A: end it, and start again to the same place: it says **Sharing with: Work**. Another place, or a searched address, says **Home**.
-- [ ] Untick everything: **Choose a group** in amber, and **Go** is off.
-- [ ] A shares a trip with both. B sees no sign of Work or C anywhere. A sees **Sent to** once for each person.
-- [ ] Someone in **both** groups gets one Live Activity and one alert.
-- [ ] A, during that trip: open Work → **Leave Work**. It says the trip carries on. C's Live Activity goes at once; B's stays and still updates.
+- [ ] **Updating from the first build with groups:** a place last shared with several groups says **Sharing with: Home** (the main group) again.
+- [ ] B sees no sign of Work or C anywhere. C, during a trip shared with Work, sees no sign of Home.
+- [ ] Someone in **both** groups gets one Live Activity and one alert, whichever is picked.
 - [ ] B, during a trip from A shared only with Home: **Leave Home**. It goes from B's Lock Screen, and A's next update doesn't bring it back.
-- [ ] Sharing with one group only, leave it during the trip: it says the trip will end, and it does, on both phones.
+- [ ] A, during a trip shared with Work: open Work → **Leave Work**. It says this ends the trip, and it does, on both phones.
+- [ ] After that, the place that remembered Work says **Choose a group** in amber, and **Go** is off until one is picked.
 - [ ] **Make this my main group**: the **Main** mark moves on that phone and nobody else's. Leaving the main group with two others left asks which is main next.
 - [ ] **Change the group's name**: the others see it after a refresh.
 - [ ] A sixth group: **You can be in at most 5 groups**.

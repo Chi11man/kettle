@@ -10,7 +10,7 @@ Two iPhones, both on current iOS. It's a personal project, so keep it simple and
 
 1. **End goal: a public App Store app** anyone can download and set up. Build for **groups** (called households until 28 Dec 2026), not two hard-coded people:
    - Sign in with Apple.
-   - Create a group, then invite people with a code or link. A person can be in up to 5, and picks which ones see each trip.
+   - Create a group, then invite people with a code or link. A person can be in up to 5, and picks which one sees each trip.
    - Per-user auth tokens, with groups kept apart in the Worker. No shared household token.
    - Phase 1 is just Alex and Sam on TestFlight, but the data model must already support many groups.
 2. **Build without local Xcode.** Alex's Mac can't run Xcode 27, so:
@@ -214,9 +214,9 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 - ~~The app sends the trip's ID with "arrived" and "cancel", and the Worker ignores the request if that trip is no longer the one under way~~ Built with groups; needs testing on phones
 - **Before the friends and family beta:** when someone's phone registers during a trip shared with them, send them the current trip straight away, instead of showing "Sending…" until the arrival window next changes
 
-**Several groups for each person** (built 28 Dec 2026; needs the groups database, then a deploy, then testing on phones: `docs/households.md` → Groups database, `docs/ios-test-households.md`)
+**Several groups for each person** (built and deployed 28 Dec 2026; needs testing on phones: `docs/ios-test-households.md`)
 
-- Up to 5 groups, one of them the main one. Each trip is shared only with the groups picked beside **Go**. Who is in which group is in a D1 database, no longer in KV.
+- Up to 5 groups, one of them the main one. Each trip is shared with one group, picked beside **Go**. (The Worker still accepts several, but the app sends one.) Who is in which group is in a D1 database, no longer in KV.
 - **Once both phones are on a build with groups:** remove the original household id (the `original_group_id` column, and `household` in `GET /v2/me`), and the old routes that use it: `POST /v2/trip` and `/v2/households…`. Then delete the old KV records (`v2:household:…`, `v2:invite:…`, `v2:hh:…`, `v2:active`, and `householdId` in each user), which ends the way back.
 - **Next for groups: remove a member.** The Worker already keeps who created each group, for this.
 
