@@ -211,6 +211,7 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 - ~~At the safety cap, the "Still heading to …?" notification must not offer "Yes, still going" (the Live Activity already hides it)~~ Built; needs testing on phones
 - ~~Remove the old v2 start path: `POST /v2/trip` with neither `start` nor `leftAt`, kept for app builds before 28 Dec 2026. It's how the ghost trip got in~~ Built; update both phones before deploying the Worker
 - **I've arrived** and **End trip** with no connection are kept on the phone and sent again until the server accepts them (before, they only showed an error). Built; needs testing on phones (`docs/ios-test-trips.md`)
+- **With the next Worker change, and before the friends and family beta:** the app sends the trip's ID with "arrived" and "cancel" on the v2 routes, and the Worker ignores the request if that trip is no longer the one under way. With tests. (Until then, a saved tap could end a trip started on a second phone in the moment between the app's check and its send)
 - **Before the friends and family beta:** when someone's phone registers during a trip in their household, send them the current trip straight away, instead of showing "Sending…" until the arrival window next changes
 
 **Next, in this order**
