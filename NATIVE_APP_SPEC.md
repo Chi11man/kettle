@@ -210,6 +210,7 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 - ~~If a watcher has no registered device at all, show "Couldn't reach \<name\>: app not set up on their phone" immediately instead of "Sending…"~~ Built; needs testing on phones
 - ~~At the safety cap, the "Still heading to …?" notification must not offer "Yes, still going" (the Live Activity already hides it)~~ Built; needs testing on phones
 - ~~Remove the old v2 start path: `POST /v2/trip` with neither `start` nor `leftAt`, kept for app builds before 28 Dec 2026. It's how the ghost trip got in~~ Built; update both phones before deploying the Worker
+- **Before the friends and family beta:** when someone's phone registers during a trip in their household, send them the current trip straight away, instead of showing "Sending…" until the arrival window next changes
 
 **Next, in this order**
 
