@@ -18,7 +18,7 @@ final class MyTripActivity {
     func show(_ state: MyTripState, mode: TravelMode, trip: Double) {
         #if canImport(ActivityKit)
         then {
-            let content = ActivityContent(state: state, staleDate: state.trip.etaEarly.map { Date(timeIntervalSince1970: $0) })
+            let content = ActivityContent(state: state, staleDate: state.trip.countdownEnd)
             await self.end(where: { $0 != trip }, showing: nil, stays: nil)
             if let mine = Activity<MyTripAttributes>.activities.first(where: { $0.attributes.trip == trip }) {
                 self.startedFor = trip

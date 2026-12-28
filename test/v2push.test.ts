@@ -64,7 +64,7 @@ describe("v2 Live Activity pushes", () => {
         destinationName: "Home", etaEarly: T0 + 40 * MIN, etaLate: T0 + 55 * MIN,
         state: "enRoute", statusText: "On the way", updatedAt: T0,
       },
-      "stale-date": T0 + 40 * MIN,
+      "stale-date": T0 + 48 * MIN,
       alert: { title: "Sam's heading home", body: "18:40–18:55" },
     });
   });
@@ -87,7 +87,7 @@ describe("v2 Live Activity pushes", () => {
     await v2(s, sam, "/v2/trip", drive(42, 53));
     const [small] = push.take();
     expect(small).toMatchObject({ token: hex("b"), priority: 5 });
-    expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 42 * MIN });
+    expect(small.payload.aps).toMatchObject({ event: "update", timestamp: T0 + 4 * MIN, "stale-date": T0 + 48 * MIN });
     expect(small.payload.aps["content-state"]).toMatchObject({ etaEarly: T0 + 42 * MIN, etaLate: T0 + 53 * MIN, updatedAt: T0 + 4 * MIN });
     expect(small.payload.aps).not.toHaveProperty("alert");
 

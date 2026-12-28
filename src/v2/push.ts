@@ -1,5 +1,5 @@
 import { HttpError, json, readJson } from "../http";
-import { formatWindow } from "../tripMath";
+import { formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
 import type { Household, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
@@ -56,10 +56,11 @@ function endedHeadline(trip: V2Trip): string {
 }
 
 /**
- * The activity's stale date: the window's start. iOS redraws the activity then, with no push, and that is what
+ * The activity's stale date: the middle of the window, where the ring's countdown ends. iOS redraws the activity then, with no push, and that is what
  * turns the ring's last "1m" into "Now".
  */
-const staleDate = (trip: V2Trip) => (trip.etaEarly != null ? { "stale-date": trip.etaEarly } : {});
+const staleDate = (trip: V2Trip) => 
+  (trip.etaEarly != null && trip.etaLate != null ? { "stale-date": windowMiddle({ etaEarly: trip.etaEarly, etaLate: trip.etaLate }) } : {});
 
 /** "Sam's heading home" / "Sam's heading to Mum's". */
 export function headingText(name: string, destination: string): string {

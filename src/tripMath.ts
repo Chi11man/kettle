@@ -45,6 +45,11 @@ export function trainWindow(expectedArrival: number, lastLegSeconds: number, can
   return { etaEarly: floorMin(arrive - 1 * MIN), etaLate: ceilMin(arrive + Math.max(3 * MIN, 0.2 * lastLeg)) };
 }
 
+/** The middle of a window, to the nearest minute (halves go later): what the countdown ring counts down to. */
+export function windowMiddle(w: Window): number {
+  return Math.floor((w.etaEarly + w.etaLate) / 2 / MIN + 0.5) * MIN;
+}
+
 /** A trip nobody ended is over this long after the end of its window… */
 export const EXPIRE_AFTER_LATE = 45 * MIN;
 /** …or this long after it started, whichever comes first. */

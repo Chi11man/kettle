@@ -26,6 +26,14 @@ struct TripMathTests {
         #expect(TripMath.expiry(mode: f.mode, leftAt: f.leftAt, etaLate: f.etaLate) == f.expires)
     }
 
+    @Test("The middle of a window matches the shared fixtures")
+    func middle() {
+        for f in TripMathFixtures.shared.middle {
+            #expect(TripMath.middle(etaEarly: f.etaEarly, etaLate: f.etaLate) == f.middle, "\(f.name)")
+        }
+        #expect(TripMath.middle(etaEarly: nil, etaLate: 1) == nil)
+    }
+
     @Test("Windows are formatted in London time", arguments: TripMathFixtures.shared.format.map { $0.name })
     func format(name: String) {
         let f = TripMathFixtures.shared.format.first { $0.name == name }!

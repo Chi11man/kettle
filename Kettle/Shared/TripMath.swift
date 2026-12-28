@@ -29,6 +29,12 @@ enum TripMath {
         return apply(Config.train, eta: expectedArrival + lastLeg, share: lastLeg)
     }
 
+    /// The middle of a window, to the nearest minute (halves go later): what the countdown ring counts down to.
+    static func middle(etaEarly: Double?, etaLate: Double?) -> Double? {
+        guard let etaEarly, let etaLate else { return nil }
+        return ((etaEarly + etaLate) / 2 / 60 + 0.5).rounded(.down) * 60
+    }
+
     /// The hard end of a trip nobody ended: 45 min after its window, or 4 h after it started (12 h for a train),
     /// whichever comes first. The Worker works out the same (src/tripMath.ts).
     static func expiry(mode: TravelMode, leftAt: Double, etaLate: Double?) -> Double {

@@ -18,6 +18,13 @@ struct MyTripState: Codable, Hashable, Sendable {
     var trip: LiveTripState
 }
 
+extension LiveTripState {
+    /// When the ring reaches "Now". As the stale date, it makes iOS redraw then.
+    var countdownEnd: Date? {
+        TripMath.middle(etaEarly: etaEarly, etaLate: etaLate).map { Date(timeIntervalSince1970: $0) }
+    }
+}
+
 #if canImport(ActivityKit)
 extension MyTripAttributes: ActivityAttributes {}
 #endif

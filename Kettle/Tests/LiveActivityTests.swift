@@ -40,30 +40,31 @@ struct LiveActivityTests {
         #expect(fixture.noWindow.etaEarly == nil && fixture.noWindow.state == .cancelled)
     }
 
-    @Test("On the way: name · destination, the window, and a ring from departure to the window's start")
+    @Test("On the way: name · destination, the window, and a ring from departure to the middle of the window")
     func onTheWay() {
         let d = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(10))
         #expect(d.title == "Sam · Home")
         #expect(d.mainLine == "18:40–18:55")
         #expect(d.compactLine == "18:40–55")
-        #expect(d.centre == .minutes(left: 30, zero: at(40).addingTimeInterval(59)))
+        #expect(d.centre == .minutes(left: 38, zero: at(48).addingTimeInterval(59)))
         #expect(d.status == "On the way")
         #expect(d.tone == .onTheWay)
-        #expect(d.progress == at(0)...at(40))
+        #expect(d.progress == at(0)...at(48))
     }
 
-    @Test("The ring counts whole minutes to the window's start, then says Now")
+    @Test("The ring counts whole minutes to the middle of the window, then says Now")
     func minutesLeft() {
         func centre(_ minutes: Double, isStale: Bool = false) -> LiveTripDisplay.Centre {
             LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: isStale, now: at(minutes)).centre
         }
-        let zero = at(40).addingTimeInterval(59)
-        #expect(centre(0) == .minutes(left: 40, zero: zero))
-        #expect(centre(38.5) == .minutes(left: 2, zero: zero))
-        #expect(centre(39.9) == .minutes(left: 1, zero: zero))
-        #expect(centre(40) == .now)
+        let zero = at(48).addingTimeInterval(59) // 18:40–18:55: the middle is 18:47:30, shown as 18:48
+        #expect(centre(0) == .minutes(left: 48, zero: zero))
+        #expect(centre(46.5) == .minutes(left: 2, zero: zero))
+        #expect(centre(47.9) == .minutes(left: 1, zero: zero))
+        #expect(centre(40) == .minutes(left: 8, zero: zero)) // the window has started
+        #expect(centre(48) == .now)
         #expect(centre(50) == .now)
-        #expect(centre(39.99, isStale: true) == .now) // iOS redraws at the stale date, perhaps a moment early
+        #expect(centre(47.99, isStale: true) == .now) // iOS redraws at the stale date, perhaps a moment early
         var noTimes = fixture.contentState
         noTimes.etaEarly = nil
         #expect(LiveTripDisplay(attributes: fixture.attributes, state: noTimes, isStale: false, now: at(0)).centre == .unknown)
@@ -78,9 +79,9 @@ struct LiveActivityTests {
         #expect(String(format.format(at(39.5)).characters) == "1 minute")
     }
 
-    @Test("Late past the window's end; stale only means the window has started")
+    @Test("Late past the window's end; stale only means the countdown is over")
     func late() {
-        let stale = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: true, now: at(40))
+        let stale = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: true, now: at(48))
         #expect(stale.tone == .onTheWay)
         #expect(stale.status == "On the way")
         let past = LiveTripDisplay(attributes: fixture.attributes, state: fixture.contentState, isStale: false, now: at(56))
@@ -96,7 +97,7 @@ struct LiveActivityTests {
         let d = LiveTripDisplay(attributes: fixture.attributes, state: fixture.lateTrain, isStale: false, now: at(10))
         #expect(d.tone == .late)
         #expect(d.status == "5 min late · Platform 3")
-        #expect(d.progress == at(0)...at(40))
+        #expect(d.progress == at(0)...at(48))
         #expect(fixture.contentState.late == nil) // other trips don't carry the field
     }
 
@@ -138,10 +139,11 @@ struct LiveActivityTests {
         #expect(LiveTripDisplay.compact(etaEarly: nil, etaLate: t0) == nil)
     }
 
-    @Test("No ring fill when the window starts at or before departure")
+    @Test("No ring fill when the middle of the window is at or before departure")
     func noFillWithoutASpan() {
         var state = fixture.contentState
         state.etaEarly = t0
+        state.etaLate = t0
         #expect(LiveTripDisplay(attributes: fixture.attributes, state: state, isStale: false, now: at(0)).progress == nil)
     }
 }

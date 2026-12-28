@@ -17,7 +17,7 @@ enum LivePalette {
     }
 }
 
-/// The "little clock": a ring that fills from departure to the start of the window, with the minutes left inside.
+/// The "little clock": a ring that fills from departure to the middle of the window, with the minutes left inside.
 /// The fill (`ProgressView(timerInterval:)`) and the minutes follow the clock by themselves, with no pushes needed.
 struct TripRing: View {
     let display: LiveTripDisplay

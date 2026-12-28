@@ -25,14 +25,15 @@ struct LiveTripDisplay: Equatable, Sendable {
     let centre: Centre
     let status: String
     let tone: Tone
-    /// The ring and the road bar fill over this span: departure → start of the window. nil: nothing to fill
+    /// The ring and the road bar fill over this span: departure → middle of the window. nil: nothing to fill
     /// (arrived, cancelled, late, or no times).
     let progress: ClosedRange<Date>?
 
-    /// `isStale`: the system's flag, set at the push's stale date: the start of the window. iOS redraws then, which
+    /// `isStale`: the system's flag, set at the push's stale date: the middle of the window. iOS redraws then, which
     /// is what turns the last "1m" into "Now".
     init(attributes: KettleTripAttributes, state: LiveTripState, isStale: Bool, now: Date = Date()) {
         title = "\(attributes.travellerName) · \(state.destinationName)"
+        let middle = TripMath.middle(etaEarly: state.etaEarly, etaLate: state.etaLate)
         let pastWindow = state.etaLate.map { now.timeIntervalSince1970 > $0 } ?? false
         switch state.state {
         case .arrived:
@@ -52,26 +53,26 @@ struct LiveTripDisplay: Equatable, Sendable {
             tone = pastWindow || state.late == true ? .late : .onTheWay
             mainLine = TripMath.formatWindow(etaEarly: state.etaEarly, etaLate: state.etaLate) ?? "–"
             compactLine = Self.compact(etaEarly: state.etaEarly, etaLate: state.etaLate) ?? "–"
-            centre = Self.minutesLeft(to: state.etaEarly, isStale: isStale, now: now)
+            centre = Self.minutesLeft(to: middle, isStale: isStale, now: now)
             // A late train's own words say more: "5 min late".
             status = tone == .late && state.late != true ? "Running late" : state.statusText
         }
 
         let lateTrain = tone == .late && state.late == true && !pastWindow // still making its way
-        if tone == .onTheWay || lateTrain, let early = state.etaEarly, early > attributes.leftAt {
-            progress = Date(timeIntervalSince1970: attributes.leftAt)...Date(timeIntervalSince1970: early)
+        if tone == .onTheWay || lateTrain, let middle, middle > attributes.leftAt {
+            progress = Date(timeIntervalSince1970: attributes.leftAt)...Date(timeIntervalSince1970: middle)
         } else {
             progress = nil
         }
     }
 
-    /// Part minutes count as whole ones ("1m" until the window starts). The system's countdown rounds down, so it
-    /// runs to 59 seconds after the window's start.
-    private static func minutesLeft(to early: Double?, isStale: Bool, now: Date) -> Centre {
-        guard let early else { return .unknown }
-        let left = early - now.timeIntervalSince1970
+    /// Part minutes count as whole ones ("1m" until the middle of the window). The system's countdown rounds down, so it
+    /// runs to 59 seconds after that.
+    private static func minutesLeft(to middle: Double?, isStale: Bool, now: Date) -> Centre {
+        guard let middle else { return .unknown }
+        let left = middle - now.timeIntervalSince1970
         guard left > 0, !isStale else { return .now }
-        return .minutes(left: Int((left / 60).rounded(.up)), zero: Date(timeIntervalSince1970: early + 59))
+        return .minutes(left: Int((left / 60).rounded(.up)), zero: Date(timeIntervalSince1970: middle + 59))
     }
 
     /// "18:40–55" within one hour, "18:50–19:05" across hours.

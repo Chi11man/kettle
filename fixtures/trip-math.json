@@ -155,5 +155,25 @@
       "etaLate": null,
       "expires": 1797832800
     }
+  ],
+  "middle": [
+    {
+      "name": "even",
+      "etaEarly": 1797789600,
+      "etaLate": 1797790200,
+      "middle": 1797789900
+    },
+    {
+      "name": "half a minute goes later",
+      "etaEarly": 1797789600,
+      "etaLate": 1797789900,
+      "middle": 1797789780
+    },
+    {
+      "name": "no width",
+      "etaEarly": 1797789600,
+      "etaLate": 1797789600,
+      "middle": 1797789600
+    }
   ]
 }
