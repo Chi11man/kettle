@@ -124,6 +124,11 @@ struct EndTripButtons: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let saved = trips.savedFinish {
+                Text(saved.waitingText)
+                    .font(.footnote).foregroundStyle(Color.kettleAmber)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button { Task { await trips.arrive() } } label: {
                 Label("I've arrived", systemImage: "checkmark").frame(maxWidth: .infinity)
             }

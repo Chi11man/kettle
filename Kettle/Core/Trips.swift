@@ -49,6 +49,8 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     var capAt: Double?
     /// "Yes, still going": open until then.
     var extendedUntil: Double?
+    /// "I've arrived" or "End trip" that hasn't reached the Worker yet. Goes when the trip does.
+    var savedFinish: SavedFinish?
 
     var id: Double { leftAt ?? startedAt }
 

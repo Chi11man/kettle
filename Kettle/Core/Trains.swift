@@ -123,6 +123,8 @@ struct TrainTrip: Codable, Equatable, Sendable {
     var isLate: Bool
     /// "Yes, still going": open until then. This phone's own note, so it's carried over when the rest is refreshed.
     var extendedUntil: Double?
+    /// "I've arrived" or "End trip" that hasn't reached the Worker yet. Goes when the trip does.
+    var savedFinish: SavedFinish?
 
     init(_ shared: SharedTrip, finalLeg: FinalLeg?) {
         destinationName = shared.destinationName
@@ -167,6 +169,7 @@ struct TrainTrip: Codable, Equatable, Sendable {
         case .enRoute, .late:
             var latest = TrainTrip(shared, finalLeg: finalLeg)
             latest.extendedUntil = extendedUntil
+            latest.savedFinish = savedFinish
             return latest == self ? .keep : .changed(latest)
         }
     }

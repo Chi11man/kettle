@@ -23,7 +23,7 @@ struct AccountSection: View {
             }
             Button("Sign out") {
                 Task {
-                    await trips.cancel() // a trip under way ends first, so the others don't wait on it
+                    await trips.cancel(keepTrying: false) // a trip under way ends first, so the others don't wait on it
                     trips.stopLocally()
                     await session.signOut()
                 }
@@ -57,7 +57,7 @@ struct AccountSection: View {
         .confirmationDialog(leaveTitle, isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) {
                 Task {
-                    await trips.cancel()
+                    await trips.cancel(keepTrying: false)
                     trips.stopLocally()
                     await session.leaveHousehold()
                 }
