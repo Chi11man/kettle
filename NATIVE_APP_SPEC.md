@@ -218,7 +218,8 @@ Updated 28 Dec 2026. These replace the original list (it's in the git history), 
 
 - Up to 5 groups, one of them the main one. Each trip is shared with one group, picked beside **Go**. (The Worker still accepts several, but the app sends one.) Who is in which group is in a D1 database, no longer in KV.
 - **Once both phones are on a build with groups:** remove the original household id (the `original_group_id` column, and `household` in `GET /v2/me`), and the old routes that use it: `POST /v2/trip` and `/v2/households…`. Then delete the old KV records (`v2:household:…`, `v2:invite:…`, `v2:hh:…`, `v2:active`, and `householdId` in each user), which ends the way back.
-- **Next for groups: remove a member.** The Worker already keeps who created each group, for this.
+- **Managing who's in a group** (built 28 Dec 2026; needs a deploy, then testing on phones: `docs/ios-test-households.md`): the creator can remove someone, whose app then says so; unused invites are listed, and can be cancelled by whoever made them or the creator.
+- **Not built: "\<name\> joined \<group\>" notifications.** An ordinary notification needs each phone's APNs device token, which the Worker doesn't keep (Live Activity tokens can't send one). Storing it needs approval first.
 
 **Next, in this order**
 

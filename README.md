@@ -27,7 +27,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 |---|---|
 | Where you are | Your display name, and which groups you're in |
 | Saved places: addresses and map positions | The current trip: destination *name*, mode, arrival times, which train, and which groups it's shared with |
-| The route, the distance left, and the group you last picked for each place | Push tokens, and hashes of sign-in tokens and of your Apple user id |
+| The route, the distance left, and the group you last picked for each place, and your groups' names | Push tokens, and hashes of sign-in tokens and of your Apple user id |
 
 - Location is used only during a trip, or once if you save a place as "my current location". It stops when the trip ends.
 - Journey times and address searches use Apple Maps on the phone, so Apple handles those requests, as it does for the Maps app.

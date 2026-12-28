@@ -62,6 +62,19 @@ Phone A is whoever starts the group, phone B whoever joins.
 - [ ] **Change the group's name**: the others see it after a refresh.
 - [ ] A sixth group: **You can be in at most 5 groups**.
 
+**Removing someone, and invites** (deploy the Worker first; A created Work, and C is in it)
+- [ ] A: open Work. **Remove** is beside C, and not beside A. C opens Work: no **Remove** anywhere.
+- [ ] A: tap **Remove**, then dismiss the question: C is still there.
+- [ ] C makes an invite for Work and keeps the code. A sees it under **Unused invites**, "Made by C". C sees only their own there.
+- [ ] A makes one too, then taps **Cancel** beside it: it goes, and joining with that code says it isn't valid.
+- [ ] A and C both start trips shared with Work, and each sees the other's Live Activity. A removes C and confirms. Both Live Activities go at once; C's trip ends, and A's carries on.
+- [ ] C opens the app: **You're no longer in Work**. Close the app before tapping OK and open it again: it's still there. After **OK** it doesn't come back.
+- [ ] C tries the code they kept: it isn't valid. A's next trip shared with Work doesn't reach C.
+- [ ] Remove someone whose **main** group it was and who has two others: they're asked which is main now, with no way past it. With the New trip screen open, that closes first.
+- [ ] Remove someone from their **only** group: the notice, then the screen to create or join one.
+- [ ] Remove someone during a trip they've shared with a **different** group: that trip carries on.
+- [ ] **Leave** a group yourself: no "no longer in" notice, straight after or a minute later.
+
 ## If something fails
 
 - **Two Sugars can't start / doesn't know its server address**: `KETTLE_SERVER_URL` wasn't set for that build.
