@@ -180,17 +180,18 @@ export class GroupStore {
   }
 
   /**
-   * Takes someone out of a group for good, with the codes they made for it. Only its creator can, and that's checked in
-   * the same transaction. Their main group, if this was it, is the one they've been in longest until they choose.
+   * Takes someone out of a group for good, and cancels every unused code for it, whoever made it: they may have been given
+   * one. Only its creator can, and that's checked in the same transaction. Their main group, if this was it, is the one they've been in longest until they choose.
    */
   async remove(creatorId: string, groupId: string, personId: string): Promise<boolean> {
-    const [rows] = await this.write((db) => [
-      db.prepare(
-        `DELETE FROM memberships WHERE group_id = ? AND person_id = ? AND person_id <> ?
-           AND EXISTS (SELECT 1 FROM groups WHERE id = ? AND creator_id = ?) RETURNING seq`,
-      ).bind(groupId, personId, creatorId, groupId, creatorId),
-      // Not if they're still in it: then the removal was refused.
-      db.prepare(`DELETE FROM invites WHERE group_id = ? AND created_by = ? AND NOT ${IS_MEMBER}`).bind(groupId, personId, groupId, personId),
+    if (personId === creatorId) return false;
+    const isCreator = "EXISTS (SELECT 1 FROM groups WHERE id = ? AND creator_id = ?)";
+    const [, rows] = await this.write((db) => [
+      // First, while they're still in it: a removal that's refused cancels nothing.
+      db.prepare(`DELETE FROM invites WHERE group_id = ? AND ${IS_MEMBER} AND ${isCreator}`)
+        .bind(groupId, groupId, personId, groupId, creatorId),
+      db.prepare(`DELETE FROM memberships WHERE group_id = ? AND person_id = ? AND ${isCreator} RETURNING seq`)
+        .bind(groupId, personId, groupId, creatorId),
     ]);
     return rows.length > 0;
   }

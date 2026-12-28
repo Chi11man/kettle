@@ -25,6 +25,8 @@ final class Session {
     private(set) var trips: [SharedTrip] = []
     /// Someone has taken this person out of a group, and they haven't been told yet.
     private(set) var removal: RemovalNotice?
+    /// People who have joined this person's groups, until dismissed.
+    private(set) var joins: JoinNotice?
     /// When `trips` last came from the Worker (Unix seconds). nil: not yet, so an empty list means nothing.
     private(set) var tripsLoadedAt: Double?
 
@@ -175,22 +177,26 @@ final class Session {
 
     /// The person has read the notice, and picked a new main group if it asked. If that fails, it's shown again later.
     func removalSeen(newMain: String? = nil) async {
+        guard let notice = removal else { return }
         removal = nil
-        if let newMain {
-            await perform {
-                let me = try await self.client().setMain(newMain)
-                self.knownGroups.save(KnownGroups(me))
-                self.show(me)
-            }
-        } else if case .signedIn(let me) = phase {
-            knownGroups.save(KnownGroups(me))
+        guard let newMain else { return knownGroups.seen(notice) }
+        await perform {
+            let me = try await self.client().setMain(newMain)
+            self.knownGroups.seen(notice)
+            self.show(me)
         }
+    }
+
+    func joinsSeen() {
+        if let joins { knownGroups.seen(joins) }
+        joins = nil
     }
 
     /// `leaving`: a group they've just left themselves.
     private func show(_ me: Me, leaving: String? = nil) {
-        let notice = knownGroups.check(me, leaving: leaving)
-        if removal != notice { removal = notice }
+        let notices = knownGroups.check(me, leaving: leaving)
+        if removal != notices.removal { removal = notices.removal }
+        if joins != notices.joins { joins = notices.joins }
         if phase != .signedIn(me) { phase = .signedIn(me) }
     }
 
@@ -275,6 +281,7 @@ final class Session {
         pendingSignIn = nil
         knownGroups.clear()
         removal = nil
+        joins = nil
         trips = []
         tripsLoadedAt = nil
         phase = .signedOut

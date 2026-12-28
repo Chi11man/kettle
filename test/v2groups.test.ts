@@ -521,18 +521,19 @@ describe("groups: removing someone", () => {
     expect((await w.get("Alex", "/v2/trips")).status).toBe(409);
   });
 
-  it("stops every unused code they made for that group, and no others", async () => {
+  it("stops every unused code for that group, whoever made it, and no others", async () => {
     const { w, home, work } = await world();
     const used = await w.invite("Sam", home);
     await w.person("Jo");
     await w.post("Jo", "/v2/groups/join", { code: used });
     const [theirs, theirsToo, forWork, sams] = [await w.invite("Kim", home), await w.invite("Kim", home), await w.invite("Kim", work), await w.invite("Sam", home)];
     await remove(w, "Sam", home, "Kim");
-    // Neither the one that let someone in, nor their own.
-    for (const code of [used, theirs, theirsToo]) expect((await w.post("Kim", "/v2/groups/join", { code })).status).toBe(404);
+    // Not the one that let someone in, nor their own, nor one they were given.
+    for (const code of [used, theirs, theirsToo, sams]) expect((await w.post("Kim", "/v2/groups/join", { code })).status).toBe(404);
     expect((await w.post("Alex", "/v2/groups/join", { code: forWork })).status).toBe(200);
-    await w.person("Lee");
-    expect((await w.post("Lee", "/v2/groups/join", { code: sams })).status).toBe(200);
+    expect((await w.get("Sam", `/v2/groups/invites?groupId=${home}`)).body.invites).toEqual([]);
+    await w.person("Lee"); // a code made since works
+    expect((await w.join("Lee", "Sam", home)).status).toBe(200);
   });
 
   it("changes nothing if the database can't be reached", async () => {

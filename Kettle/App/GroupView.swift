@@ -96,7 +96,7 @@ struct GroupView: View {
             await session.refresh()
             await loadInvites()
         }
-        .task(id: group.members) { await loadInvites() } // someone joining uses one up; removing someone cancels theirs
+        .task(id: group.members) { await loadInvites() } // someone joining uses one up; removing someone cancels them all
         .onChange(of: invite == nil) { Task { await loadInvites() } }
         .sheet(item: $invite) { InviteView(invite: $0, groupName: group.name) }
         .alert("Group name", isPresented: $renaming) {
@@ -112,8 +112,7 @@ struct GroupView: View {
                 Task { await session.removeMember(member.id, from: group.id) }
             }
         } message: { member in
-            Text(RemovingMember.message(member.displayName, from: group.name,
-                                        codesLeft: unused.contains { $0.createdBy != member.id }))
+            Text(RemovingMember.message(member.displayName, from: group.name))
         }
         .confirmationDialog("Leave \(group.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             let leaving = LeavingGroup(group, me: me, tripGroupIds: trips.sharedWith)

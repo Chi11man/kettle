@@ -15,6 +15,18 @@ struct MainView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let joins = session.joins {
+                    Section {
+                        HStack {
+                            Label(joins.message, systemImage: "person.badge.plus")
+                            Spacer()
+                            Button("Dismiss", systemImage: "xmark") { session.joinsSeen() }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+
                 Section {
                     switch trips.phase {
                     case .active(let trip):

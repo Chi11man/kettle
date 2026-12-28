@@ -67,13 +67,20 @@ Phone A is whoever starts the group, phone B whoever joins.
 - [ ] A: tap **Remove**, then dismiss the question: C is still there.
 - [ ] C makes an invite for Work and keeps the code. A sees it under **Unused invites**, "Made by C". C sees only their own there.
 - [ ] A makes one too, then taps **Cancel** beside it: it goes, and joining with that code says it isn't valid.
-- [ ] A and C both start trips shared with Work, and each sees the other's Live Activity. A removes C and confirms. Both Live Activities go at once; C's trip ends, and A's carries on.
+- [ ] A and C both start trips shared with Work, and each sees the other's Live Activity. A removes C (the question says all unused invites to Work will stop working) and confirms. Both Live Activities go at once; C's trip ends, and A's carries on.
 - [ ] C opens the app: **You're no longer in Work**. Close the app before tapping OK and open it again: it's still there. After **OK** it doesn't come back.
-- [ ] C tries the code they kept: it isn't valid. A's next trip shared with Work doesn't reach C.
+- [ ] C tries the code they kept, and one A made before the removal: neither is valid, and A's **Unused invites** is empty. A's next trip shared with Work doesn't reach C.
 - [ ] Remove someone whose **main** group it was and who has two others: they're asked which is main now, with no way past it. With the New trip screen open, that closes first.
 - [ ] Remove someone from their **only** group: the notice, then the screen to create or join one.
 - [ ] Remove someone during a trip they've shared with a **different** group: that trip carries on.
 - [ ] **Leave** a group yourself: no "no longer in" notice, straight after or a minute later.
+
+**Someone joining**
+- [ ] **After the update**, before anyone joins: nothing about joining on any phone.
+- [ ] C joins Work. Within 30 seconds A's main screen says **C joined Work**; C's says nothing about A. No notification anywhere.
+- [ ] A closes the app and opens it: it's still there. A taps the cross: it goes, and doesn't come back.
+- [ ] With A's app closed, two people join Home: A sees them both in one message.
+- [ ] A signs out and in again: nothing about joining.
 
 ## If something fails
 
