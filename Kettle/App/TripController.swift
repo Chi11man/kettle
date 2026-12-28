@@ -48,6 +48,8 @@ final class TripController {
     @ObservationIgnored private let stillHeading = StillHeadingAlert()
     @ObservationIgnored private let log = TripLog.shared
     @ObservationIgnored private var lookingCloser = false
+    /// The last trip that ended by itself, for a "Yes, still going" tapped too late.
+    @ObservationIgnored private var expired: (trip: Double, end: TripEnd)?
 
     init(session: Session) {
         self.session = session
@@ -105,6 +107,7 @@ final class TripController {
 
     private func endedByItself(place: String, why: String) {
         log.add("trip ended: \(why)")
+        expired = current.map { ($0.id, $0.end) }
         stopLocally(showing: .expired(destinationName: place, now: Date().timeIntervalSince1970))
         lastFinish = "Trip to \(place) ended"
     }
@@ -161,10 +164,10 @@ final class TripController {
         switch phase {
         case .active(let trip):
             myActivity.show(state(trip.liveState), mode: trip.mode, trip: trip.id)
-            stillHeading.schedule(place: trip.destination.name, trip: trip.id, askAt: current.end.askAt, now: now)
+            stillHeading.schedule(place: trip.destination.name, trip: trip.id, end: current.end, now: now)
         case .train(let trip) where trip.finalLeg != nil:
             myActivity.show(state(trip.liveState), mode: .train, trip: trip.leftAt)
-            stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, askAt: current.end.askAt, now: now)
+            stillHeading.schedule(place: trip.destinationName, trip: trip.leftAt, end: current.end, now: now)
         case .train, .idle, .starting: break
         }
     }
@@ -276,6 +279,7 @@ final class TripController {
     /// A button on the Live Activity or the notification. Only ever acts on the trip it was shown for.
     private func press(_ button: TripButton, trip: Double) async {
         await withBackgroundTime("Trip button") {
+            if button == .stillGoing { self.sayIfAtLimit(trip) }
             if self.current?.id == trip {
                 switch button {
                 case .arrived: await self.arrive()
@@ -287,6 +291,14 @@ final class TripController {
             }
             await self.myActivity.settled()
         }
+    }
+
+    /// An old question still offers "Yes, still going" after the trip has reached its cap: say why it does nothing.
+    private func sayIfAtLimit(_ trip: Double) {
+        let end = current?.id == trip ? current?.end : expired?.trip == trip ? expired?.end : nil
+        guard let end, end.isAtLimit(now: Date().timeIntervalSince1970) else { return }
+        log.add("still going: too late, the trip is at its limit")
+        stillHeading.sayLimitReached()
     }
 
     // MARK: Start

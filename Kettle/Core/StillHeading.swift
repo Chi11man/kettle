@@ -9,6 +9,22 @@ enum TripButton: String, Sendable {
 /// the app is asleep or closed. Pure; App/StillHeadingAlert.swift schedules it.
 enum StillHeading: Sendable {
     static let id = "still-heading"
+    /// The same question once the trip already runs to its cap: "Yes, still going" isn't offered.
+    static let atLimitID = "still-heading-at-limit"
+
+    static func category(canExtend: Bool) -> String { canExtend ? id : atLimitID }
+
+    /// The buttons on each kind of question. nil: not one of ours.
+    static func buttons(category: String) -> [TripButton]? {
+        switch category {
+        case id: [.stillGoing, .arrived, .end]
+        case atLimitID: [.arrived, .end]
+        default: nil
+        }
+    }
+
+    /// The answer to "Yes, still going" from an old question, once the trip can't go on any longer.
+    static let limitReached = "This trip has reached its limit. Start a new one with Go."
     /// userInfo key: which trip it's about (`ActiveTrip.id`), so an old question can't end a newer trip.
     static let tripKey = "trip"
 
@@ -40,6 +56,9 @@ struct TripEnd: Equatable, Sendable {
 
     /// Whether "Yes, still going" would change anything: not once the trip runs to its cap.
     var canExtend: Bool { expiresAt < capAt }
+
+    /// "Yes, still going" is too late, or would change nothing.
+    func isAtLimit(now: Double) -> Bool { !canExtend || now >= capAt }
 
     /// The question is open: the Live Activity offers the answer.
     func isAsking(now: Double) -> Bool {

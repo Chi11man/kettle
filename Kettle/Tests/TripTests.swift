@@ -110,6 +110,20 @@ struct TripTests {
         #expect(!capped.canExtend && !capped.isAsking(now: cap - 1))
     }
 
+    @Test("At the cap the question doesn't offer Yes, still going, and an old question's button says why not")
+    func atTheCap() {
+        let cap = t0 + 4 * 3600
+        let open = TripEnd(capAt: cap, etaLate: t0 + 1500, extendedUntil: nil)
+        let capped = TripEnd(capAt: cap, etaLate: t0 + 1500, extendedUntil: cap)
+        #expect(StillHeading.buttons(category: StillHeading.category(canExtend: open.canExtend)) == [.stillGoing, .arrived, .end])
+        #expect(StillHeading.buttons(category: StillHeading.category(canExtend: capped.canExtend)) == [.arrived, .end])
+        #expect(StillHeading.buttons(category: "something-else") == nil)
+        #expect(capped.askAt == cap - 45 * 60) // still asked, so it can be ended
+        #expect(!open.isAtLimit(now: t0 + 1600) && open.isAtLimit(now: cap))
+        #expect(capped.isAtLimit(now: cap - 3600))
+        #expect(StillHeading.limitReached == "This trip has reached its limit. Start a new one with Go.")
+    }
+
     @Test("Extending leaves the standing-still rules alone")
     func extendingKeepsTheHold() {
         var t = trip(eta: t0 + 600, from: north(of: home, 150))
