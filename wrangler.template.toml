@@ -24,6 +24,13 @@ fallthrough = true
 binding = "KETTLE"
 id = "{{kvNamespaceId}}"
 
+# v2: who is in which group. Create with: npx wrangler d1 create kettle-groups   (then put the id in config.local.json)
+# Leave read replication off: someone who leaves a group must be gone at the very next check.
+[[d1_databases]]
+binding = "GROUPS"
+database_name = "kettle-groups"
+database_id = "{{groupsDatabaseId}}"
+
 [vars]
 # Traveller ids, comma-separated.
 TRAVELLERS = "{{travellers}}"

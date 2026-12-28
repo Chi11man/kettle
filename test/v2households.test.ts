@@ -159,14 +159,13 @@ describe("v2 households and invite codes", () => {
   it("removes a leaver and their trip, and deletes an empty household", async () => {
     const s = setup();
     const [alex, sam] = await household(s, "Home", [["apple-alex", "Alex"], ["apple-sam", "Sam"]]);
-    const hid = (await v2(s, alex, "/v2/me")).body.household.id;
     s.clock.t = T0;
     await v2(s, sam, "/v2/trip", trip({ etaEarly: T0 + 20 * MIN, etaLate: T0 + 25 * MIN }));
     expect((await v2(s, sam, "/v2/households/leave", {})).body.household).toBeNull();
     expect((await v2(s, alex, "/v2/trips")).body.trips).toEqual([]);
     expect((await v2(s, alex, "/v2/me")).body.household.members).toHaveLength(1);
     await v2(s, alex, "/v2/households/leave", {});
-    expect(s.kv.data.has(`v2:household:${hid}`)).toBe(false);
+    expect(s.db.rows("SELECT id FROM groups")).toEqual([]);
   });
 
   it("deletes an account completely", async () => {

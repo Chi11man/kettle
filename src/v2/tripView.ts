@@ -1,7 +1,7 @@
 import { expiryTime, formatTime, formatWindow, tripCap } from "../tripMath";
 import type { User, V2Store, V2Trip } from "./store";
 
-// How a trip is shown to the household: GET /v2/trips, POST /v2/trip and the Live Activity pushes.
+// How a trip is shown to the others: GET /v2/trips, POST /v2/trip and the Live Activity pushes.
 // No coordinates: the Worker never has any.
 
 export const ARRIVED_VISIBLE = 10 * 60;
@@ -25,8 +25,8 @@ export function endedIfExpired(trip: V2Trip, now: number): V2Trip {
 }
 
 /** The stored trip as it stands now. Everything that acts on a trip reads it this way. */
-export async function currentTrip(store: V2Store, householdId: string, userId: string, now: number): Promise<V2Trip | null> {
-  const trip = await store.trip(householdId, userId);
+export async function currentTrip(store: V2Store, userId: string, now: number): Promise<V2Trip | null> {
+  const trip = await store.trip(userId);
   return trip && endedIfExpired(trip, now);
 }
 

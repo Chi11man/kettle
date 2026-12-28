@@ -67,12 +67,23 @@ export interface KV {
   delete(key: string): Promise<void>;
 }
 
+/** The part of Cloudflare's D1Database we use. A batch is one transaction. */
+export interface Db {
+  prepare(sql: string): DbStatement;
+  batch(statements: DbStatement[]): Promise<{ results: Record<string, unknown>[] }[]>;
+}
+export interface DbStatement {
+  bind(...values: (string | number | null)[]): DbStatement;
+}
+
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface Env {
   KETTLE: KV;
+  /** v2: who is in which group (src/v2/groups.ts). */
+  GROUPS?: Db;
   HOUSEHOLD_TOKEN?: string;
   /** Comma-separated traveller ids, e.g. "alex,sam". Set from config.local.json. */
   TRAVELLERS?: string;

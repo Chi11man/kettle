@@ -4,46 +4,46 @@ import { MAX_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
 
 /**
- * v2 storage: accounts, sessions, households, invites and household-scoped trips.
+ * v2 storage: accounts, sessions, push tokens and trips. Groups are in D1 (groups.ts).
  *
  * KV keys (all under "v2:", so they never collide with v1's `trip:<name>` and `places`):
  *   v2:apple:<sha256(apple sub)>       → user id          (Apple's id is never stored in the clear)
  *   v2:user:<userId>                   → User
  *   v2:session:<sha256(token)>         → Session          (tokens are never stored in the clear)
- *   v2:household:<householdId>         → Household
- *   v2:invite:<code>                   → Invite           (expires)
- *   v2:hh:<householdId>:trip:<userId>  → V2Trip           (expires)
+ *   v2:trip:<userId>                   → V2Trip           (one per person, with the groups it's shared with; expires)
  *   v2:nonce:<sha256(nonce)>           → "1"              (expires; Sign in with Apple replay guard)
  *   v2:push:<userId>                   → PushDevices      (this person's phones and their push-to-start tokens)
  *   v2:activity:<userId>:<deviceId>:<travellerId>        → StartedActivity  (written by the Worker; expires)
  *   v2:activity-token:<userId>:<deviceId>:<travellerId>  → ActivityToken    (written by the phone; expires)
  *   Those two are separate keys on purpose: the phone reports its token within moments of the Worker's start
  *   push, and KV has no transactions, so sharing one record would let either write erase the other.
- *   v2:hh:<householdId>:train:<userId> → V2TrainState     (written only by the cron; expires)
- *   v2:active                          → ActiveEntry[]    (whose trips the cron looks at: ids and an expiry only)
- *   v2:hh:<householdId>:late:<userId>  → number           (written only by the cron: the window end already announced
+ *   v2:train:<userId>                  → V2TrainState     (written only by the cron; expires)
+ *   v2:under-way                       → ActiveEntry[]    (whose trips the cron looks at: ids and an expiry only)
+ *   v2:late:<userId>                   → number           (written only by the cron: the window end already announced
  *                                                          as "Running late" for a trip without a train; expires)
- *   v2:hh:<householdId>:ended:<userId> → number           (written only by the cron: the leftAt of an expired trip whose
+ *   v2:ended:<userId>                  → number           (written only by the cron: the leftAt of an expired trip whose
  *                                                          end the others have been told; expires)
- *   v2:hh:<householdId>:sent:<userId>:<watcherId> → SentStatus (whether that watcher was sent this trip; deleted when it
+ *   v2:sent:<userId>:<watcherId>       → SentStatus (whether that watcher was sent this trip; deleted when it
  *                                                          ends). A key each, so saving one never needs the others read first.
  *   v2:stations                        → Station[]        (expires)
  *   The cron keeps the live train beside the trip, not in it: a poll that read the trip just before the
  *   traveller cancelled can't then write it back as under way.
  *
- * Separation rule: a trip key is always built from the *caller's own* household id (read from their user
- * record), never from anything in the request. Nothing lists keys, so one household can't enumerate another.
+ * Separation rule: a trip is shown or pushed to someone only if D1 says, there and then, that they and the traveller
+ * are both in a group the trip is shared with. Nothing lists keys, so nobody can enumerate anyone else's data.
+ *
+ * Left from before groups, and never read or written now (kept so that the move can be undone): `v2:household:<id>`,
+ * `v2:invite:<code>`, `v2:hh:…`, `v2:active`, and `householdId` in a User, which only says who still has to be moved.
  */
 
 export const SESSION_TTL = 365 * 24 * 3600;
 export const MAX_SESSIONS_PER_USER = 10;
-export const INVITE_TTL = 48 * 3600;
-export const MAX_MEMBERS = 10;
 
 export interface User {
   id: string;
   displayName: string;
-  householdId: string | null;
+  /** From before groups. Not a membership: see above. */
+  householdId?: string | null;
   /** Hashes of this user's session tokens, newest last, so sign-out-everywhere and deletion can find them. */
   sessions: string[];
   appleKey: string;
@@ -55,26 +55,12 @@ export interface Session {
   createdAt: number;
 }
 
-export interface Household {
-  id: string;
-  name: string;
-  /** User ids, in joining order. */
-  members: string[];
-  createdBy: string;
-  createdAt: number;
-}
-
-export interface Invite {
-  householdId: string;
-  createdBy: string;
-  expiresAt: number;
-}
-
 export type V2TripStatus = "enRoute" | "arrived" | "cancelled";
 
 /** A v2 trip. The phone computes the ETA (MapKit) and sends only times: no coordinates ever reach the Worker. */
 export interface V2Trip {
-  householdId: string;
+  /** The groups the traveller chose. Told to nobody but the traveller. */
+  groupIds: string[];
   travellerId: string;
   destinationName: string;
   mode: Mode;
@@ -113,7 +99,6 @@ export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
 
 /** One trip under way, for the cron. Ids and an expiry, nothing about the trip itself. */
 export interface ActiveEntry {
-  householdId: string;
   userId: string;
   until: number;
   replay?: boolean;
@@ -123,6 +108,8 @@ export interface ActiveEntry {
 export interface StartedActivity {
   leftAt: number;
   startedAt: number;
+  /** The trip stopped being shared with this person before their phone reported a token: end the activity when it does. */
+  over?: true;
 }
 
 /** That activity's own push token, for updates and the end, once the phone has reported it. */
@@ -201,7 +188,7 @@ export class V2Store {
   }
 
   async createUser(sub: string, displayName: string, now: number): Promise<User> {
-    const user: User = { id: newId("u"), displayName, householdId: null, sessions: [], appleKey: await this.appleKey(sub), createdAt: now };
+    const user: User = { id: newId("u"), displayName, sessions: [], appleKey: await this.appleKey(sub), createdAt: now };
     await this.saveUser(user);
     await this.kv.put(`v2:apple:${user.appleKey}`, user.id);
     return user;
@@ -255,40 +242,6 @@ export class V2Store {
     return true;
   }
 
-  // ---- households
-
-  household(id: string): Promise<Household | null> {
-    return this.getJson<Household>(`v2:household:${id}`);
-  }
-
-  saveHousehold(h: Household): Promise<void> {
-    return this.put(`v2:household:${h.id}`, h);
-  }
-
-  async createHousehold(name: string, creator: User, now: number): Promise<Household> {
-    const h: Household = { id: newId("h"), name, members: [creator.id], createdBy: creator.id, createdAt: now };
-    await this.saveHousehold(h);
-    return h;
-  }
-
-  deleteHousehold(id: string): Promise<void> {
-    return this.kv.delete(`v2:household:${id}`);
-  }
-
-  // ---- invites
-
-  saveInvite(code: string, invite: Invite): Promise<void> {
-    return this.put(`v2:invite:${code}`, invite, INVITE_TTL);
-  }
-
-  invite(code: string): Promise<Invite | null> {
-    return this.getJson<Invite>(`v2:invite:${code}`);
-  }
-
-  deleteInvite(code: string): Promise<void> {
-    return this.kv.delete(`v2:invite:${code}`);
-  }
-
   // ---- push tokens (per person, per phone)
 
   async pushDevices(userId: string): Promise<PushDevices> {
@@ -330,33 +283,33 @@ export class V2Store {
     await this.deleteActivityToken(userId, deviceId, travellerId);
   }
 
-  // ---- trips, always inside one household
+  // ---- trips
 
-  private tripKey(householdId: string, userId: string): string {
-    return `v2:hh:${householdId}:trip:${userId}`;
+  private tripKey(userId: string): string {
+    return `v2:trip:${userId}`;
   }
 
-  private trainKey(householdId: string, userId: string): string {
-    return `v2:hh:${householdId}:train:${userId}`;
+  private trainKey(userId: string): string {
+    return `v2:train:${userId}`;
   }
 
   /** The trip, with the latest live train data laid over it. */
-  async trip(householdId: string, userId: string): Promise<V2Trip | null> {
-    const trip = await this.getJson<V2Trip>(this.tripKey(householdId, userId));
+  async trip(userId: string): Promise<V2Trip | null> {
+    const trip = await this.getJson<V2Trip>(this.tripKey(userId));
     if (!trip?.train || trip.status !== "enRoute") return trip;
-    const live = await this.getJson<V2TrainState>(this.trainKey(householdId, userId));
+    const live = await this.getJson<V2TrainState>(this.trainKey(userId));
     const { serviceId, runDate, toCrs } = trip.train;
     if (!live || live.leftAt !== trip.leftAt || live.serviceId !== serviceId || live.runDate !== runDate || live.toCrs !== toCrs) return trip;
     const { serviceId: _s, runDate: _r, toCrs: _t, ...fields } = live;
     return withLive(trip, fields);
   }
 
-  saveTrainState(householdId: string, userId: string, state: V2TrainState): Promise<void> {
-    return this.put(this.trainKey(householdId, userId), state, TRAIN_TTL);
+  saveTrainState(userId: string, state: V2TrainState): Promise<void> {
+    return this.put(this.trainKey(userId), state, TRAIN_TTL);
   }
 
   async activeTrips(): Promise<ActiveEntry[]> {
-    return (await this.getJson<ActiveEntry[]>("v2:active")) ?? [];
+    return (await this.getJson<ActiveEntry[]>("v2:under-way")) ?? [];
   }
 
   /**
@@ -366,46 +319,46 @@ export class V2Store {
   async trackTrip(entry: ActiveEntry, now: number): Promise<void> {
     const all = await this.activeTrips();
     const mine = all.find((t) => t.userId === entry.userId);
-    if (mine && mine.householdId === entry.householdId && !!mine.replay === !!entry.replay && mine.until >= entry.until - ACTIVE_SLACK) return;
-    await this.put("v2:active", [...all.filter((t) => t.until > now && t !== mine), entry], TRAIN_TTL);
+    if (mine && !!mine.replay === !!entry.replay && mine.until >= entry.until - ACTIVE_SLACK) return;
+    await this.put("v2:under-way", [...all.filter((t) => t.until > now && t !== mine), entry], TRAIN_TTL);
   }
 
-  private lateKey(householdId: string, userId: string): string {
-    return `v2:hh:${householdId}:late:${userId}`;
+  private lateKey(userId: string): string {
+    return `v2:late:${userId}`;
   }
 
   /** The `etaLate` already announced as passed, for a trip without a train. */
-  announcedLate(householdId: string, userId: string): Promise<number | null> {
-    return this.getJson<number>(this.lateKey(householdId, userId));
+  announcedLate(userId: string): Promise<number | null> {
+    return this.getJson<number>(this.lateKey(userId));
   }
 
   /** `ttl`: as long as the trip could last, or an extended trip would be announced again. */
-  saveAnnouncedLate(householdId: string, userId: string, etaLate: number, ttl: number): Promise<void> {
-    return this.put(this.lateKey(householdId, userId), etaLate, Math.max(60, ttl));
+  saveAnnouncedLate(userId: string, etaLate: number, ttl: number): Promise<void> {
+    return this.put(this.lateKey(userId), etaLate, Math.max(60, ttl));
   }
 
-  private endedKey(householdId: string, userId: string): string {
-    return `v2:hh:${householdId}:ended:${userId}`;
+  private endedKey(userId: string): string {
+    return `v2:ended:${userId}`;
   }
 
   /** The `leftAt` of the last expired trip whose end was announced. */
-  announcedEnd(householdId: string, userId: string): Promise<number | null> {
-    return this.getJson<number>(this.endedKey(householdId, userId));
+  announcedEnd(userId: string): Promise<number | null> {
+    return this.getJson<number>(this.endedKey(userId));
   }
 
-  saveAnnouncedEnd(householdId: string, userId: string, leftAt: number): Promise<void> {
-    return this.put(this.endedKey(householdId, userId), leftAt, 2 * ACTIVE_GRACE);
+  saveAnnouncedEnd(userId: string, leftAt: number): Promise<void> {
+    return this.put(this.endedKey(userId), leftAt, 2 * ACTIVE_GRACE);
   }
 
-  private sentKey(householdId: string, userId: string, watcherId: string): string {
-    return `v2:hh:${householdId}:sent:${userId}:${watcherId}`;
+  private sentKey(userId: string, watcherId: string): string {
+    return `v2:sent:${userId}:${watcherId}`;
   }
 
   /** What's known of who was sent this trip. KV can be up to a minute behind, so an absence proves nothing. */
   async sentStatuses(trip: V2Trip, watcherIds: string[]): Promise<Map<string, SendOutcome>> {
     const known = new Map<string, SendOutcome>();
     await Promise.all(watcherIds.map(async (id) => {
-      const status = await this.getJson<SentStatus>(this.sentKey(trip.householdId, trip.travellerId, id));
+      const status = await this.getJson<SentStatus>(this.sentKey(trip.travellerId, id));
       if (status?.leftAt === trip.leftAt) known.set(id, status.outcome);
     }));
     return known;
@@ -413,11 +366,11 @@ export class V2Store {
 
   saveSentStatus(trip: V2Trip, watcherId: string, outcome: SendOutcome, ttl: number): Promise<void> {
     const status: SentStatus = { leftAt: trip.leftAt, outcome };
-    return this.put(this.sentKey(trip.householdId, trip.travellerId, watcherId), status, Math.max(60, ttl));
+    return this.put(this.sentKey(trip.travellerId, watcherId), status, Math.max(60, ttl));
   }
 
-  async deleteSentStatuses(householdId: string, userId: string, watcherIds: string[]): Promise<void> {
-    await Promise.all(watcherIds.map((id) => this.kv.delete(this.sentKey(householdId, userId, id))));
+  async deleteSentStatuses(userId: string, watcherIds: string[]): Promise<void> {
+    await Promise.all(watcherIds.map((id) => this.kv.delete(this.sentKey(userId, id))));
   }
 
   stations(): Promise<Station[] | null> {
@@ -430,19 +383,25 @@ export class V2Store {
 
   /** Keeps a trip open until `until`. Rewrites the trip as stored, without the live train data that's laid over it. */
   async extendTrip(trip: V2Trip, until: number, ttl: number): Promise<void> {
-    const stored = await this.getJson<V2Trip>(this.tripKey(trip.householdId, trip.travellerId));
+    const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
     if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveTrip({ ...stored, extendedUntil: until }, ttl);
   }
 
-  saveTrip(trip: V2Trip, ttl: number): Promise<void> {
-    return this.put(this.tripKey(trip.householdId, trip.travellerId), trip, ttl);
+  /** The traveller has left a group mid-trip: it's shared with these now. */
+  async narrowTrip(trip: V2Trip, groupIds: string[], ttl: number): Promise<void> {
+    const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveTrip({ ...stored, groupIds }, ttl);
   }
 
-  async deleteTrip(householdId: string, userId: string, watcherIds: string[]): Promise<void> {
-    await this.kv.delete(this.tripKey(householdId, userId));
-    await this.kv.delete(this.trainKey(householdId, userId));
-    await this.kv.delete(this.lateKey(householdId, userId));
-    await this.kv.delete(this.endedKey(householdId, userId));
-    await this.deleteSentStatuses(householdId, userId, watcherIds);
+  saveTrip(trip: V2Trip, ttl: number): Promise<void> {
+    return this.put(this.tripKey(trip.travellerId), trip, ttl);
+  }
+
+  async deleteTrip(userId: string, watcherIds: string[]): Promise<void> {
+    await this.kv.delete(this.tripKey(userId));
+    await this.kv.delete(this.trainKey(userId));
+    await this.kv.delete(this.lateKey(userId));
+    await this.kv.delete(this.endedKey(userId));
+    await this.deleteSentStatuses(userId, watcherIds);
   }
 }

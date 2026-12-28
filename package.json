@@ -9,6 +9,8 @@
     "configure": "node scripts/configure.mjs",
     "dev": "node scripts/configure.mjs && wrangler dev",
     "deploy": "node scripts/configure.mjs && wrangler deploy",
+    "groups:schema": "node scripts/configure.mjs && wrangler d1 migrations apply kettle-groups --remote",
+    "groups:move": "node scripts/configure.mjs && node scripts/move-groups.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

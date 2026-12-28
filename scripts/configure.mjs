@@ -25,10 +25,13 @@ try {
   fail(`config.local.json isn't valid JSON: ${e.message}`);
 }
 
-const { workerName, workerUrl, kvNamespaceId, travellers, statusPublic = true, appleClientIds = [], trainReplay = false } = config;
+const { workerName, workerUrl, kvNamespaceId, groupsDatabaseId, travellers, statusPublic = true, appleClientIds = [], trainReplay = false } = config;
 if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(workerName ?? "")) fail("workerName must be lower-case letters, digits and dashes.");
 if (!/^https:\/\/[^\s<>/]+$/.test((workerUrl ?? "").replace(/\/+$/, ""))) fail("workerUrl must be your https://… Worker URL, no path.");
 if (!/^[0-9a-f]{32}$/.test(kvNamespaceId ?? "")) fail("kvNamespaceId must be the 32-character id from `npx wrangler kv namespace create KETTLE`.");
+if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(groupsDatabaseId ?? "")) {
+  fail("groupsDatabaseId must be the database_id from `npx wrangler d1 create kettle-groups` (docs/households.md → Groups database).");
+}
 if (!Array.isArray(travellers) || travellers.length < 1 || travellers.length > 10 ||
     !travellers.every((t) => /^[a-z][a-z0-9-]{0,19}$/.test(t)) || new Set(travellers).size !== travellers.length) {
   fail('travellers must be 1–10 distinct lower-case ids, e.g. ["alex", "sam"].');
@@ -51,6 +54,7 @@ writeFileSync(
   header + fill(readFileSync(join(root, "wrangler.template.toml"), "utf8"), {
     workerName,
     kvNamespaceId,
+    groupsDatabaseId,
     travellers: travellers.join(","),
     statusPublic: String(statusPublic),
     appleClientIds: appleClientIds.join(","),

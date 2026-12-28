@@ -263,7 +263,7 @@ describe("Live Activity push logs and the test push", () => {
     const lines = log.mock.calls.map((c) => c.join(" "));
     log.mockRestore();
     expect(lines).toContainEqual(expect.stringContaining("push decision: trip enRoute"));
-    expect(lines).toContainEqual(expect.stringContaining("1 other member(s), 1 device(s), 1 start token(s)"));
+    expect(lines).toContainEqual(expect.stringContaining("1 watcher(s), 1 device(s), 1 start token(s)"));
     const sent = lines.find((l) => l.startsWith("APNs start"))!;
     expect(sent).toContain("token …cdef");
     expect(sent).toContain(": 200 apns-id=A1B2-C3");
@@ -321,9 +321,9 @@ describe("Live Activity payload contract (fixtures/live-activity.json, also deco
     "train-changed-content-state": unknown;
     "expired-content-state": unknown;
   };
-  const user: User = { id: f.trip.travellerId, displayName: f.trip.travellerName, householdId: "h_1", sessions: [], appleKey: "k", createdAt: 0 };
+  const user: User = { id: f.trip.travellerId, displayName: f.trip.travellerName, sessions: [], appleKey: "k", createdAt: 0 };
   const base: V2Trip = {
-    householdId: "h_1", travellerId: f.trip.travellerId, destinationName: f.trip.destinationName, mode: f.trip.mode,
+    groupIds: ["h_1"], travellerId: f.trip.travellerId, destinationName: f.trip.destinationName, mode: f.trip.mode,
     status: "enRoute", leftAt: f.trip.leftAt, updatedAt: f.trip.now, etaEarly: f.trip.etaEarly, etaLate: f.trip.etaLate,
   };
 
@@ -563,10 +563,10 @@ describe("Running late, for trips without a train", () => {
       puts.push([key, value, options?.expirationTtl]);
       return put(key, value, options);
     };
-    const active = JSON.parse((await s.kv.get("v2:active"))!);
-    expect(active).toEqual([{ householdId: expect.any(String), userId: samId, until: T0 + (25 + 45 + 45) * MIN }]);
+    const active = JSON.parse((await s.kv.get("v2:under-way"))!);
+    expect(active).toEqual([{ userId: samId, until: T0 + (25 + 45 + 45) * MIN }]);
     await poll(26);
-    expect(puts).toEqual([[`v2:hh:${active[0].householdId}:late:${samId}`, String(T0 + 25 * MIN), (240 - 26) * MIN]]);
+    expect(puts).toEqual([[`v2:late:${samId}`, String(T0 + 25 * MIN), (240 - 26) * MIN]]);
   });
 });
 

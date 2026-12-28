@@ -6,6 +6,7 @@ import type { Deps } from "../src/handlers";
 import { handle } from "../src/index";
 import type { Env, KV } from "../src/types";
 import { AppleIdVerifier } from "../src/v2/appleId";
+import { FakeD1 } from "./fakeD1";
 import { TEST_CLIENT_ID, testKeys } from "./appleTestKeys";
 
 export const TOKEN = "test-household-token";
@@ -98,7 +99,8 @@ export class FakePlaces implements PlaceFinder {
 
 export function setup(envOverrides: Partial<Env> = {}) {
   const kv = new MemoryKV();
-  const env: Env = { KETTLE: kv, HOUSEHOLD_TOKEN: TOKEN, TRAVELLERS: "alex,sam", STATUS_PUBLIC: "true", ...envOverrides };
+  const db = new FakeD1();
+  const env: Env = { KETTLE: kv, GROUPS: db, HOUSEHOLD_TOKEN: TOKEN, TRAVELLERS: "alex,sam", STATUS_PUBLIC: "true", ...envOverrides };
   const clock = { t: T0 };
   const engine = new FakeEta();
   const rail = new FakeRail();
@@ -107,7 +109,7 @@ export function setup(envOverrides: Partial<Env> = {}) {
   const deps: Deps = { engine, rail, places, now: () => clock.t, identity };
   const call = (path: string, init: RequestInit = {}) =>
     handle(new Request(`https://kettle.test${path}`, init), env, deps);
-  return { kv, env, clock, engine, rail, places, deps, call, identity };
+  return { kv, db, env, clock, engine, rail, places, deps, call, identity };
 }
 
 export const bearer = (token = TOKEN) => ({ authorization: `Bearer ${token}`, "content-type": "application/json" });

@@ -80,7 +80,7 @@ export const fetchService = (deps: Deps, train: TrainRef) => lookUp(deps.rail.se
 /** Builds a trip on this train from its live state, or says why it can't start. `base` identifies the traveller. */
 export function trainTrip(
   user: User,
-  householdId: string,
+  groupIds: string[],
   destinationName: string,
   train: TrainRef,
   lastLegSeconds: number,
@@ -95,7 +95,7 @@ export function trainTrip(
   if (live.status === "cancelled") throw new HttpError(409, `You can't follow that train. ${live.endText}.`);
   if (live.status === "arrived" || live.offTrain) throw new HttpError(409, "That train has already arrived.");
   if (live.etaLate! > now + MAX_TRAVEL_SECONDS) bad("That's more than 6 hours away");
-  return { householdId, travellerId: user.id, destinationName, mode: "train", leftAt, train, lastLegSeconds, ...live };
+  return { groupIds, travellerId: user.id, destinationName, mode: "train", leftAt, train, lastLegSeconds, ...live };
 }
 
 /** Saves the trip and puts it on the cron's list. */
@@ -108,5 +108,5 @@ export async function followTrain(store: V2Store, trip: V2Trip, now: number): Pr
 export function track(store: V2Store, trip: V2Trip, now: number): Promise<void> {
   const replay = !!trip.train && !!replayOf(trip.train.serviceId);
   const until = (trip.train ? trip.leftAt + MAX_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
-  return store.trackTrip({ householdId: trip.householdId, userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
+  return store.trackTrip({ userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
 }

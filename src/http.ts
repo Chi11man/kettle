@@ -19,6 +19,10 @@ export function errorResponse(status: number, message: string): Response {
 
 export async function readJson(request: Request): Promise<unknown> {
   const text = await request.text();
+  return parseJson(text);
+}
+
+export function parseJson(text: string): unknown {
   if (text.length > MAX_BODY_BYTES) throw new HttpError(413, "Body too large");
   try {
     return JSON.parse(text);

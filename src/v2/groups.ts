@@ -1,0 +1,221 @@
+import { HttpError } from "../http";
+import type { Db, DbStatement } from "../types";
+import { base64urlEncode, randomBytes } from "./crypto";
+
+/**
+ * Who is in which group: a D1 database (migrations/), the only truth about membership. No read replication, so every
+ * read sees the last write. Each change is one batch, which D1 runs as a single transaction: all of it or none.
+ * If the database can't be reached everything here throws a 503, before anything has been changed or shared: callers
+ * must never take that to mean that someone isn't in a group.
+ */
+
+export const MAX_MEMBERS = 10;
+export const MAX_GROUPS = 5;
+export const INVITE_TTL = 48 * 3600;
+const TIMEOUT_MS = 5000;
+
+export interface Group {
+  id: string;
+  name: string;
+  isMain: boolean;
+  /** Person ids, in joining order. */
+  members: string[];
+}
+
+export interface Mine {
+  /** False: not in this database. Someone with an old household in KV then hasn't been moved over yet. */
+  known: boolean;
+  original: string | null;
+  groups: Group[];
+}
+
+/** Everyone who shares a group with someone (themselves included), and which groups those are. */
+export type Shared = Map<string, string[]>;
+
+/** Who sees a trip shared with these groups. Each person once, however many of the groups they're in. */
+export const watchersOf = (shared: Shared, travellerId: string, groupIds: string[]): string[] =>
+  [...shared].filter(([id, theirs]) => id !== travellerId && theirs.some((g) => groupIds.includes(g))).map(([id]) => id);
+
+export type JoinResult = "joined" | "invalid" | "already" | "full" | "tooMany";
+
+export const groupsUnavailable = () => new HttpError(503, "Can't check your groups right now. Try again in a moment.");
+
+export class GroupStore {
+  constructor(private db: Db | undefined) {}
+
+  // ---- reading
+
+  async mine(personId: string): Promise<Mine> {
+    const [person, rows] = await this.read((db) => [
+      db.prepare("SELECT original_group_id FROM people WHERE id = ?").bind(personId),
+      db.prepare(
+        `SELECT g.id, g.name, my.is_main, m.person_id FROM memberships my
+         JOIN groups g ON g.id = my.group_id JOIN memberships m ON m.group_id = g.id
+         WHERE my.person_id = ? ORDER BY my.seq, m.seq`,
+      ).bind(personId),
+    ]);
+    const groups = new Map<string, Group>();
+    for (const r of rows) {
+      const id = r.id as string;
+      const group = groups.get(id) ?? { id, name: r.name as string, isMain: r.is_main === 1, members: [] };
+      group.members.push(r.person_id as string);
+      groups.set(id, group);
+    }
+    return { known: person.length > 0, original: (person[0]?.original_group_id as string | null) ?? null, groups: [...groups.values()] };
+  }
+
+  async shared(personId: string): Promise<Shared> {
+    const [rows] = await this.read((db) => [
+      db.prepare(
+        `SELECT o.person_id, o.group_id FROM memberships my JOIN memberships o ON o.group_id = my.group_id
+         WHERE my.person_id = ? ORDER BY o.seq`,
+      ).bind(personId),
+    ]);
+    const shared: Shared = new Map();
+    for (const r of rows) shared.set(r.person_id as string, [...(shared.get(r.person_id as string) ?? []), r.group_id as string]);
+    return shared;
+  }
+
+  // ---- changing. `original`: also makes it the person's original household (app builds from before groups).
+
+  async create(personId: string, name: string, original = false): Promise<"created" | "tooMany"> {
+    const id = `h_${base64urlEncode(randomBytes(12))}`;
+    try {
+      await this.write((db) => [
+        db.prepare("INSERT INTO groups (id, name, creator_id) VALUES (?, ?, ?)").bind(id, name, personId),
+        db.prepare(
+          "INSERT INTO memberships (group_id, person_id, is_main) SELECT ?, ?, NOT EXISTS (SELECT 1 FROM memberships WHERE person_id = ?)",
+        ).bind(id, personId, personId),
+        db.prepare(`INSERT INTO people (id, original_group_id) VALUES (?, ?) ON CONFLICT (id) DO ${original ? SET_ORIGINAL : "NOTHING"}`)
+          .bind(personId, original ? id : null),
+      ]);
+      return "created";
+    } catch (e) {
+      if (refused(e, "too_many_groups")) return "tooMany";
+      throw e;
+    }
+  }
+
+  /** Any member can rename it. False: they aren't in it. */
+  async rename(personId: string, groupId: string, name: string): Promise<boolean> {
+    const [rows] = await this.write((db) => [
+      db.prepare(`UPDATE groups SET name = ? WHERE id = ? AND ${IS_MEMBER} RETURNING id`).bind(name, groupId, groupId, personId),
+    ]);
+    return rows.length > 0;
+  }
+
+  /** False: they aren't in the group. */
+  async invite(personId: string, groupId: string, code: string, now: number): Promise<boolean> {
+    const [, rows] = await this.write((db) => [
+      db.prepare("DELETE FROM invites WHERE expires_at <= ?").bind(now),
+      db.prepare(`INSERT INTO invites (code, group_id, created_by, expires_at) SELECT ?, ?, ?, ? WHERE ${IS_MEMBER} RETURNING code`)
+        .bind(code, groupId, personId, now + INVITE_TTL, groupId, personId),
+    ]);
+    return rows.length > 0;
+  }
+
+  /** Uses up the code only if the person gets in. A code stops working when whoever made it leaves. */
+  async join(personId: string, code: string, now: number, original = false): Promise<JoinResult> {
+    try {
+      const [rows] = await this.write((db) => [
+        db.prepare(
+          `INSERT INTO memberships (group_id, person_id, is_main)
+           SELECT i.group_id, ?, NOT EXISTS (SELECT 1 FROM memberships WHERE person_id = ?) FROM invites i
+           WHERE i.code = ? AND i.expires_at > ?
+             AND EXISTS (SELECT 1 FROM memberships WHERE group_id = i.group_id AND person_id = i.created_by)
+           RETURNING group_id`,
+        ).bind(personId, personId, code, now),
+        db.prepare(
+          `INSERT INTO people (id, original_group_id) SELECT ?, ${original ? "i.group_id" : "NULL"} FROM invites i
+           WHERE i.code = ? AND EXISTS (SELECT 1 FROM memberships WHERE group_id = i.group_id AND person_id = ?)
+           ON CONFLICT (id) DO ${original ? SET_ORIGINAL : "NOTHING"}`,
+        ).bind(personId, code, personId),
+        db.prepare("DELETE FROM invites WHERE code = ?").bind(code),
+      ]);
+      return rows.length ? "joined" : "invalid";
+    } catch (e) {
+      if (refused(e, "already_member")) return "already";
+      if (refused(e, "group_full")) return "full";
+      if (refused(e, "too_many_groups")) return "tooMany";
+      throw e;
+    }
+  }
+
+  /** `newMain`: which group to make their main one, if this was it. False: they weren't in it. */
+  async leave(personId: string, groupId: string, newMain?: string): Promise<boolean> {
+    const [rows] = await this.write((db) => [
+      db.prepare("DELETE FROM memberships WHERE group_id = ? AND person_id = ? RETURNING seq").bind(groupId, personId),
+      db.prepare("DELETE FROM invites WHERE group_id = ? AND created_by = ?").bind(groupId, personId),
+      db.prepare("DELETE FROM groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE group_id = ?)").bind(groupId, groupId),
+      db.prepare(`UPDATE groups SET creator_id = ${LONGEST_STANDING} WHERE id = ? AND creator_id = ?`).bind(groupId, personId),
+      ...(newMain ? makeMain(db, personId, newMain) : []),
+    ]);
+    return rows.length > 0;
+  }
+
+  /** False: they aren't in it, and nothing changes. */
+  async setMain(personId: string, groupId: string): Promise<boolean> {
+    const [, rows] = await this.write((db) => makeMain(db, personId, groupId));
+    return rows.length > 0;
+  }
+
+  /** Account deletion: out of every group. The person's own row stays until `forget`. */
+  async leaveAll(personId: string): Promise<void> {
+    await this.write((db) => [
+      db.prepare("DELETE FROM invites WHERE created_by = ?").bind(personId),
+      db.prepare("UPDATE memberships SET is_main = 0 WHERE person_id = ?").bind(personId),
+      db.prepare("DELETE FROM memberships WHERE person_id = ?").bind(personId),
+      db.prepare("DELETE FROM groups WHERE creator_id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE group_id = groups.id)").bind(personId),
+      db.prepare(`UPDATE groups SET creator_id = ${LONGEST_STANDING} WHERE creator_id = ?`).bind(personId),
+    ]);
+  }
+
+  /** Last, once the account is gone from KV: without this row, an account still there would look as if it hadn't been moved. */
+  async forget(personId: string): Promise<void> {
+    await this.write((db) => [db.prepare("DELETE FROM people WHERE id = ?").bind(personId)]);
+  }
+
+  // ---- plumbing
+
+  private async read(statements: (db: Db) => DbStatement[]): Promise<Row[][]> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLong = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), TIMEOUT_MS); });
+    try {
+      return await Promise.race([this.write(statements), tooLong]);
+    } catch (e) {
+      throw e instanceof HttpError ? e : unavailable(e);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async write(statements: (db: Db) => DbStatement[]): Promise<Row[][]> {
+    if (!this.db) throw unavailable(new Error("no GROUPS binding"));
+    try {
+      return (await this.db.batch(statements(this.db))).map((r) => r.results);
+    } catch (e) {
+      if (REFUSALS.some((why) => refused(e, why))) throw e;
+      throw unavailable(e);
+    }
+  }
+}
+
+type Row = Record<string, unknown>;
+
+const IS_MEMBER = "EXISTS (SELECT 1 FROM memberships WHERE group_id = ? AND person_id = ?)";
+const LONGEST_STANDING = "(SELECT person_id FROM memberships WHERE group_id = groups.id ORDER BY seq LIMIT 1)";
+const SET_ORIGINAL = "UPDATE SET original_group_id = excluded.original_group_id";
+
+const makeMain = (db: Db, personId: string, groupId: string): DbStatement[] => [
+  db.prepare(`UPDATE memberships SET is_main = 0 WHERE person_id = ? AND is_main = 1 AND ${IS_MEMBER}`).bind(personId, groupId, personId),
+  db.prepare("UPDATE memberships SET is_main = 1 WHERE person_id = ? AND group_id = ? RETURNING seq").bind(personId, groupId),
+];
+
+/** What the database's triggers say no with (migrations/0001_groups.sql). */
+const REFUSALS = ["already_member", "group_full", "too_many_groups"] as const;
+const refused = (e: unknown, why: (typeof REFUSALS)[number]) => e instanceof Error && e.message.includes(why);
+
+function unavailable(e: unknown): HttpError {
+  console.error("Groups database:", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+  return groupsUnavailable();
+}

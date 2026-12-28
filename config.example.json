@@ -2,6 +2,7 @@
   "workerName": "kettle",
   "workerUrl": "https://kettle.<your-subdomain>.workers.dev",
   "kvNamespaceId": "<id from: npx wrangler kv namespace create KETTLE>",
+  "groupsDatabaseId": "<id from: npx wrangler d1 create kettle-groups>",
   "travellers": ["alex", "sam"],
   "statusPublic": true,
   "appleClientIds": ["com.example.kettle"],

@@ -2,21 +2,22 @@ import { HttpError, json, readJson } from "../http";
 import { formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
-import type { Household, SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
+import type { GroupStore } from "./groups";
+import type { SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
 import { capOf, currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
 /**
  * Live Activities on the other members' phones (v2 decision 4).
  *
  * Each phone registers its push-to-start token, and each Live Activity's own token, under the signed-in person
- * (POST /v2/push/register). When someone's trip changes, every *other* member of their household gets:
+ * (POST /v2/push/register). When someone's trip changes, everyone it's shared with gets:
  *   start:  the first time a trip (identified by its leftAt) is seen, by push-to-start, with an alert;
  *   update: when the window moves by a minute or the state changes, to that activity's token;
  *   end:    on arrival (dismissed 5 minutes later) or cancel (dismissed at once).
  * The phone reports an activity's token a moment after the start. If the trip changed or finished in between,
  * registering the token sends that update or end straight away (catchUp).
- * Recipients always come from the traveller's household's member list, so a push never crosses households,
- * and never goes to the traveller themself. Tokens are never logged or returned.
+ * Recipients come from the groups database, asked just before (groups.ts): people in a group the trip is shared with,
+ * never the traveller themself. Tokens are never logged or returned.
  */
 
 export const MAX_DEVICES = 10;
@@ -206,14 +207,14 @@ export function logPushSkipped(missing: string[] | undefined, why: string): void
 }
 
 /**
- * Tells every other member's phones about `trip` (just saved). `previous` is the trip as it was before,
+ * Tells the watchers' phones about `trip` (just saved). `watchers`: who it's shared with, just checked (groups.ts). `previous` is the trip as it was before,
  * to choose the push priority. Failures are logged and never fail the traveller's request. Answers with who has been
  * sent it, as far as is known; undefined from the cron and once the trip is over.
  */
 export async function notifyTrip(
   store: V2Store,
   sender: PushSender | undefined,
-  household: Household,
+  others: string[],
   traveller: User,
   trip: V2Trip,
   previous: V2Trip | null,
@@ -222,7 +223,6 @@ export async function notifyTrip(
   canStart = true,
 ): Promise<SentTo[] | undefined> {
   if (!sender) return undefined;
-  const others = household.members.filter((id) => id !== traveller.id);
   if (!worthSending(trip, previous)) {
     console.log(`push decision: trip ${trip.status} (leftAt ${trip.leftAt}): window and state unchanged; nothing sent`);
     return canStart && trip.status === "enRoute" ? sentToList(await store.sentStatuses(trip, others)) : undefined;
@@ -231,7 +231,7 @@ export async function notifyTrip(
     await Promise.all(others.map(async (userId) => (await store.pushDevices(userId)).devices.map((device) => ({ userId, device }))))
   ).flat();
   console.log(
-    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} other member(s), ${phones.length} device(s), ` +
+    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} watcher(s), ${phones.length} device(s), ` +
       `${phones.filter((p) => p.device.startToken).length} start token(s)`,
   );
   const outcomes = new Map<string, SendOutcome[]>(others.map((id) => [id, []]));
@@ -239,12 +239,31 @@ export async function notifyTrip(
     const outcome = await notifyDevice(store, sender, userId, device, traveller, trip, previous, now, canStart);
     if (outcome) outcomes.get(userId)!.push(outcome);
   }
-  if (trip.status !== "enRoute") await store.deleteSentStatuses(household.id, traveller.id, others);
+  if (trip.status !== "enRoute") await store.deleteSentStatuses(traveller.id, others);
   else if (canStart) {
     const hasPhone = new Set(phones.map((p) => p.userId));
     return recordSent(store, trip, now, others.map((id) => [id, summary(outcomes.get(id)!, hasPhone.has(id))]));
   }
   return undefined;
+}
+
+/**
+ * These people can't see the trip any more (its traveller left the group, or set off again sharing with other groups):
+ * takes it off their phones at once. They get the trip as they last knew it, and nothing about what replaced it.
+ */
+export async function endForWatchers(store: V2Store, sender: PushSender | undefined, watchers: string[], traveller: User, trip: V2Trip, now: number): Promise<void> {
+  await store.deleteSentStatuses(traveller.id, watchers);
+  if (!sender) return;
+  for (const userId of watchers) {
+    for (const device of (await store.pushDevices(userId)).devices) {
+      const known = await store.activityToken(userId, device.id, traveller.id);
+      if (known) await deliverEnd(sender, endRequest(known.token, device, replaced(trip), traveller, now), "end (no longer shared)", device);
+      const started = await store.startedActivity(userId, device.id, traveller.id);
+      await store.forgetActivity(userId, device.id, traveller.id);
+      // The phone hasn't reported a token yet: when it does, registerPush ends the activity.
+      if (!known && started?.leftAt === trip.leftAt) await store.saveStartedActivity(userId, device.id, traveller.id, { ...started, over: true });
+    }
+  }
 }
 
 /** One of someone's phones is enough. */
@@ -368,11 +387,14 @@ async function catchUp(
   device: PushDevice,
   travellerId: string,
   activity: { leftAt: number; token: string },
+  /** The groups both people are in. */
+  common: string[],
   now: number,
 ): Promise<void> {
-  const trip = await currentTrip(store, user.householdId!, travellerId, now);
-  // No trip: KV may not have caught up with the start yet, so leave the activity alone.
-  if (!trip || trip.leftAt < activity.leftAt) return;
+  const trip = await currentTrip(store, travellerId, now);
+  // No trip: KV may not have caught up with the start yet, so leave the activity alone. One that isn't shared with this
+  // person is treated exactly the same, so that nobody can find out that it exists.
+  if (!trip || trip.leftAt < activity.leftAt || !trip.groupIds.some((id) => common.includes(id))) return;
   const traveller = await store.user(travellerId);
   if (!traveller) return;
   const forget = () => forgetActivityToken(store, user.id, device, travellerId, activity.token);
@@ -412,7 +434,7 @@ export async function sendTestStart(user: User, store: V2Store, sender: PushSend
   const devices = record.devices.filter((d) => d.startToken);
   console.log(`push decision: test for one person: ${record.devices.length} device(s), ${devices.length} start token(s)`);
   const trip: V2Trip = {
-    householdId: user.householdId ?? "",
+    groupIds: [],
     travellerId: TEST_TRAVELLER_ID,
     destinationName: "Test",
     mode: "walk",
@@ -462,9 +484,9 @@ function findOrAddDevice(record: PushDevices, id: string, env: PushDevice["env"]
  * POST /v2/push/register
  *   { deviceId, env: "production"|"development", kind: "start", token }   (token null: Live Activities are off there)
  *   { deviceId, env, kind: "activity", token, travellerId, leftAt }   (a Live Activity showing travellerId's trip)
- * → { ok }. Registers under the caller only; travellerId must be another member of the caller's household.
+ * → { ok }. Registers under the caller only; travellerId must be someone who shares a group with the caller.
  */
-export async function registerPush(user: User, store: V2Store, sender: PushSender | undefined, request: Request, now: number): Promise<Response> {
+export async function registerPush(user: User, store: V2Store, groups: GroupStore, sender: PushSender | undefined, request: Request, now: number): Promise<Response> {
   const body = obj(await readJson(request), "body");
   const deviceId = parseDeviceId(body.deviceId);
   if (body.env !== "production" && body.env !== "development") bad('env must be "production" or "development"');
@@ -483,12 +505,18 @@ export async function registerPush(user: User, store: V2Store, sender: PushSende
   } else if (body.kind === "activity") {
     if (typeof body.travellerId !== "string") bad("travellerId is required");
     if (typeof body.leftAt !== "number" || !Number.isFinite(body.leftAt)) bad("leftAt must be a time in Unix seconds");
-    const household = user.householdId ? await store.household(user.householdId) : null;
-    if (!household?.members.includes(body.travellerId) || body.travellerId === user.id) {
-      throw new HttpError(403, "That person isn't in your household");
-    }
     const travellerId = body.travellerId;
+    const common = (await groups.shared(user.id)).get(travellerId);
     const leftAt = Math.round(body.leftAt);
+    const started = await store.startedActivity(user.id, deviceId, travellerId);
+    if (sender && started?.over && started.leftAt === leftAt) {
+      // They were sent this trip, and then it stopped being shared with them (endForWatchers): only its end goes out.
+      const device: PushDevice = { id: deviceId, env: body.env, updatedAt: now };
+      const blank: V2Trip = { groupIds: [], travellerId, destinationName: "", mode: "drive", status: "cancelled", leftAt, updatedAt: now, etaEarly: null, etaLate: null };
+      await deliverEnd(sender, endRequest(token, device, blank, user, now), "end (no longer shared)", device);
+      return json({ ok: true });
+    }
+    if (!common || travellerId === user.id) throw new HttpError(403, "That person isn't in your groups");
     let device = record.devices.find((d) => d.id === deviceId);
     if (!device || device.env !== body.env) {
       device = findOrAddDevice(record, deviceId, body.env, now);
@@ -499,7 +527,7 @@ export async function registerPush(user: User, store: V2Store, sender: PushSende
     // read (and a trip is saved before tokens are read), so one side or the other sees every change.
     if (!known || known.leftAt <= leftAt) await store.saveActivityToken(user.id, deviceId, travellerId, { leftAt, token });
     if (sender && known?.token !== token) {
-      await catchUp(store, sender, user, device, travellerId, { leftAt, token }, now)
+      await catchUp(store, sender, user, device, travellerId, { leftAt, token }, common, now)
         .catch((e) => console.error("Catch-up push failed:", e instanceof Error ? e.name : "unknown"));
     }
   } else {
@@ -511,14 +539,15 @@ export async function registerPush(user: User, store: V2Store, sender: PushSende
 }
 
 /** POST /v2/push/unregister { deviceId } → { ok }: this phone stops getting Live Activities (sign-out). */
-export async function unregisterPush(user: User, store: V2Store, request: Request): Promise<Response> {
+export async function unregisterPush(user: User, store: V2Store, groups: GroupStore, request: Request): Promise<Response> {
   const deviceId = parseDeviceId(obj(await readJson(request), "body").deviceId);
   const record = await store.pushDevices(user.id);
   const gone = record.devices.filter((d) => d.id === deviceId);
   record.devices = record.devices.filter((d) => d.id !== deviceId);
   await store.savePushDevices(user.id, record);
-  const household = user.householdId ? await store.household(user.householdId) : null;
-  await forgetActivities(store, user, household?.members ?? [], gone);
+  // Best effort: these records expire by themselves, and signing out mustn't depend on the groups database.
+  const people = await groups.shared(user.id).catch(() => new Map<string, string[]>());
+  await forgetActivities(store, user, [...people.keys()], gone);
   return json({ ok: true });
 }
 

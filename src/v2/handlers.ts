@@ -1,5 +1,5 @@
 import type { Deps } from "../handlers";
-import { errorResponse, HttpError, json, readJson } from "../http";
+import { errorResponse, HttpError, json, parseJson, readJson } from "../http";
 import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { tripCap, windowMiddle } from "../tripMath";
@@ -7,13 +7,14 @@ import { AppleAuthError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
-import { forgetActivities, logPushSkipped, notifyTrip, recordSent, registerPush, sendTestStart, sentToList, unregisterPush, type SentTo } from "./push";
-import { INVITE_TTL, MAX_MEMBERS, type Household, type User, type V2Store, type V2Trip } from "./store";
+import { endForWatchers, forgetActivities, logPushSkipped, notifyTrip, recordSent, registerPush, sendTestStart, sentToList, unregisterPush, type SentTo } from "./push";
+import { GroupStore, groupsUnavailable, INVITE_TTL, MAX_GROUPS, MAX_MEMBERS, watchersOf, type Group, type Mine, type Shared } from "./groups";
+import type { User, V2Store, V2Trip } from "./store";
 import { ARRIVED_VISIBLE, capOf, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
 
-// v2 API: Sign in with Apple, per-person tokens, households. Every route except sign-in needs
-// `Authorization: Bearer kt2_…` (a session token). The caller's household always comes from their own
-// user record, never from the request body or URL, so no request can reach another household's data.
+// v2 API: Sign in with Apple, per-person tokens, groups. Every route except sign-in needs
+// `Authorization: Bearer kt2_…` (a session token). A group id in a request counts only if the caller is in that group,
+// and a trip reaches only people who share one of its groups with the traveller: both checked in D1 every time.
 
 const MAX_STATUS_TEXT = 40;
 const TOO_MANY_LOOKUPS = "Too many train look-ups. Wait a minute.";
@@ -40,26 +41,38 @@ interface PublicMember {
   displayName: string;
 }
 
-async function publicHousehold(store: V2Store, h: Household | null) {
-  if (!h) return null;
-  const members: PublicMember[] = [];
-  for (const id of h.members) {
-    const u = await store.user(id);
-    if (u) members.push({ id: u.id, displayName: u.displayName });
-  }
-  return { id: h.id, name: h.name, members };
-}
-
 const publicUser = (u: User) => ({ id: u.id, displayName: u.displayName });
 
-async function me(store: V2Store, user: User) {
-  const household = user.householdId ? await store.household(user.householdId) : null;
-  return { user: publicUser(user), household: await publicHousehold(store, household) };
+/**
+ * { user, household, groups }. `groups`: [{ id, name, isMain, members }], in the order the person joined them.
+ * `household` is their original one, for app builds from before groups.
+ */
+async function me(store: V2Store, user: User, mine: Mine) {
+  const ids = [...new Set(mine.groups.flatMap((g) => g.members))];
+  const people = new Map(await Promise.all(ids.map(async (id) => [id, id === user.id ? user : await store.user(id)] as const)));
+  const groups = mine.groups.map(({ members, ...g }) => ({
+    ...g,
+    members: members.flatMap((id): PublicMember[] => { const u = people.get(id); return u ? [publicUser(u)] : []; }),
+  }));
+  const original = groups.find((g) => g.id === mine.original);
+  return { user: publicUser(user), household: original ? { id: original.id, name: original.name, members: original.members } : null, groups };
+}
+
+const groupsOf = (env: Env) => new GroupStore(env.GROUPS);
+
+/** The caller's groups. Someone whose old household hasn't been moved over yet is never treated as having none. */
+async function groupsFor(env: Env, user: User): Promise<Mine> {
+  const mine = await groupsOf(env).mine(user.id);
+  if (!mine.known && user.householdId) {
+    console.error(`not moved to the groups database yet: ${user.id}`);
+    throw groupsUnavailable();
+  }
+  return mine;
 }
 
 // ---- auth
 
-// POST /v2/auth/apple { identityToken, nonce, displayName? } → { token, user, household }
+// POST /v2/auth/apple { identityToken, nonce, displayName? } → { token, user, household, groups }
 export const signInWithApple: V2Handler = async (request, env, deps, store) => {
   if (await limited(env.AUTH_LIMITER, `ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`)) {
     return errorResponse(429, "Too many requests");
@@ -87,13 +100,15 @@ export const signInWithApple: V2Handler = async (request, env, deps, store) => {
     return json({ error: "A new account needs a name.", reason: "nameNeeded" }, 400);
   }
 
+  const mine = user ? await groupsFor(env, user) : { known: false, original: null, groups: [] };
+
   // Claim the nonce last, so a 400 above can be retried with the same token; a used nonce is a replay.
   if (!(await store.claimNonce(identity.nonceHash, identity.exp - now + 120))) {
     return json({ error: "Sign in with Apple failed", reason: "replayed" }, 401);
   }
   if (!user) user = await store.createUser(identity.sub, displayName!, now);
   const token = await store.createSession(user, now);
-  return json({ token, ...(await me(store, user)) });
+  return json({ token, ...(await me(store, user, mine)) });
 };
 
 // POST /v2/auth/signout → { ok } (this device's token only)
@@ -105,97 +120,208 @@ export const signOut: V2Handler = async (request, _env, _deps, store) => {
 
 // ---- me
 
-// GET /v2/me → { user, household }
-export const getMe: V2Handler = async (request, _env, _deps, store) => {
+// GET /v2/me → { user, household, groups }
+export const getMe: V2Handler = async (request, env, _deps, store) => {
   const { user } = await requireUser(request, store);
-  return json(await me(store, user));
+  return json(await me(store, user, await groupsFor(env, user)));
 };
 
-// POST /v2/me { displayName } → { user, household }
-export const updateMe: V2Handler = async (request, _env, _deps, store) => {
+// POST /v2/me { displayName } → as GET /v2/me
+export const updateMe: V2Handler = async (request, env, _deps, store) => {
   const { user } = await requireUser(request, store);
   const body = obj(await readJson(request), "body");
-  user.displayName = parseName(body.displayName, "displayName");
+  const displayName = parseName(body.displayName, "displayName");
+  const mine = await groupsFor(env, user);
+  user.displayName = displayName;
   await store.saveUser(user);
-  return json(await me(store, user));
+  return json(await me(store, user, mine));
 };
 
-// POST /v2/me/delete → { ok }: leaves the household, deletes the trip, push tokens, sessions and account.
-export const deleteMe: V2Handler = async (request, _env, deps, store) => {
+// POST /v2/me/delete → { ok }: leaves every group, deletes the trip, push tokens, sessions and account.
+export const deleteMe: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  await leave(store, user, deps);
+  await groupsFor(env, user);
+  const groups = groupsOf(env);
+  const shared = await groups.shared(user.id);
+  await groups.leaveAll(user.id);
+  await stopSharing(store, deps, user, shared, []);
+  await forgetActivities(store, user, [...shared.keys()], (await store.pushDevices(user.id)).devices);
   await store.deletePushDevices(user.id);
   await store.deleteUser(user);
+  await groups.forget(user.id);
   return json({ ok: true });
 };
 
-// ---- households
+// ---- groups
 
-// POST /v2/households { name } → { user, household }
-export const createHousehold: V2Handler = async (request, _env, deps, store) => {
-  const { user } = await requireUser(request, store);
-  if (user.householdId) return errorResponse(409, "You're already in a household. Leave it first.");
-  const name = parseName(obj(await readJson(request), "body").name, "name");
-  const h = await store.createHousehold(name, user, deps.now());
-  user.householdId = h.id;
-  await store.saveUser(user);
-  return json(await me(store, user));
+// A group id in a request counts only if the caller is in that group: checked in the database, inside the change itself.
+const NOT_IN_GROUP = "You're not in that group.";
+const FULL = `A group can have at most ${MAX_MEMBERS} people.`;
+const TOO_MANY = `You can be in at most ${MAX_GROUPS} groups. Leave one first.`;
+const NOT_VALID = "That invite code isn't valid. Ask for a new one.";
+
+const parseGroupId = (v: unknown, field = "groupId"): string => {
+  if (typeof v !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(v)) bad(`${field} is required`);
+  return v;
 };
 
-// POST /v2/households/invites → { code, expiresAt }: any member can invite.
-export const createInvite: V2Handler = async (request, _env, deps, store) => {
-  const { user } = await requireUser(request, store);
-  const h = user.householdId ? await store.household(user.householdId) : null;
-  if (!h) return errorResponse(409, "Create or join a household first.");
-  if (h.members.length >= MAX_MEMBERS) return errorResponse(409, `A household can have at most ${MAX_MEMBERS} people.`);
+const answerMe = async (store: V2Store, env: Env, user: User) => json(await me(store, user, await groupsFor(env, user)));
+
+async function create(store: V2Store, env: Env, user: User, name: string, original: boolean): Promise<Response> {
+  if ((await groupsOf(env).create(user.id, name, original)) === "tooMany") return errorResponse(409, TOO_MANY);
+  return answerMe(store, env, user);
+}
+
+async function invite(env: Env, deps: Deps, user: User, group: Group | undefined): Promise<Response> {
+  if (!group) return errorResponse(403, NOT_IN_GROUP);
+  if (group.members.length >= MAX_MEMBERS) return errorResponse(409, FULL);
   const code = inviteCode();
-  const expiresAt = deps.now() + INVITE_TTL;
-  await store.saveInvite(code, { householdId: h.id, createdBy: user.id, expiresAt });
-  return json({ code, expiresAt });
+  const now = deps.now();
+  if (!(await groupsOf(env).invite(user.id, group.id, code, now))) return errorResponse(403, NOT_IN_GROUP);
+  return json({ code, expiresAt: now + INVITE_TTL });
+}
+
+async function join(store: V2Store, env: Env, deps: Deps, user: User, raw: unknown, original: boolean): Promise<Response> {
+  if (await limited(env.AUTH_LIMITER, `join:${user.id}`)) return errorResponse(429, "Too many attempts. Wait a minute.");
+  const code = typeof raw === "string" ? normaliseInviteCode(raw) : null;
+  const result = code ? await groupsOf(env).join(user.id, code, deps.now(), original) : "invalid";
+  switch (result) {
+    case "invalid": return errorResponse(404, NOT_VALID);
+    case "already": return errorResponse(409, "You're already in that group.");
+    case "full": return errorResponse(409, FULL);
+    case "tooMany": return errorResponse(409, TOO_MANY);
+    case "joined": return answerMe(store, env, user);
+  }
+}
+
+async function leave(store: V2Store, env: Env, deps: Deps, user: User, groupId: string, newMain?: string): Promise<boolean> {
+  const groups = groupsOf(env);
+  const before = await groups.shared(user.id);
+  if (!(await groups.leave(user.id, groupId, newMain))) return false;
+  const after = new Map([...before].map(([id, theirs]) => [id, theirs.filter((g) => g !== groupId)] as const).filter(([, theirs]) => theirs.length));
+  const mine = after.get(user.id) ?? [];
+  await stopSharing(store, deps, user, before, mine);
+  // The other way round: trips this person could see only through that group go from their own phones.
+  const now = deps.now();
+  await inBackground(deps, (async () => {
+    for (const [id, theirs] of before) {
+      if (id === user.id || !theirs.includes(groupId)) continue;
+      const trip = await currentTrip(store, id, now);
+      if (trip?.status !== "enRoute" || !trip.groupIds.includes(groupId) || trip.groupIds.some((g) => after.get(id)?.includes(g))) continue;
+      const traveller = await store.user(id);
+      if (traveller) await endForWatchers(store, deps.push, [user.id], traveller, trip, now);
+    }
+  })());
+  const lost = [...before.keys()].filter((id) => !after.has(id));
+  await forgetActivities(store, user, lost, (await store.pushDevices(user.id)).devices);
+  return true;
+}
+
+/**
+ * The traveller is now only in `groupIds`: their trip carries on for those it's shared with, and goes from everyone
+ * else's phones. Shared with none of them, it ends. `before`: who they shared groups with until now.
+ */
+async function stopSharing(store: V2Store, deps: Deps, user: User, before: Shared, groupIds: string[]): Promise<void> {
+  const now = deps.now();
+  const trip = await currentTrip(store, user.id, now);
+  if (!trip) return;
+  const left = trip.groupIds.filter((id) => groupIds.includes(id));
+  if (left.length === trip.groupIds.length) return;
+  const watchers = watchersOf(before, user.id, trip.groupIds);
+  if (trip.status === "enRoute" && left.length) await store.narrowTrip(trip, left, Math.max(60, (trip.train ? capOf(trip) : expiresAt(trip)) - now + 3600));
+  else if (!left.length) await store.deleteTrip(user.id, watchers);
+  if (trip.status !== "enRoute") return;
+  const still = watchersOf(before, user.id, left);
+  await inBackground(deps, endForWatchers(store, deps.push, watchers.filter((id) => !still.includes(id)), user, trip, now));
+}
+
+// POST /v2/groups { name } → as GET /v2/me
+export const createGroup: V2Handler = async (request, env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  const name = parseName(obj(await readJson(request), "body").name, "name");
+  await groupsFor(env, user);
+  return create(store, env, user, name, false);
 };
 
-// POST /v2/households/join { code } → { user, household }. Codes are single-use.
+// POST /v2/groups/rename { groupId, name } → as GET /v2/me. Any member can; everyone in it sees the new name.
+export const renameGroup: V2Handler = async (request, env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  const body = obj(await readJson(request), "body");
+  if (!(await groupsOf(env).rename(user.id, parseGroupId(body.groupId), parseName(body.name, "name")))) return errorResponse(403, NOT_IN_GROUP);
+  return answerMe(store, env, user);
+};
+
+// POST /v2/groups/invites { groupId } → { code, expiresAt }: any member can invite. Stops working if they leave.
+export const createInvite: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const groupId = parseGroupId(obj(await readJson(request), "body").groupId);
+  return invite(env, deps, user, (await groupsFor(env, user)).groups.find((g) => g.id === groupId));
+};
+
+// POST /v2/groups/join { code } → as GET /v2/me. Codes are single-use.
+export const joinGroup: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const { code } = obj(await readJson(request), "body");
+  await groupsFor(env, user);
+  return join(store, env, deps, user, code, false);
+};
+
+// POST /v2/groups/leave { groupId, newMainId? } → as GET /v2/me. Leaving the main group with several left needs newMainId.
+export const leaveGroup: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const body = obj(await readJson(request), "body");
+  const groupId = parseGroupId(body.groupId);
+  const newMain = body.newMainId == null ? undefined : parseGroupId(body.newMainId, "newMainId");
+  const { groups } = await groupsFor(env, user);
+  const group = groups.find((g) => g.id === groupId);
+  if (!group) return errorResponse(403, NOT_IN_GROUP);
+  const others = groups.filter((g) => g !== group);
+  if (newMain && !others.some((g) => g.id === newMain)) return errorResponse(403, NOT_IN_GROUP);
+  if (group.isMain && others.length > 1 && !newMain) return errorResponse(409, "Choose which group is your main one first.");
+  if (!(await leave(store, env, deps, user, groupId, group.isMain ? newMain : undefined))) return errorResponse(403, NOT_IN_GROUP);
+  return answerMe(store, env, user);
+};
+
+// POST /v2/groups/main { groupId } → as GET /v2/me
+export const setMainGroup: V2Handler = async (request, env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  if (!(await groupsOf(env).setMain(user.id, parseGroupId(obj(await readJson(request), "body").groupId)))) return errorResponse(403, NOT_IN_GROUP);
+  return answerMe(store, env, user);
+};
+
+// ---- /v2/households…: app builds from before groups. They only ever act on the caller's original household.
+
+const originalOf = (mine: Mine) => mine.groups.find((g) => g.id === mine.original);
+const IN_ONE = "You're already in a household. Leave it first.";
+
+export const createHousehold: V2Handler = async (request, env, _deps, store) => {
+  const { user } = await requireUser(request, store);
+  const name = parseName(obj(await readJson(request), "body").name, "name");
+  if (originalOf(await groupsFor(env, user))) return errorResponse(409, IN_ONE);
+  return create(store, env, user, name, true);
+};
+
+export const inviteToHousehold: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const group = originalOf(await groupsFor(env, user));
+  return group ? invite(env, deps, user, group) : errorResponse(409, "Create or join a household first.");
+};
+
 export const joinHousehold: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  if (await limited(env.AUTH_LIMITER, `join:${user.id}`)) return errorResponse(429, "Too many attempts. Wait a minute.");
-  if (user.householdId) return errorResponse(409, "You're already in a household. Leave it first.");
-  const raw = obj(await readJson(request), "body").code;
-  const code = typeof raw === "string" ? normaliseInviteCode(raw) : null;
-  const NOT_VALID = "That invite code isn't valid. Ask for a new one.";
-  if (!code) return errorResponse(404, NOT_VALID);
-  const invite = await store.invite(code);
-  const h = invite && invite.expiresAt > deps.now() ? await store.household(invite.householdId) : null;
-  if (!h) return errorResponse(404, NOT_VALID);
-  if (h.members.length >= MAX_MEMBERS) return errorResponse(409, `A household can have at most ${MAX_MEMBERS} people.`);
-  await store.deleteInvite(code);
-  if (!h.members.includes(user.id)) h.members.push(user.id);
-  await store.saveHousehold(h);
-  user.householdId = h.id;
-  await store.saveUser(user);
-  return json(await me(store, user));
+  const { code } = obj(await readJson(request), "body");
+  if (originalOf(await groupsFor(env, user))) return errorResponse(409, IN_ONE);
+  return join(store, env, deps, user, code, true);
 };
 
-async function leave(store: V2Store, user: User, deps: Deps): Promise<void> {
-  if (!user.householdId) return;
-  const h = await store.household(user.householdId);
-  const members = h?.members ?? [];
-  const trip = await currentTrip(store, user.householdId, user.id, deps.now());
-  await store.deleteTrip(user.householdId, user.id, members.filter((id) => id !== user.id));
-  if (h) {
-    h.members = h.members.filter((id) => id !== user.id);
-    if (h.members.length) await store.saveHousehold(h);
-    else await store.deleteHousehold(h.id);
-    // The others' Live Activities for this person's trip end at once.
-    if (trip?.status === "enRoute" && h.members.length) {
-      const now = deps.now();
-      await inBackground(deps, notifyTrip(store, deps.push, h, user, { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now }, trip, now));
-    }
-  }
-  // Activities on this person's phones showed the old household's trips: forget them.
-  await forgetActivities(store, user, members, (await store.pushDevices(user.id)).devices);
-  user.householdId = null;
-  await store.saveUser(user);
-}
+export const leaveHousehold: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const group = originalOf(await groupsFor(env, user));
+  if (group) await leave(store, env, deps, user, group.id);
+  return answerMe(store, env, user);
+};
+
+// ---- telling the watchers
 
 /** After the response when the runtime allows (ctx.waitUntil); awaited otherwise (tests). */
 async function inBackground(deps: Deps, task: Promise<unknown>): Promise<void> {
@@ -206,15 +332,16 @@ async function inBackground(deps: Deps, task: Promise<unknown>): Promise<void> {
 
 const pushFailed = (e: unknown): undefined => void console.error("Push failed:", e instanceof Error ? e.name : "unknown");
 
-/** Sends the trip as just saved to the rest of the household's phones, and notes who was sent it. */
-async function tellHousehold(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null): Promise<SentTo[] | undefined> {
-  const h = await store.household(trip.householdId);
-  if (!h) return undefined;
-  if (deps.push) return notifyTrip(store, deps.push, h, user, trip, previous, deps.now());
+/** Who the caller's trip is shared with, checked now. Asked before a trip is saved: if it can't be, nothing changes. */
+const watchersFor = async (env: Env, user: User, groupIds: string[]): Promise<string[]> =>
+  watchersOf(await groupsOf(env).shared(user.id), user.id, groupIds);
+
+/** Sends the trip as just saved to the watchers' phones, and notes who was sent it. */
+async function tellWatchers(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[]): Promise<SentTo[] | undefined> {
+  if (deps.push) return notifyTrip(store, deps.push, watchers, user, trip, previous, deps.now());
   logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
-  const others = h.members.filter((id) => id !== user.id);
-  if (trip.status === "enRoute") return recordSent(store, trip, deps.now(), others.map((id) => [id, "unavailable"]));
-  await store.deleteSentStatuses(h.id, user.id, others);
+  if (trip.status === "enRoute") return recordSent(store, trip, deps.now(), watchers.map((id) => [id, "unavailable"]));
+  await store.deleteSentStatuses(user.id, watchers);
   return undefined;
 }
 
@@ -228,9 +355,9 @@ export const START_WAIT_MS = 12_000;
  * The answer to a POST /v2/trip. A start is sent to the others first, so that the answer can say who was sent it
  * (`trip.sentTo`). If Apple is very slow, that's left out and the sending carries on. Updates are sent after the answer.
  */
-async function answerTrip(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, isStart: boolean): Promise<Response> {
-  const telling = tellHousehold(store, deps, user, trip, previous);
-  const answer = publicTrip(trip, user, deps.now());
+async function answerTrip(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[], isStart: boolean): Promise<Response> {
+  const telling = tellWatchers(store, deps, user, trip, previous, watchers);
+  const answer = { ...publicTrip(trip, user, deps.now()), groupIds: trip.groupIds }; // the traveller's own trip
   if (!isStart) {
     await inBackground(deps, telling);
     return json({ trip: answer });
@@ -244,19 +371,7 @@ async function answerTrip(store: V2Store, deps: Deps, user: User, trip: V2Trip, 
   return json({ trip: { ...answer, ...(sentTo ? { sentTo } : {}) } });
 }
 
-// POST /v2/households/leave → { user, household: null }
-export const leaveHousehold: V2Handler = async (request, _env, deps, store) => {
-  const { user } = await requireUser(request, store);
-  await leave(store, user, deps);
-  return json(await me(store, user));
-};
-
-// ---- trips (household-scoped)
-
-function inHousehold(user: User): string {
-  if (!user.householdId) throw new HttpError(409, "Create or join a household first.");
-  return user.householdId;
-}
+// ---- trips
 
 function parseTime(v: unknown, field: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) bad(`${field} must be a time in Unix seconds`);
@@ -274,10 +389,11 @@ const REPEATED_START = 2 * 60;
  * that has ended is refused (410), so a phone still following an old trip can never bring it back.
  * With neither (app builds from before this rule), it's refused: that's how a trip nobody started got in.
  */
-function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, now: number): number {
+function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, groupIds: string[], now: number): number {
   const underWay = existing?.status === "enRoute" ? existing : null;
   if (body.start === true) {
-    const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode && now - underWay.leftAt < REPEATED_START;
+    const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode &&
+      sameGroups(underWay.groupIds, groupIds) && now - underWay.leftAt < REPEATED_START;
     return repeated ? underWay.leftAt : now;
   }
   const leftAt = parseTime(body.leftAt, "leftAt");
@@ -287,29 +403,78 @@ function departure(body: Record<string, unknown>, existing: V2Trip | null, desti
   throw new HttpError(410, "That trip has ended.");
 }
 
-// POST /v2/trip { destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip } · 410 if that trip has ended,
-//   or with neither start nor leftAt. A start's `trip` also has `sentTo`: who has been sent it.
-//   or, to follow a live train: { destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds? }
+const sameGroups = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+function parseGroupIds(v: unknown): string[] {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_GROUPS) bad(`groupIds must list 1 to ${MAX_GROUPS} groups`);
+  return [...new Set(v.map((id) => parseGroupId(id, "groupIds")))];
+}
+
+const UPDATE_APP = "Please update the app";
+
+/**
+ * The groups a request's trip is for. The app sends `groupIds` with every request, but only a start sets them: after
+ * that the trip keeps its own. A start names only groups the traveller is in, or it's refused, never quietly trimmed.
+ * App builds from before groups (POST /v2/trip) send none: theirs is for the original household and nothing else.
+ */
+function chosenGroups(body: Record<string, unknown>, mine: Mine, old: boolean): string[] {
+  if (old) {
+    const original = originalOf(mine);
+    if (!original) throw new HttpError(410, UPDATE_APP);
+    return [original.id];
+  }
+  const asked = parseGroupIds(body.groupIds);
+  const allowed = asked.filter((id) => mine.groups.some((g) => g.id === id));
+  if (body.start === true && allowed.length < asked.length) throw new HttpError(403, NOT_IN_GROUP);
+  if (!allowed.length) throw new HttpError(410, "That trip has ended."); // left them all: it's shared with nobody
+  return allowed;
+}
+
+// POST /v2/groups/trip { groupIds, destinationName, mode, etaEarly, etaLate, statusText?, start: true | leftAt } → { trip }
+//   410 if that trip has ended. A start's `trip` also has `sentTo`: who has been sent it.
+//   or, to follow a live train: { groupIds, destinationName, mode: "train", train: { serviceId, runDate, fromCrs, toCrs }, lastLegSeconds?, start }
+// POST /v2/trip: the same without groupIds, from app builds from before groups. 410 with neither start nor leftAt.
 // Starts or updates the caller's trip. The phone sends only times (computed with MapKit), never places. For a
 // train it sends no times either: the Worker works them out, now and every minute.
-export const putTrip: V2Handler = async (request, env, deps, store) => {
+const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  const householdId = inHousehold(user);
+  const mine = await groupsFor(env, user);
+  if (old && !mine.groups.length) throw new HttpError(409, "Create or join a household first.");
   const body = obj(await readJson(request), "body");
-  if (body.start !== true && body.leftAt === undefined) throw new HttpError(410, "Please update the app");
+  if (body.start !== true && body.leftAt === undefined) throw new HttpError(410, UPDATE_APP);
   const now = deps.now();
   const destinationName = parseName(body.destinationName, "destinationName");
   const mode = parseMode(body.mode);
+  const asked = chosenGroups(body, mine, old);
+  // Read once the train has been looked up, if there is one, so that it's as fresh as can be.
+  const plan = async () => {
+    const existing = await currentTrip(store, user.id, now);
+    const leftAt = departure(body, existing, destinationName, mode, asked, now);
+    const sameTrip = existing?.status === "enRoute" && existing.leftAt === leftAt ? existing : null;
+    // An update never adds a group, and drops one the traveller has left since, so that rejoining doesn't bring it back.
+    const groupIds = sameTrip ? sameTrip.groupIds.filter((id) => mine.groups.some((g) => g.id === id)) : asked;
+    if (!groupIds.length) throw new HttpError(410, "That trip has ended.");
+    const shared = await groupsOf(env).shared(user.id);
+    const watchers = watchersOf(shared, user.id, groupIds);
+    // A new trip in place of one under way: whoever saw that one but isn't to see this one.
+    const dropped = existing?.status === "enRoute" && !sameTrip
+      ? watchersOf(shared, user.id, existing.groupIds).filter((id) => !watchers.includes(id)) : [];
+    const finish = async (trip: V2Trip) => {
+      if (dropped.length) await inBackground(deps, endForWatchers(store, deps.push, dropped, user, existing!, now));
+      return answerTrip(store, deps, user, trip, existing, watchers, body.start === true || leftAt === now);
+    };
+    return { leftAt, sameTrip, groupIds, finish };
+  };
+
   if (mode === "train" && body.train != null) {
     const train = parseTrainRef(obj(body.train, "train"));
     const lastLeg = parseLastLegSeconds(body.lastLegSeconds);
     if (await limited(env.TRAIN_LIMITER, `train:${user.id}`)) throw new HttpError(429, TOO_MANY_LOOKUPS);
     const service = await fetchService(deps, train);
-    const existing = await currentTrip(store, householdId, user.id, now);
-    const leftAt = departure(body, existing, destinationName, mode, now);
-    const trip = trainTrip(user, householdId, destinationName, train, lastLeg, service, leftAt, now);
+    const { leftAt, groupIds, finish } = await plan();
+    const trip = trainTrip(user, groupIds, destinationName, train, lastLeg, service, leftAt, now);
     await followTrain(store, trip, now);
-    return answerTrip(store, deps, user, trip, existing, body.start === true || leftAt === now);
+    return finish(trip);
   }
   const etaEarly = parseTime(body.etaEarly, "etaEarly");
   const etaLate = parseTime(body.etaLate, "etaLate");
@@ -324,11 +489,9 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
     }
     statusText = body.statusText.trim() || undefined;
   }
-  const existing = await currentTrip(store, householdId, user.id, now);
-  const leftAt = departure(body, existing, destinationName, mode, now);
-  const sameTrip = existing?.status === "enRoute" && existing.leftAt === leftAt ? existing : null;
+  const { leftAt, sameTrip, groupIds, finish } = await plan();
   const trip: V2Trip = {
-    householdId,
+    groupIds,
     travellerId: user.id,
     destinationName,
     mode,
@@ -344,19 +507,20 @@ export const putTrip: V2Handler = async (request, env, deps, store) => {
   // Kept an hour past its hard end, so the cron can tell the others it has ended.
   await store.saveTrip(trip, Math.max(60, expiresAt(trip) - now + 3600));
   await track(store, trip, now);
-  return answerTrip(store, deps, user, trip, existing, body.start === true || leftAt === now);
+  return finish(trip);
 };
+export const putTrip = putTripFrom(false);
+export const putOldTrip = putTripFrom(true);
 
 // POST /v2/trip/extend { leftAt, until } → { ok } · 410 if that trip has ended. "Yes, still going": keeps the trip open
 // until then, or its cap. The window is untouched, so the others see no change.
 export const extendTrip: V2Handler = async (request, _env, deps, store) => {
   const { user } = await requireUser(request, store);
-  const householdId = inHousehold(user);
   const body = obj(await readJson(request), "body");
   const now = deps.now();
   const leftAt = parseTime(body.leftAt, "leftAt");
   const until = parseTime(body.until, "until");
-  const trip = await currentTrip(store, householdId, user.id, now);
+  const trip = await currentTrip(store, user.id, now);
   if (trip?.status !== "enRoute" || trip.leftAt !== leftAt) throw new HttpError(410, "That trip has ended.");
   // Never shortens it.
   const extended: V2Trip = { ...trip, extendedUntil: Math.min(capOf(trip), Math.max(until, trip.extendedUntil ?? 0)) };
@@ -365,30 +529,49 @@ export const extendTrip: V2Handler = async (request, _env, deps, store) => {
   return json({ ok: true });
 };
 
-// POST /v2/trip/cancel → { ok }. The others see "Cancelled" for 10 minutes, then the trip is gone.
-export const cancelTrip: V2Handler = async (request, _env, deps, store) => {
-  const { user } = await requireUser(request, store);
-  const householdId = inHousehold(user);
-  const now = deps.now();
-  const trip = await currentTrip(store, householdId, user.id, now);
-  if (trip?.status === "enRoute") {
-    const cancelled: V2Trip = { ...trip, status: "cancelled", cancelledAt: now, updatedAt: now };
-    await store.saveTrip(cancelled, ARRIVED_VISIBLE + 60);
-    await inBackground(deps, tellHousehold(store, deps, user, cancelled, trip));
+/**
+ * The trip a "cancel" or "arrived" is for: the one under way, if it's the one the app names (`leftAt`; app builds from
+ * before groups name none). Null: that trip is over, so there's nothing to do. 503: a trip this new may not have reached
+ * this KV location yet, so the app should try again.
+ */
+async function tripToFinish(request: Request, store: V2Store, user: User, now: number): Promise<V2Trip | null> {
+  const text = await request.text();
+  const body = text ? obj(parseJson(text), "body") : {};
+  const trip = await currentTrip(store, user.id, now);
+  if (body.leftAt !== undefined) {
+    const leftAt = parseTime(body.leftAt, "leftAt");
+    if (trip?.leftAt !== leftAt) {
+      if ((!trip || trip.leftAt < leftAt) && leftAt <= now && now - leftAt < KV_LAG) throw new HttpError(503, "Try again in a moment.");
+      return null;
+    }
   }
+  return trip?.status === "enRoute" ? trip : null;
+}
+
+/** The watchers are checked before the end is saved: if that fails nothing changes, and the app tries again. */
+async function finishTrip(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, end: Partial<V2Trip>): Promise<void> {
+  const watchers = await watchersFor(env, user, trip.groupIds);
+  const ended: V2Trip = { ...trip, ...end };
+  await store.saveTrip(ended, ARRIVED_VISIBLE + 60);
+  await inBackground(deps, tellWatchers(store, deps, user, ended, trip, watchers));
+}
+
+// POST /v2/trip/cancel { leftAt? } → { ok }. The others see "Cancelled" for 10 minutes, then the trip is gone.
+export const cancelTrip: V2Handler = async (request, env, deps, store) => {
+  const { user } = await requireUser(request, store);
+  const now = deps.now();
+  const trip = await tripToFinish(request, store, user, now);
+  if (trip) await finishTrip(store, env, deps, user, trip, { status: "cancelled", cancelledAt: now, updatedAt: now });
   return json({ ok: true });
 };
 
-// POST /v2/trip/arrived → { ok }
-export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
+// POST /v2/trip/arrived { leftAt? } → { ok } · 404 if that trip isn't under way
+export const arrivedTrip: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  const householdId = inHousehold(user);
   const now = deps.now();
-  const trip = await currentTrip(store, householdId, user.id, now);
-  if (!trip || trip.status !== "enRoute") return errorResponse(404, "No trip to finish");
-  const arrived: V2Trip = { ...trip, status: "arrived", arrivedAt: now, updatedAt: now };
-  await store.saveTrip(arrived, ARRIVED_VISIBLE + 60);
-  await inBackground(deps, tellHousehold(store, deps, user, arrived, trip));
+  const trip = await tripToFinish(request, store, user, now);
+  if (!trip) return errorResponse(404, "No trip to finish");
+  await finishTrip(store, env, deps, user, trip, { status: "arrived", arrivedAt: now, updatedAt: now });
   return json({ ok: true });
 };
 
@@ -396,9 +579,8 @@ export const arrivedTrip: V2Handler = async (request, _env, deps, store) => {
  * Who has been sent the caller's own trip: [{ id, sent, reason? }]. Someone not in it: not known yet. Someone with no
  * status and no phone (they joined mid-trip, say) can't be sent anything, so that's said at once, and not saved.
  */
-async function sentTo(store: V2Store, trip: V2Trip, members: string[]): Promise<SentTo[] | undefined> {
+async function sentTo(store: V2Store, trip: V2Trip, others: string[]): Promise<SentTo[] | undefined> {
   if (trip.status !== "enRoute") return undefined;
-  const others = members.filter((id) => id !== trip.travellerId);
   const known = await store.sentStatuses(trip, others);
   await Promise.all(others.filter((id) => !known.has(id)).map(async (id) => {
     if (!(await store.pushDevices(id)).devices.length) known.set(id, "noDevice");
@@ -407,23 +589,28 @@ async function sentTo(store: V2Store, trip: V2Trip, members: string[]): Promise<
   return list.length ? list : undefined;
 }
 
-// GET /v2/trips → { now, trips }: trips under way in the caller's household (theirs included, marked `mine`, with `sentTo`).
-export const listTrips: V2Handler = async (request, _env, deps, store) => {
+// GET /v2/trips → { now, trips }: the caller's own trip (`mine`, with `groupIds` and `sentTo`), and those shared with a
+// group they're in. Those say nothing about groups. 503, not an empty list, if membership can't be checked.
+export const listTrips: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  const householdId = inHousehold(user);
-  const h = await store.household(householdId);
+  if (!(await groupsFor(env, user)).groups.length) throw new HttpError(409, "Create or join a group first.");
+  const shared = await groupsOf(env).shared(user.id);
   const now = deps.now();
   const active = await store.activeTrips();
   const trips = [];
-  for (const memberId of h?.members ?? []) {
-    const trip = await currentTrip(store, householdId, memberId, now);
+  for (const [memberId, common] of shared) {
+    const trip = await currentTrip(store, memberId, now);
     if (!trip || isGone(trip, now)) continue;
-    const traveller = memberId === user.id ? user : await store.user(memberId);
+    const mine = memberId === user.id;
+    if (!mine && !trip.groupIds.some((id) => common.includes(id))) continue;
+    const traveller = mine ? user : await store.user(memberId);
     // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
     if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip, now);
     if (!traveller) continue;
-    const mine = memberId === user.id;
-    trips.push({ ...publicTrip(trip, traveller, now), mine, ...(mine ? { sentTo: await sentTo(store, trip, h!.members) } : {}) });
+    trips.push({
+      ...publicTrip(trip, traveller, now), mine,
+      ...(mine ? { groupIds: trip.groupIds, sentTo: await sentTo(store, trip, watchersOf(shared, user.id, trip.groupIds)) } : {}),
+    });
   }
   return json({ now, trips }, 200, { "cache-control": "no-store" });
 };
@@ -442,24 +629,27 @@ const trainLookUp = (answer: (url: URL, deps: Deps, store: V2Store) => Promise<R
 export const startReplay: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
   if (!replayEnabled(env)) return errorResponse(404, "Train replay is off on this server.");
-  const householdId = inHousehold(user);
+  const mine = await groupsFor(env, user);
   const { scenario } = obj(await readJson(request), "body");
   if (typeof scenario !== "string" || !Object.hasOwn(REPLAYS, scenario)) bad(`scenario must be one of ${Object.keys(REPLAYS).join(", ")}`);
   const now = deps.now();
-  const existing = await currentTrip(store, householdId, user.id, now);
+  const existing = await currentTrip(store, user.id, now);
   if (existing?.status === "enRoute") throw new HttpError(409, "Finish your trip first.");
+  const groupIds = mine.groups.filter((g) => g.isMain).map((g) => g.id); // testing: always the main group
+  if (!groupIds.length) throw new HttpError(409, "Create or join a group first.");
+  const watchers = await watchersFor(env, user, groupIds);
   const train = replayTrain(scenario, now);
-  const trip = trainTrip(user, householdId, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
+  const trip = trainTrip(user, groupIds, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
   await followTrain(store, trip, now);
-  return answerTrip(store, deps, user, trip, existing, true);
+  return answerTrip(store, deps, user, trip, existing, watchers, true);
 };
 
 // ---- Live Activity push tokens
 
 // POST /v2/push/register: see push.ts
-export const pushRegister: V2Handler = async (request, _env, deps, store) => {
+export const pushRegister: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
-  return registerPush(user, store, deps.push, request, deps.now());
+  return registerPush(user, store, groupsOf(env), deps.push, request, deps.now());
 };
 
 // POST /v2/push/test → a push-to-start to the caller's own phones (see push.ts). Rate-limited like sign-in.
@@ -475,9 +665,9 @@ export const pushTest: V2Handler = async (request, env, deps, store) => {
 };
 
 // POST /v2/push/unregister { deviceId }
-export const pushUnregister: V2Handler = async (request, _env, _deps, store) => {
+export const pushUnregister: V2Handler = async (request, env, _deps, store) => {
   const { user } = await requireUser(request, store);
-  return unregisterPush(user, store, request);
+  return unregisterPush(user, store, groupsOf(env), request);
 };
 
 export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
@@ -485,11 +675,19 @@ export const v2Routes: Record<string, Partial<Record<string, V2Handler>>> = {
   "/v2/auth/signout": { POST: signOut },
   "/v2/me": { GET: getMe, POST: updateMe },
   "/v2/me/delete": { POST: deleteMe },
+  "/v2/groups": { POST: createGroup },
+  "/v2/groups/rename": { POST: renameGroup },
+  "/v2/groups/invites": { POST: createInvite },
+  "/v2/groups/join": { POST: joinGroup },
+  "/v2/groups/leave": { POST: leaveGroup },
+  "/v2/groups/main": { POST: setMainGroup },
+  "/v2/groups/trip": { POST: putTrip },
+  // App builds from before groups: these four and /v2/trip go once every phone is updated (see the roadmap).
   "/v2/households": { POST: createHousehold },
-  "/v2/households/invites": { POST: createInvite },
+  "/v2/households/invites": { POST: inviteToHousehold },
   "/v2/households/join": { POST: joinHousehold },
   "/v2/households/leave": { POST: leaveHousehold },
-  "/v2/trip": { POST: putTrip },
+  "/v2/trip": { POST: putOldTrip },
   "/v2/trip/extend": { POST: extendTrip },
   "/v2/trip/cancel": { POST: cancelTrip },
   "/v2/trip/arrived": { POST: arrivedTrip },

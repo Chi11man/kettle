@@ -1,6 +1,7 @@
 import type { Deps } from "../handlers";
 import { RttError } from "../rtt";
 import type { Env } from "../types";
+import { GroupStore, watchersOf } from "./groups";
 import { logPushSkipped, notifyTrip } from "./push";
 import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
 import { V2Store, withLive, type ActiveEntry, type V2TrainState, type V2Trip } from "./store";
@@ -23,7 +24,8 @@ interface Followed {
  * Every minute: follows each v2 train trip, with one request per *service* however many people are on it or
  * watching. Other trips are kept fresh by the phone, so they're only checked for lateness. Any trip past the end of
  * its window with no arrival gets one "Running late" update, and no more unless the window changes. Any trip past its
- * hard end is ended on the others' phones, silently. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
+ * hard end is ended on the others' phones, silently. If the groups database can't be reached, nothing is saved or sent,
+ * so the next minute tries again. `replaysOnly`: the extra polls between minutes that keep a replay moving; they make no requests.
  */
 export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
   const now = deps.now();
@@ -33,15 +35,15 @@ export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Pr
   const services = new Map<string, Followed[]>();
   const underWay = new Set<Followed>();
   for (const entry of tracked) {
-    const trip = await store.trip(entry.householdId, entry.userId);
+    const trip = await store.trip(entry.userId);
     if (!trip || trip.status !== "enRoute") continue;
     if (!trip.train) {
-      if (isGone(trip, now)) await announceEnd(store, deps, entry, trip, now);
-      else if (pastWindow(trip, now)) await announceLate(store, deps, entry, trip);
+      if (isGone(trip, now)) await announceEnd(env, store, deps, entry, trip, now);
+      else if (pastWindow(trip, now)) await announceLate(env, store, deps, entry, trip);
       continue;
     }
     if (isGone(trip, now)) {
-      await update(store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: TIMED_OUT, cancelledAt: now, updatedAt: now });
+      await update(env, store, deps, { entry, trip }, { status: "cancelled", etaEarly: null, etaLate: null, endText: TIMED_OUT, cancelledAt: now, updatedAt: now });
       continue;
     }
     const followed = { entry, trip };
@@ -69,13 +71,13 @@ export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Pr
       const live = rideState(progress, f.trip.lastLegSeconds ?? 0, now, replay ? replayClock(replay, now) : now);
       if (!rideChanged(f.trip, live)) continue;
       underWay.delete(f);
-      await update(store, deps, f, live);
+      await update(env, store, deps, f, live);
     }
   }
 
   // The rest have no news. That includes trips on the final leg, and trains Realtime Trains couldn't tell us about.
   for (const f of underWay) {
-    if (pastWindow(f.trip, now) && f.trip.lateToldFor !== f.trip.etaLate) await update(store, deps, f, { ...liveFields(f.trip), updatedAt: now });
+    if (pastWindow(f.trip, now) && f.trip.lateToldFor !== f.trip.etaLate) await update(env, store, deps, f, { ...liveFields(f.trip), updatedAt: now });
   }
 }
 
@@ -97,18 +99,19 @@ function thisMinutesTurn(services: Followed[][], now: number): Followed[][] {
 type Live = Omit<V2TrainState, "leftAt" | "serviceId" | "runDate" | "toCrs">;
 
 /** Saves the live state, then tells the others' phones. One trip's failure doesn't stop the rest. */
-async function update(store: V2Store, deps: Deps, { entry, trip }: Followed, change: Live): Promise<void> {
+async function update(env: Env, store: V2Store, deps: Deps, { entry, trip }: Followed, change: Live): Promise<void> {
   try {
+    const watchers = await watching(env, trip);
     const late = change.status === "enRoute" && pastWindow({ train: trip.train, etaLate: change.etaLate }, deps.now());
     const live: Live = late ? { ...change, lateToldFor: change.etaLate! } : change;
     const { serviceId, runDate, toCrs } = trip.train!;
-    await store.saveTrainState(entry.householdId, entry.userId, { ...live, leftAt: trip.leftAt, serviceId, runDate, toCrs });
+    await store.saveTrainState(entry.userId, { ...live, leftAt: trip.leftAt, serviceId, runDate, toCrs });
     // Read again, so a trip the traveller cancelled or restarted in the meantime isn't pushed as under way.
-    const latest = await store.trip(entry.householdId, entry.userId);
+    const latest = await store.trip(entry.userId);
     if (!latest || latest.leftAt !== trip.leftAt || (latest.status !== "enRoute" && latest.status !== live.status)) return;
     const after = withLive(trip, live);
     console.log(`train ${serviceId}: ${after.status}, ${after.endText ?? after.statusText ?? "arrived"}`);
-    await tell(store, deps, entry, after, trip);
+    await tell(store, deps, watchers, after, trip);
   } catch (e) {
     console.error("Train update failed:", e instanceof Error ? e.name : "unknown");
   }
@@ -118,38 +121,43 @@ async function update(store: V2Store, deps: Deps, { entry, trip }: Followed, cha
  * A drive, walk or transit trip has passed its window with no arrival: says so, once per window. The marker is kept
  * beside the trip, not in it, so this can't undo an update or a cancel that the phone sends meanwhile.
  */
-async function announceLate(store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip): Promise<void> {
+async function announceLate(env: Env, store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip): Promise<void> {
   try {
-    const { householdId, userId } = entry;
-    if ((await store.announcedLate(householdId, userId)) === trip.etaLate) return;
-    await store.saveAnnouncedLate(householdId, userId, trip.etaLate!, capOf(trip) - deps.now());
-    const latest = await store.trip(householdId, userId);
+    const { userId } = entry;
+    if ((await store.announcedLate(userId)) === trip.etaLate) return;
+    const watchers = await watching(env, trip);
+    await store.saveAnnouncedLate(userId, trip.etaLate!, capOf(trip) - deps.now());
+    const latest = await store.trip(userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt || latest.etaLate !== trip.etaLate) return;
     console.log(`trip (leftAt ${trip.leftAt}): past its window, running late`);
-    await tell(store, deps, entry, { ...trip, lateToldFor: trip.etaLate! }, trip);
+    await tell(store, deps, watchers, { ...trip, lateToldFor: trip.etaLate! }, trip);
   } catch (e) {
     console.error("Late update failed:", e instanceof Error ? e.name : "unknown");
   }
 }
 
 /** A drive, walk or transit trip nobody ended has reached its hard end: takes it off the others' phones, once. */
-async function announceEnd(store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip, now: number): Promise<void> {
+async function announceEnd(env: Env, store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip, now: number): Promise<void> {
   try {
-    const { householdId, userId } = entry;
-    if ((await store.announcedEnd(householdId, userId)) === trip.leftAt) return;
-    await store.saveAnnouncedEnd(householdId, userId, trip.leftAt);
-    const latest = await store.trip(householdId, userId);
+    const { userId } = entry;
+    if ((await store.announcedEnd(userId)) === trip.leftAt) return;
+    const watchers = await watching(env, trip);
+    await store.saveAnnouncedEnd(userId, trip.leftAt);
+    const latest = await store.trip(userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt) return; // ended, or a new trip, meanwhile
     console.log(`trip (leftAt ${trip.leftAt}): expired, ended`);
-    await tell(store, deps, entry, { ...endedIfExpired(trip, now), updatedAt: now }, trip);
+    await tell(store, deps, watchers, { ...endedIfExpired(trip, now), updatedAt: now }, trip);
   } catch (e) {
     console.error("Expiry update failed:", e instanceof Error ? e.name : "unknown");
   }
 }
 
-async function tell(store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip, previous: V2Trip): Promise<void> {
+/** Who the trip is shared with, as of now. Throws if that can't be checked. */
+const watching = async (env: Env, trip: V2Trip): Promise<string[]> =>
+  watchersOf(await new GroupStore(env.GROUPS).shared(trip.travellerId), trip.travellerId, trip.groupIds);
+
+async function tell(store: V2Store, deps: Deps, watchers: string[], trip: V2Trip, previous: V2Trip): Promise<void> {
   if (!deps.push) return logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
-  const [household, traveller] = await Promise.all([store.household(entry.householdId), store.user(entry.userId)]);
-  if (!household || !traveller || !household.members.includes(traveller.id)) return;
-  await notifyTrip(store, deps.push, household, traveller, trip, previous, deps.now(), false);
+  const traveller = await store.user(trip.travellerId);
+  if (traveller) await notifyTrip(store, deps.push, watchers, traveller, trip, previous, deps.now(), false);
 }
