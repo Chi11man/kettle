@@ -14,7 +14,13 @@ It's on TestFlight for one household (examples use **Alex** and **Sam**), and he
 - If the code and a document disagree, the code is right: say so, and fix the document.
 
 **Privacy**
-- **Coordinates never leave the phone, and the Worker stores the minimum data needed: names, times and tokens.** Any change that would send or store more needs the user's explicit approval first. Ask before storing anything new on the Worker. What it holds today: `src/v2/store.ts` (KV) and `migrations/` (D1).
+- **Coordinates never leave the phone, and the Worker stores the minimum data needed.** Any change that would send or store more needs the user's explicit approval first: **ask before storing anything new on the Worker.** For the iPhone app it stores only this (KV: `src/v2/store.ts`; D1: `migrations/`):
+  - **Person:** a random id, display name, when the account was made, and hashes of their Apple user id and session tokens (with when each session began).
+  - **Current trip:** destination name, mode, status and status line, the ids of the groups it's shared with, and its times (departure, window, last update, arrival or end, hard-end cap and extension). For a train, also what's listed under Trains.
+  - **Phones:** a random device id, which Apple push server it uses, its push-to-start token and when it last registered; for each Live Activity, its push token, whose trip it shows, and when that trip and the activity started.
+  - **Sending:** for each watcher, whether they were sent the trip, or why not.
+  - **Housekeeping:** the ids of people with a trip under way, with an expiry; which late window or ended trip has been announced; hashes of used sign-in nonces.
+  - **Groups (D1):** each group's id, name and creator; who is in it, in joining order; each person's main group; unused invite codes, with who made them and when they expire. Until roadmap item (c), also each person's original household id, and in KV the old household records.
 - Never log coordinates, and never return them from any endpoint. No request bodies in logs.
 - Location is used only during a trip, or for one fix when someone saves a place as their current location.
 - **Trips start only when someone chooses to start one.** No automatic starts. Every trip has a hard end, and one that's over can't be resumed.
@@ -47,6 +53,7 @@ All train rules are here; how trains work is in `NATIVE_APP_SPEC.md` → Trains.
 - Live data is **Realtime Trains** (`https://data.rtt.io`, `RTT_TOKEN` secret, Worker only). **Read realtimetrains.github.io/api-specification before writing RTT code.** The old api.rtt.io is retired. Limits: 30 requests a minute, 750 an hour.
 - **Its data is for personal use only: a public release needs a commercial licence**, or another feed.
 - The cron makes one request per service, writes live data beside the trip and never into it, and never starts a Live Activity.
+- Stored for a train trip: the service id and date, the two stations, the last leg's length, and the live state (lateness, arrival platform, whether the train is in, why it ended early). Not about anyone: the station list, and when Realtime Trains asked us to pause.
 - Replay mode (`trainReplay` in `config.local.json`, off by default) plays `fixtures/rtt`.
 
 ## Tests
