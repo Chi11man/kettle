@@ -7,6 +7,9 @@ struct StartTripView: View {
     @Environment(Places.self) private var places
     @Environment(Session.self) private var session
     @State private var destination: Destination?
+    /// What was searched for, in Apple Maps' words, and what the others will be told instead.
+    @State private var searched = ""
+    @State private var sharedName = ""
     /// The saved place `destination` came from. nil: it was searched for.
     @State private var chosenPlace: SavedPlace.ID?
     @State private var modeChoice = ModeChoice()
@@ -32,6 +35,9 @@ struct StartTripView: View {
     private var savedPlace: SavedPlace.ID? {
         mode == .train ? (finalLegOn ? finalLegPlace?.id : nil) : chosenPlace
     }
+
+    /// Going somewhere that isn't a saved place, so the traveller says what the others are told.
+    private var isSearched: Bool { mode != .train && destination != nil && chosenPlace == nil }
 
     private var groupId: String? {
         guard let me, let choices = choices ?? (sharing.picked == nil ? nil : SharingChoices()) else { return nil }
@@ -77,14 +83,15 @@ struct StartTripView: View {
                     }
                     NavigationLink {
                         AddressSearchView(title: "Where to?") { result in
-                            guard let name = DisplayName.shortened(result.name) else { return }
-                            destination = Destination(name: name, coordinate: result.coordinate)
+                            searched = result.name.isEmpty ? result.address : result.name
+                            sharedName = SharedName.suggestion(for: result.parts)
+                            destination = Destination(name: sharedName, coordinate: result.coordinate)
                             chosenPlace = nil
                         }
                     } label: {
-                        if let destination, chosenPlace == nil {
+                        if isSearched {
                             HStack {
-                                Label(destination.name, systemImage: "mappin")
+                                Label(searched, systemImage: "mappin")
                                 Spacer()
                                 Image(systemName: "checkmark")
                             }
@@ -96,6 +103,13 @@ struct StartTripView: View {
                 }
 
                 Section {
+                    if isSearched {
+                        LabeledContent("They'll see:") {
+                            TextField(SharedName.fallback, text: $sharedName)
+                                .multilineTextAlignment(.trailing)
+                                .autocorrectionDisabled()
+                        }
+                    }
                     NavigationLink {
                         if let me { SharingView(me: me, current: { groupId }, selection: $sharing) }
                     } label: {
@@ -111,11 +125,13 @@ struct StartTripView: View {
                             Task { await trips.start(train: choice, sharingWith: [group]) }
                             return
                         }
-                        guard let destination else { return }
+                        guard var destination else { return }
+                        if isSearched { destination.name = SharedName.toSend(sharedName) } // only that text is sent
+                        let going = destination
                         let chosenMode = mode
                         rememberSharing()
                         dismiss()
-                        Task { await trips.start(to: destination, mode: chosenMode, sharingWith: [group]) }
+                        Task { await trips.start(to: going, mode: chosenMode, sharingWith: [group]) }
                     } label: {
                         Text("Go").frame(maxWidth: .infinity).font(.headline)
                     }

@@ -64,6 +64,14 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **Never a later trip:** tap **End trip** offline and leave the phone offline. Sign in with the same Apple ID on a second phone, and start a new trip there. Put the first phone back online with the app open: the old trip goes from it, and the new trip carries on.
 - [ ] **Expired:** tap **End trip** offline and leave it offline until 45 minutes after the window. The trip says it has ended. Go online and start a new trip: it isn't ended.
 
+## What the others are told about a searched place
+
+- [ ] **Go somewhere** → **Search for an address** → a home address with its number. **They'll see:** beside **Go** has the street only: no number, no postcode.
+- [ ] Search for a postcode alone: it has a street or area, or **Destination**, never the postcode.
+- [ ] Search for a shop or station: it has its name.
+- [ ] Change the name, tap **Go**: the watcher's Live Activity and **On the way** show exactly what you typed.
+- [ ] A saved place has no **They'll see:** row, and goes by its own name.
+
 ## What to send back
 
 For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: how often the ETA is recalculated and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.

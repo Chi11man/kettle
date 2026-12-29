@@ -117,7 +117,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
-**M6.3 Share into the app:** not started. First, a pasted Google Maps or Apple Maps link. A share extension only if the user asks for it.
+**M6.3 Share into the app:** not started. First, a pasted Google Maps or Apple Maps link, with the same **They'll see:** name as a searched address (`SharedName`). A share extension only if the user asks for it.
 
 **Next, in this order**
 

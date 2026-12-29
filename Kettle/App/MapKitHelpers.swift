@@ -39,6 +39,8 @@ struct PlaceResult: Hashable, Sendable {
     let name: String
     let address: String
     let coordinate: Coordinate
+    /// For suggesting what the others are told. nil: nothing's known but the point.
+    var parts: PlaceParts?
 
     /// Whether `name` is a name ("Waitrose") rather than the address's first line, or nothing.
     var isNamed: Bool { !name.isEmpty && !address.hasPrefix(name) }
@@ -47,7 +49,10 @@ struct PlaceResult: Hashable, Sendable {
 extension PlaceResult {
     /// `title`: what the person tapped, for when Apple Maps gives no name.
     init(_ item: MKMapItem, title: String) {
-        self.init(name: item.name ?? title, address: item.placemark.title ?? title,
-                  coordinate: Coordinate(item.placemark.coordinate))
+        let mark = item.placemark
+        self.init(name: item.name ?? title, address: mark.title ?? title, coordinate: Coordinate(mark.coordinate),
+                  parts: PlaceParts(business: item.pointOfInterestCategory == nil ? nil : item.name,
+                                    street: mark.thoroughfare, houseNumber: mark.subThoroughfare,
+                                    area: mark.subLocality ?? mark.locality, postcode: mark.postalCode))
     }
 }
