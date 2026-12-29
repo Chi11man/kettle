@@ -22,7 +22,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] `npx wrangler tail` shows **`push register: start token …abcd, production, device xxxxxxxx`** once per phone.
 - [ ] Show the testing tools: tap **Signed in with Apple as…** under Account five times. Then Testing → **Send me a test Live Activity**. The alert says *accepted by Apple* for each of your phones; lock the phone and a **Test** Live Activity appears within seconds (it goes by itself after 10 minutes). A *503 … missing APNS_KEY_P8* means the Worker can't push at all (Before you start).
 - [ ] `wrangler tail` lines to look for, on every trip change:
-  - `push decision: trip enRoute (leftAt …): 1 other member(s), 1 device(s), 1 start token(s)`
+  - `push decision: trip enRoute (leftAt …): 1 watcher(s), 1 device(s), 1 start token(s)`
   - `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…` (a refusal shows Apple's reason, e.g. `400 BadDeviceToken`)
   - `push skipped (…): APNs isn't configured on the Worker; missing …` means no secret, nothing sent.
 
@@ -31,7 +31,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] Watcher: lock the phone and put it down. Don't open Two Sugars.
 - [ ] Traveller: **Go somewhere** → a place 5–10 minutes' walk away → **Walk** → **Go**.
 - [ ] Watcher, within a few seconds: an alert, **"\<name\>'s heading to \<place\>"** (or **"…heading home"**) with the window, and a Live Activity on the Lock Screen:
-  - [ ] **Left**: a mint ring with the minutes left until the window starts inside it (e.g. `7m`), barely filled.
+  - [ ] **Left**: a mint ring with the minutes left until the middle of the window inside it (e.g. `7m`), barely filled.
   - [ ] **Right**: **\<name\> · \<place\>**, the window in large type (`18:12–18:16`), and **On the way**.
   - [ ] **Bottom**: the mint road bar. Deep teal ground, white text.
 - [ ] Watcher, unlocked, on the Home Screen (iPhones with a Dynamic Island):
@@ -39,8 +39,8 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
   - [ ] **Long-press** it, for the expanded view: the ring, **\<name\> · \<place\>**, the big window, a mode icon, the status and the road bar.
   - [ ] With another app's Live Activity running too (a timer from Clock, say), the **minimal** view: just the ring, with the minutes.
 - [ ] Over the walk, without any update arriving, the ring and the bar fill a little more each time you look. They're full at the middle of the window.
-- [ ] **The minutes count down by themselves**, `3m`, `2m`, `1m`, changing on the clock's minute with no `APNs update` line in between, on the Lock Screen and in the Dynamic Island. Then **Now** at the window's start. (If it stops at a number, or says `0m` instead of **Now**, note which.)
-- [ ] The traveller's own phone shows **no** Live Activity for their own trip.
+- [ ] **The minutes count down by themselves**, `3m`, `2m`, `1m`, changing on the clock's minute with no `APNs update` line in between, on the Lock Screen and in the Dynamic Island. Then **Now** at the middle of the window. (If it stops at a number, or says `0m` instead of **Now**, note which.)
+- [ ] The traveller's own phone shows its own Live Activity: **You · \<place\>**, the window, **Sent to \<name\>**, **I've arrived** and **End trip**. The app runs it, so it adds no `APNs` lines. (A train with no last leg has none.)
 
 ## 2. Updates
 
@@ -75,7 +75,7 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 
 ## 6. Both travelling, and other places
 
-- [ ] Both phones start trips at once: each shows a Live Activity for the **other's** trip only.
+- [ ] Both phones start trips at once: each shows two Live Activities, the **other's** trip and its own (**You · \<place\>**, with the buttons).
 - [ ] **StandBy** (watcher on charge, on its side, locked): the Live Activity shows large, readable.
 - [ ] **Apple Watch** (if paired with the watcher): the Smart Stack shows a small ring with **\<name\> · \<place\>** and the window.
 

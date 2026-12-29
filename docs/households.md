@@ -1,6 +1,6 @@
 # Groups (v2 API)
 
-The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`, v2 decisions): **Sign in with Apple**, a **per-person token** for each device, and **groups** (called households until 28 Dec 2026) that people join with an invite code. A trip reaches only the groups its traveller picks. The v1 endpoints (`/trip`, `/status`, `/owntracks`, `/places`, `/go`…) are unchanged and keep working with the household token until the native app replaces them.
+The v2 API is for the native iOS app (`NATIVE_APP_SPEC.md`): **Sign in with Apple**, a **per-person token** for each device, and **groups** (called households until 28 Dec 2026) that people join with an invite code. A trip reaches only the groups its traveller picks. The v1 endpoints (`/trip`, `/status`, `/owntracks`, `/places`, `/go`…) are unchanged and keep working with the household token until the native app replaces them.
 
 ## How it works
 
@@ -192,7 +192,7 @@ The plan, in order:
 4. **Cut over trips.** v1 and v2 trips are separate: a trip shows only to whoever uses the same version. Switch both phones to the app together, at a moment when nobody's travelling (`GET /status` shows `"trips": []`). From then on, start trips only in the app.
 5. **Retire v1** after a week or so of the app working:
    - remove the Kettle web app from the Home Screens; delete OwnTracks (retired in v2) and any Scriptable widget (the Live Activity replaces it)
-   - set `"statusPublic": false` (v2 decision 3) and redeploy
+   - set `"statusPublic": false` ([v1.md](v1.md) → Who can read `/status`) and redeploy
    - remove the v1 routes and the `TRAVELLERS` setting; delete the KV keys `places` and any `trip:*`; delete the `HOUSEHOLD_TOKEN` secret
 
 If the overlap in step 4 has to last longer, a small bridge could be added then: a one-time claim that links each v1 traveller id to a household member, so `GET /v2/trips` also shows v1 trips. It isn't built, because a same-day cut-over doesn't need it.

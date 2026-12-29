@@ -70,7 +70,7 @@ jq -r '.[] | "  • \(.label)"' <<<"$TRAINS"
 FIRST=$(jq -c '.[0] | {serviceId, runDate, fromCrs, toCrs}' <<<"$TRAINS")
 echo
 echo "Starting a test trip for $WHO_NAME on: $(jq -r '.[0].label' <<<"$TRAINS")"
-# Destination: the example point from CLAUDE.md (Reading area). The last leg is estimated from the station to here.
+# Destination: an example point in the Reading area. The last leg is estimated from the station to here.
 R=$(authed POST /trip "{\"traveller\":\"$WHO\",\"destinationName\":\"Train test\",\"destination\":{\"lat\":51.46,\"lon\":-0.97},\"mode\":\"train\",\"travelSeconds\":3600,\"train\":$FIRST,\"lastLegMode\":\"walk\"}")
 echo "  $(jq -r '.message // .error' <<<"$R")"
 
