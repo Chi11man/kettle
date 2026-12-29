@@ -2,7 +2,7 @@
 # Live checks for the v2 (groups) API against a deployed Worker. Read-only: it creates nothing.
 # Usage: scripts/live-v2-test.sh https://kettle.<your-subdomain>.workers.dev
 # A real sign-in needs an identity token from the iOS app, so this checks everything up to that point:
-# v1 still answers, v2 refuses missing/forged credentials, the Worker reaches Apple's key server,
+# v1 still answers and its /status is private, v2 refuses missing/forged credentials, the Worker reaches Apple's key server,
 # and sign-in attempts are rate-limited.
 set -euo pipefail
 URL="${1:-}"; URL="${URL%/}"
@@ -17,9 +17,9 @@ body() { cat /tmp/kettle-v2-body.$$; }
 trap 'rm -f /tmp/kettle-v2-body.$$' EXIT
 b64url() { printf '%s' "$1" | base64 | tr '+/' '-_' | tr -d '=\n'; }
 
-echo "1. v1 still answers"
-check "GET /status is 200" 200 "$(code "$URL/status")"
-check "GET /status has trips" true "$(body | jq 'has("trips")')"
+echo "1. v1 still answers, and /status is private"
+check "GET /status without a token → 401 (200: it's public, so set statusPublic to false and deploy)" 401 "$(code "$URL/status")"
+check "  and shows no trips" false "$(body | jq 'has("trips")')"
 
 echo "2. v2 needs a per-person token"
 check "GET /v2/me without a token → 401" 401 "$(code "$URL/v2/me")"

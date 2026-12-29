@@ -157,7 +157,7 @@ scripts/live-v2-test.sh "$KETTLE_URL"
 
 It checks:
 
-- v1 `/status` still answers
+- v1 `/status` still answers, and refuses a request without a token (401)
 - v2 refuses missing and made-up tokens (401)
 - a junk Apple token gets 401 `malformed`
 - a well-formed token naming a key Apple doesn't have gets 401 `unknownKey`. That proves the Worker can fetch Apple's keys; a 503 means it couldn't.
@@ -170,7 +170,7 @@ The same by hand:
 curl -s "$KETTLE_URL/v2/me"                                                       # {"error":"Unauthorised"} (401)
 curl -s -X POST "$KETTLE_URL/v2/auth/apple" -H 'content-type: application/json' \
   --data '{"identityToken":"junk","nonce":"0123456789abcdef0123"}'                # {"error":"Sign in with Apple failed","reason":"malformed"}
-curl -s "$KETTLE_URL/status"                                                      # v1, unchanged
+curl -s "$KETTLE_URL/status"                                                      # v1: {"error":"Unauthorised"} (401)
 ```
 
 Once the app can sign in, the full flow is: sign in on each phone → the first person creates the group → **Invite** → the other enters the code → a trip on one phone appears in `GET /v2/trips` on the other.

@@ -198,7 +198,7 @@ curl -s -X POST "$KETTLE_URL/places/delete" -H "Authorization: Bearer $KETTLE_TO
 curl -sI "$KETTLE_URL/go" | grep -iE '^(HTTP|content-type|content-security-policy)'
 ```
 
-Longer checks, already in the repo:
+Longer checks, already in the repo. They expect a private `/status` (`"statusPublic": false`), and read it with the token:
 
 - `scripts/live-test.sh "$KETTLE_URL"`: auth checks, a fake 7-minute drive with the window updating, auto-arrive, no coordinates in `/status`.
 - `scripts/live-train-test.sh "$KETTLE_URL" PAD RDG 5`: **needs a real train running** (nobody has to travel). It follows a real train for 5 minutes.

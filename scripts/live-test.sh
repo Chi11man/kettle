@@ -37,11 +37,13 @@ owntracks() { # owntracks USER PASSWORD LAT LON
 }
 body() { sed '$d' <<<"$1"; }
 code() { tail -n1 <<<"$1"; }
-who_trip() { curl -sS "$URL/status" | jq -c --arg n "$WHO_NAME" '[.trips[] | select(.traveller==$n)][0]'; }
+who_trip() { body "$(authed GET /status)" | jq -c --arg n "$WHO_NAME" '[.trips[] | select(.traveller==$n)][0]'; }
 
 echo "1. Status endpoint"
 r=$(curl -sS -w '\n%{http_code}' "$URL/status")
-check "$(code "$r")" 200 "GET /status"
+check "$(code "$r")" 401 "GET /status without token (200: it's public, so set statusPublic to false and deploy)"
+r=$(authed GET /status)
+check "$(code "$r")" 200 "GET /status with token"
 
 echo "2. Auth is enforced"
 r=$(curl -sS -X POST -H 'content-type: application/json' --data '{}' -w '\n%{http_code}' "$URL/trip")
@@ -89,7 +91,9 @@ check "$(jq -r .status <<<"$t")" arrived "auto-arrive"
 echo "     $(jq -r .statusText <<<"$t")"
 
 echo "7. No coordinates anywhere in /status"
-if curl -sS "$URL/status" | grep -Eq 'lat|lon|51\.4|-0\.(1|2)'; then bad "coordinates in /status"; else ok "none"; fi
+r=$(authed GET /status)
+if [[ "$(code "$r")" != 200 ]]; then bad "couldn't read /status: HTTP $(code "$r")"
+elif body "$r" | grep -Eq 'lat|lon|51\.4|-0\.(1|2)'; then bad "coordinates in /status"; else ok "none"; fi
 
 echo "8. Tidy up"
 authed POST /trip/cancel "{\"traveller\":\"$WHO\"}" >/dev/null && ok "cancelled test trip"

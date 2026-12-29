@@ -21,6 +21,9 @@ for P in /v2/trains/stations "/v2/trains/departures?from=$FROM" "/v2/trains/call
   C=$(curl -sS -o /dev/null -w '%{http_code}' "$URL$P")
   if [[ "$C" == 401 ]]; then echo "  ✓ $P → 401"; else echo "  ✗ $P → $C (expected 401; 404 means M5 isn't deployed)"; exit 1; fi
 done
+C=$(curl -sS -o /dev/null -w '%{http_code}' "$URL/status")
+if [[ "$C" == 401 ]]; then echo "  ✓ /status without a token → 401"
+else echo "  ✗ /status without a token → $C (expected 401; 200 means it's public: set statusPublic to false and deploy)"; exit 1; fi
 echo
 
 if [[ -n "${KETTLE_SESSION:-}" ]]; then
@@ -76,7 +79,7 @@ echo "  $(jq -r '.message // .error' <<<"$R")"
 
 for i in $(seq 1 "$MINUTES"); do
   sleep 60
-  curl -sS "$URL/status" | jq -r --arg n "$i" --arg who "$WHO_NAME" '.trips[] | select(.traveller==$who) | "  [\($n) min] \(.window // "no window") · \(.status) · \(.statusText) · live=\(.live)"'
+  authed GET /status | jq -r --arg n "$i" --arg who "$WHO_NAME" '.trips[] | select(.traveller==$who) | "  [\($n) min] \(.window // "no window") · \(.status) · \(.statusText) · live=\(.live)"'
 done
 
 authed POST /trip/cancel "{\"traveller\":\"$WHO\"}" >/dev/null
