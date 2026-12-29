@@ -158,7 +158,7 @@ async function announceEnd(env: Env, store: V2Store, deps: Deps, entry: ActiveEn
 
 /** Who the trip is shared with, as of now. Throws if that can't be checked. */
 const watching = async (env: Env, trip: V2Trip): Promise<string[]> =>
-  watchersOf(await new GroupStore(env.GROUPS).shared(trip.travellerId), trip.travellerId, trip.groupIds);
+  watchersOf(await new GroupStore(env.GROUPS).shared(trip.travellerId), trip);
 
 async function tell(store: V2Store, deps: Deps, watchers: string[], trip: V2Trip, previous: V2Trip): Promise<void> {
   if (!deps.push) return logPushSkipped(deps.pushMissing, `trip ${trip.status}`);

@@ -2,7 +2,7 @@ import { HttpError, json, readJson } from "../http";
 import { formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
-import type { GroupStore } from "./groups";
+import { canSee, type GroupStore, type Shared } from "./groups";
 import type { SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from "./store";
 import { capOf, currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
@@ -393,14 +393,14 @@ async function catchUp(
   device: PushDevice,
   travellerId: string,
   activity: { leftAt: number; token: string },
-  /** The groups both people are in. */
-  common: string[],
+  /** The groups they share with others. */
+  shared: Shared,
   now: number,
 ): Promise<void> {
   const trip = await currentTrip(store, travellerId, now);
   // No trip: KV may not have caught up with the start yet, so leave the activity alone. One that isn't shared with this
   // person is treated exactly the same, so that nobody can find out that it exists.
-  if (!trip || trip.leftAt < activity.leftAt || !trip.groupIds.some((id) => common.includes(id))) return;
+  if (!trip || trip.leftAt < activity.leftAt || !canSee(shared, user.id, trip)) return;
   const traveller = await store.user(travellerId);
   if (!traveller) return;
   const forget = () => forgetActivityToken(store, user.id, device, travellerId, activity.token);
@@ -512,7 +512,7 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
     if (typeof body.travellerId !== "string") bad("travellerId is required");
     if (typeof body.leftAt !== "number" || !Number.isFinite(body.leftAt)) bad("leftAt must be a time in Unix seconds");
     const travellerId = body.travellerId;
-    const common = (await groups.shared(user.id)).get(travellerId);
+    const shared = await groups.shared(user.id);
     const leftAt = Math.round(body.leftAt);
     const started = await store.startedActivity(user.id, deviceId, travellerId);
     if (sender && started?.over && started.leftAt === leftAt) {
@@ -522,7 +522,7 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
       await deliverEnd(sender, endRequest(token, device, blank, user, now), "end (no longer shared)", device);
       return json({ ok: true });
     }
-    if (!common || travellerId === user.id) throw new HttpError(403, "That person isn't in your groups");
+    if (!shared.has(travellerId) || travellerId === user.id) throw new HttpError(403, "That person isn't in your groups");
     let device = record.devices.find((d) => d.id === deviceId);
     if (!device || device.env !== body.env) {
       device = findOrAddDevice(record, deviceId, body.env, now);
@@ -533,7 +533,7 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
     // read (and a trip is saved before tokens are read), so one side or the other sees every change.
     if (!known || known.leftAt <= leftAt) await store.saveActivityToken(user.id, deviceId, travellerId, { leftAt, token });
     if (sender && known?.token !== token) {
-      await catchUp(store, sender, user, device, travellerId, { leftAt, token }, common, now)
+      await catchUp(store, sender, user, device, travellerId, { leftAt, token }, shared, now)
         .catch((e) => console.error("Catch-up push failed:", e instanceof Error ? e.name : "unknown"));
     }
   } else {
@@ -552,7 +552,7 @@ export async function unregisterPush(user: User, store: V2Store, groups: GroupSt
   record.devices = record.devices.filter((d) => d.id !== deviceId);
   await store.savePushDevices(user.id, record);
   // Best effort: these records expire by themselves, and signing out mustn't depend on the groups database.
-  const people = await groups.shared(user.id).catch(() => new Map<string, string[]>());
+  const people = await groups.shared(user.id).catch(() => new Map() as Shared);
   await forgetActivities(store, user, [...people.keys()], gone);
   return json({ ok: true });
 }

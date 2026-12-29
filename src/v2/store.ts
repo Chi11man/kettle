@@ -29,7 +29,7 @@ import { TripLedger, type ActiveEntry } from "./ledger";
  *   traveller cancelled can't then write it back as under way.
  *
  * Separation rule: a trip is shown or pushed to someone only if D1 says, there and then, that they and the traveller
- * are both in a group the trip is shared with. Nothing lists keys, so nobody can enumerate anyone else's data.
+ * are both in a group the trip is shared with, and that they were in it when the trip started. Nothing lists keys, so nobody can enumerate anyone else's data.
  *
  * Left from before groups, and never read or written now (kept so that the move can be undone): `v2:household:<id>`,
  * `v2:invite:<code>`, `v2:hh:…`, `v2:active`, and `householdId` in a User, which only says who still has to be moved.
@@ -60,6 +60,8 @@ export type V2TripStatus = "enRoute" | "arrived" | "cancelled";
 export interface V2Trip {
   /** The groups the traveller chose. Told to nobody but the traveller. */
   groupIds: string[];
+  /** The latest `memberships.seq` in those groups when it started: later joiners don't see it. Fixed. Told to nobody. */
+  audience?: number;
   travellerId: string;
   destinationName: string;
   mode: Mode;

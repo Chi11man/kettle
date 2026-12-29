@@ -1,6 +1,7 @@
 import type { Db, DbStatement } from "../types";
 import { base64urlEncode, randomBytes } from "./crypto";
 import { Database } from "./db";
+import type { V2Trip } from "./store";
 
 /**
  * Who is in which group: a D1 database (migrations/), the only truth about membership (see db.ts).
@@ -35,12 +36,32 @@ export interface Mine {
   groups: Group[];
 }
 
-/** Everyone who shares a group with someone (themselves included), and which groups those are. */
-export type Shared = Map<string, string[]>;
+/**
+ * Everyone who shares a group with someone (themselves included): which groups those are, and each person's place in the
+ * order of joining (`memberships.seq`: one sequence for all groups, never reused, so joining again gives a later one).
+ */
+export type Shared = Map<string, Map<string, number>>;
 
-/** Who sees a trip shared with these groups. Each person once, however many of the groups they're in. */
-export const watchersOf = (shared: Shared, travellerId: string, groupIds: string[]): string[] =>
-  [...shared].filter(([id, theirs]) => id !== travellerId && theirs.some((g) => groupIds.includes(g))).map(([id]) => id);
+/** What decides who a trip is for. */
+export type Audience = Pick<V2Trip, "travellerId" | "groupIds" | "audience">;
+
+/** Kept in a trip when it starts: whoever joined after this isn't among those it's for. */
+export const latestJoined = (shared: Shared, groupIds: string[]): number =>
+  Math.max(0, ...[...shared.values()].flatMap((theirs) => groupIds.map((g) => theirs.get(g) ?? 0)));
+
+/**
+ * Whether someone is to see a trip: they and the traveller are both, now, in one of its groups, and they were already in it
+ * when the trip started. So its audience can shrink but never grow. A trip from before that was kept: just the groups.
+ */
+export const canSee = (shared: Shared, personId: string, trip: Audience): boolean =>
+  trip.groupIds.some((g) => {
+    const joined = shared.get(personId)?.get(g);
+    return joined !== undefined && !!shared.get(trip.travellerId)?.has(g) && (trip.audience === undefined || joined <= trip.audience);
+  });
+
+/** Everyone who is to see a trip, each of them once. */
+export const watchersOf = (shared: Shared, trip: Audience): string[] =>
+  [...shared.keys()].filter((id) => id !== trip.travellerId && canSee(shared, id, trip));
 
 export type JoinResult = "joined" | "invalid" | "already" | "full" | "tooMany";
 
@@ -73,12 +94,15 @@ export class GroupStore extends Database {
   async shared(personId: string): Promise<Shared> {
     const [rows] = await this.read((db) => [
       db.prepare(
-        `SELECT o.person_id, o.group_id FROM memberships my JOIN memberships o ON o.group_id = my.group_id
+        `SELECT o.person_id, o.group_id, o.seq FROM memberships my JOIN memberships o ON o.group_id = my.group_id
          WHERE my.person_id = ? ORDER BY o.seq`,
       ).bind(personId),
     ]);
     const shared: Shared = new Map();
-    for (const r of rows) shared.set(r.person_id as string, [...(shared.get(r.person_id as string) ?? []), r.group_id as string]);
+    for (const r of rows) {
+      const theirs = shared.get(r.person_id as string) ?? new Map<string, number>();
+      shared.set(r.person_id as string, theirs.set(r.group_id as string, r.seq as number));
+    }
     return shared;
   }
 

@@ -265,8 +265,11 @@ final class TripController {
     private func updateWatchers() -> Bool {
         var latest: [Watcher] = []
         if let id = current?.id, case .signedIn(let me) = session.phase {
-            if let mine = session.trips.first(where: { $0.mine == true && $0.leftAt == id }) { noteSent(mine) }
-            latest = Watcher.list(others: me.others(in: sharedWith ?? []),
+            if let mine = session.trips.first(where: { $0.mine == true && $0.leftAt == id }) {
+                noteSent(mine)
+                if let ids = mine.watchers { keepWatchers(ids) }
+            }
+            latest = Watcher.list(others: me.others(in: sharedWith ?? []), audience: watcherIds,
                                   sentTo: sentTo?.trip == id ? sentTo?.answers ?? [] : [])
         }
         guard latest != watchers else { return false }
@@ -293,6 +296,30 @@ final class TripController {
         case .train(var trip):
             guard trip.groupIds != ids else { return }
             trip.groupIds = ids
+            trainStore.save(trip)
+            phase = .train(trip)
+        case .idle, .starting: break
+        }
+    }
+
+    /// The people the trip under way is for. nil: not known.
+    private var watcherIds: [String]? {
+        switch phase {
+        case .active(let trip): trip.watcherIds
+        case .train(let trip): trip.watcherIds
+        case .idle, .starting: nil
+        }
+    }
+
+    private func keepWatchers(_ ids: [String]) {
+        guard watcherIds != ids else { return }
+        switch phase {
+        case .active(var trip):
+            trip.watcherIds = ids
+            store.save(trip)
+            phase = .active(trip)
+        case .train(var trip):
+            trip.watcherIds = ids
             trainStore.save(trip)
             phase = .train(trip)
         case .idle, .starting: break
@@ -389,6 +416,7 @@ final class TripController {
             let shared = try await api.sendTrip(.start(groupIds: groupIds), destinationName: destination.name, mode: mode, window: window)
             trip.started(leftAt: shared.leftAt, window: window)
             trip.groupIds = shared.groupIds ?? groupIds
+            trip.watcherIds = shared.watchers
             noteSent(shared)
             store.save(trip)
             phase = .active(trip)
@@ -616,6 +644,7 @@ final class TripController {
         trip.extendedUntil = latest.extendedUntil // it may have been extended while this was on its way
         trip.savedFinish = latest.savedFinish
         trip.groupIds = latest.groupIds
+        trip.watcherIds = latest.watcherIds
         store.save(trip)
         phase = .active(trip)
         present()

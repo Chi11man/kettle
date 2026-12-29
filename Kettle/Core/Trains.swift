@@ -127,6 +127,8 @@ struct TrainTrip: Codable, Equatable, Sendable {
     var savedFinish: SavedFinish?
     /// The groups it's shared with, as the Worker has them. nil: saved by an older version.
     var groupIds: [String]?
+    /// The people it's for, as the Worker has them. nil: not known.
+    var watcherIds: [String]?
 
     init(_ shared: SharedTrip, finalLeg: FinalLeg?) {
         destinationName = shared.destinationName
@@ -137,6 +139,7 @@ struct TrainTrip: Codable, Equatable, Sendable {
         statusText = shared.statusText
         isLate = shared.status == .late
         groupIds = shared.groupIds
+        watcherIds = shared.watchers
     }
 
     /// When the trip ends whatever happens. The Worker applies the same rule.

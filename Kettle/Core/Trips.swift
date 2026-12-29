@@ -53,6 +53,8 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     var savedFinish: SavedFinish?
     /// The groups it's shared with, as the Worker has them. nil: saved by an older version.
     var groupIds: [String]?
+    /// The people it's for, as the Worker has them. nil: not known.
+    var watcherIds: [String]?
 
     var id: Double { leftAt ?? startedAt }
 
@@ -173,6 +175,9 @@ struct SharedTrip: Decodable, Hashable, Sendable, Identifiable {
     let sentTo: [SentTo]?
     /// Only for the caller's own trip: the groups it's shared with.
     let groupIds: [String]?
+    /// Only for the caller's own trip: the people it's for. Settled at Go, so someone who joins later isn't one of them.
+    /// nil: a Worker from before that.
+    let watchers: [String]?
 
     var id: String { travellerId }
 }

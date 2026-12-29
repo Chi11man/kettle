@@ -25,6 +25,14 @@ struct WatcherTests {
         #expect(SentTo.merged([sent(sam)], with: [failed(kim, "off")]) == [sent(sam), failed(kim, "off")])
     }
 
+    @Test("Someone who joined after Go isn't listed; an older Worker doesn't say who it's for, so everyone is")
+    func newcomers() {
+        #expect(Watcher.list(others: [sam, kim], audience: ["u_sam"], sentTo: [sent(sam)]).map(\.text) == ["Sent to Sam"])
+        #expect(Watcher.list(others: [sam], audience: ["u_sam", "u_kim"], sentTo: [sent(sam), sent(kim)]).map(\.name) == ["Sam"]) // Kim has left
+        #expect(Watcher.list(others: [sam, kim], audience: [], sentTo: []).isEmpty)
+        #expect(Watcher.list(others: [sam, kim], audience: nil, sentTo: []).count == 2)
+    }
+
     @Test("Why not", arguments: [("noDevice", "app not set up on their phone"), ("off", "notifications off"),
                                  ("refused", "Apple didn't accept it"), ("unavailable", "sending isn't set up on the server")])
     func reasons(reason: String, words: String) {

@@ -9,7 +9,7 @@ import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./rep
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
 import { endForWatchers, forgetActivities, logPushSkipped, notifyTrip, recordSent, registerPush, sendTestStart, sentToList, unregisterPush, type SentTo } from "./push";
 import { groupsUnavailable } from "./db";
-import { GroupStore, INVITE_TTL, MAX_GROUPS, MAX_MEMBERS, watchersOf, type Group, type Mine, type Shared } from "./groups";
+import { GroupStore, INVITE_TTL, MAX_GROUPS, MAX_MEMBERS, canSee, latestJoined, watchersOf, type Group, type Mine, type Shared } from "./groups";
 import type { User, V2Store, V2Trip } from "./store";
 import { ARRIVED_VISIBLE, capOf, currentTrip, endedIfExpired, expiresAt, isGone, publicTrip } from "./tripView";
 
@@ -203,16 +203,16 @@ async function takeOut(store: V2Store, env: Env, deps: Deps, user: User, groupId
   const groups = groupsOf(env);
   const before = await groups.shared(user.id);
   if (!(await change(groups))) return false;
-  const after = new Map([...before].map(([id, theirs]) => [id, theirs.filter((g) => g !== groupId)] as const).filter(([, theirs]) => theirs.length));
-  const mine = after.get(user.id) ?? [];
+  const after: Shared = new Map([...before].map(([id, theirs]) => [id, new Map([...theirs].filter(([g]) => g !== groupId))] as const).filter(([, theirs]) => theirs.size));
+  const mine = [...(after.get(user.id)?.keys() ?? [])];
   await stopSharing(store, deps, user, before, mine);
   // The other way round: trips this person could see only through that group go from their own phones.
   const now = deps.now();
   await inBackground(deps, (async () => {
     for (const [id, theirs] of before) {
-      if (id === user.id || !theirs.includes(groupId)) continue;
+      if (id === user.id || !theirs.has(groupId)) continue;
       const trip = await currentTrip(store, id, now);
-      if (trip?.status !== "enRoute" || !trip.groupIds.includes(groupId) || trip.groupIds.some((g) => after.get(id)?.includes(g))) continue;
+      if (trip?.status !== "enRoute" || !canSee(before, user.id, trip) || canSee(after, user.id, trip)) continue;
       const traveller = await store.user(id);
       if (traveller) await endForWatchers(store, deps.push, [user.id], traveller, trip, now);
     }
@@ -232,14 +232,14 @@ async function stopSharing(store: V2Store, deps: Deps, user: User, before: Share
   if (!trip) return;
   const left = trip.groupIds.filter((id) => groupIds.includes(id));
   if (left.length === trip.groupIds.length) return;
-  const watchers = watchersOf(before, user.id, trip.groupIds);
+  const watchers = watchersOf(before, trip);
   if (trip.status === "enRoute" && left.length) await store.narrowTrip(trip, left, keptFor(trip, now));
   else if (!left.length) {
     if (trip.status === "enRoute") await store.markEnded(trip, capOf(trip)); // first: an update may be on its way
     await store.deleteTrip(user.id, watchers);
   }
   if (trip.status !== "enRoute") return;
-  const still = watchersOf(before, user.id, left);
+  const still = watchersOf(before, { ...trip, groupIds: left });
   await inBackground(deps, endForWatchers(store, deps.push, watchers.filter((id) => !still.includes(id)), user, trip, now));
 }
 
@@ -379,8 +379,8 @@ async function inBackground(deps: Deps, task: Promise<unknown>): Promise<void> {
 const pushFailed = (e: unknown): undefined => void console.error("Push failed:", e instanceof Error ? e.name : "unknown");
 
 /** Who the caller's trip is shared with, checked now. Asked before a trip is saved: if it can't be, nothing changes. */
-const watchersFor = async (env: Env, user: User, groupIds: string[]): Promise<string[]> =>
-  watchersOf(await groupsOf(env).shared(user.id), user.id, groupIds);
+const watchersFor = async (env: Env, trip: V2Trip): Promise<string[]> =>
+  watchersOf(await groupsOf(env).shared(trip.travellerId), trip);
 
 /** Sends the trip as just saved to the watchers' phones, and notes who was sent it. */
 async function tellWatchers(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[]): Promise<SentTo[] | undefined> {
@@ -388,7 +388,7 @@ async function tellWatchers(store: V2Store, env: Env, deps: Deps, user: User, tr
     const sentTo = await notifyTrip(store, deps.push, watchers, user, trip, previous, deps.now());
     if (trip.status !== "enRoute" || !watchers.length) return sentTo;
     // Someone may have gone from the group while Apple was being asked, too late for that to find an activity to end.
-    const still = watchersOf(await groupsOf(env).shared(user.id), user.id, trip.groupIds);
+    const still = await watchersFor(env, trip);
     const gone = watchers.filter((id) => !still.includes(id));
     if (gone.length) await endForWatchers(store, deps.push, gone, user, trip, deps.now());
     return sentTo?.filter((s) => still.includes(s.id));
@@ -411,7 +411,7 @@ export const START_WAIT_MS = 12_000;
  */
 async function answerTrip(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[], isStart: boolean): Promise<Response> {
   const telling = tellWatchers(store, env, deps, user, trip, previous, watchers);
-  const answer = { ...publicTrip(trip, user, deps.now()), groupIds: trip.groupIds }; // the traveller's own trip
+  const answer = { ...publicTrip(trip, user, deps.now()), groupIds: trip.groupIds, watchers }; // the traveller's own trip
   if (!isStart) {
     await inBackground(deps, telling);
     return json({ trip: answer });
@@ -471,7 +471,7 @@ async function stillShared(store: V2Store, env: Env, user: User, saved: boolean,
   if (!saved) throw tripEnded();
   // It was checked a moment ago, so if it can't be again that answer stands.
   const shared = await groupsOf(env).shared(user.id).catch(() => before);
-  const groupIds = trip.groupIds.filter((id) => shared.get(user.id)?.includes(id));
+  const groupIds = trip.groupIds.filter((id) => shared.get(user.id)?.has(id));
   if (!groupIds.length) {
     await store.markEnded(trip, capOf(trip));
     await store.dropUnderWay(trip);
@@ -479,7 +479,7 @@ async function stillShared(store: V2Store, env: Env, user: User, saved: boolean,
   }
   const kept = groupIds.length < trip.groupIds.length ? { ...trip, groupIds } : trip;
   if (kept !== trip) await store.narrowTrip(trip, groupIds, keptFor(kept, trip.updatedAt));
-  return [kept, watchersOf(shared, user.id, groupIds)];
+  return [kept, watchersOf(shared, kept)];
 }
 
 const sameGroups = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
@@ -535,10 +535,12 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     if (!groupIds) throw new HttpError(503, "Try again in a moment.");
     if (!groupIds.length) throw tripEnded();
     const shared = await groupsOf(env).shared(user.id);
-    const watchers = watchersOf(shared, user.id, groupIds);
+    // Fixed when it starts. An update never changes it: joining a group mid-trip means waiting for the next one.
+    const audience = sameTrip ? sameTrip.audience : latestJoined(shared, groupIds);
+    const watchers = watchersOf(shared, { travellerId: user.id, groupIds, audience });
     // A new trip in place of one under way: whoever saw that one but isn't to see this one.
     const dropped = existing?.status === "enRoute" && !sameTrip
-      ? watchersOf(shared, user.id, existing.groupIds).filter((id) => !watchers.includes(id)) : [];
+      ? watchersOf(shared, existing).filter((id) => !watchers.includes(id)) : [];
     // The one it replaces is over: an update to it that's still on its way can't take this one's place.
     if (existing?.status === "enRoute" && existing.leftAt < leftAt) await store.markEnded(existing, capOf(existing));
     const finish = async (saved: boolean, asSaved: V2Trip) => {
@@ -546,7 +548,7 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
       if (dropped.length) await inBackground(deps, endForWatchers(store, deps.push, dropped, user, existing!, now));
       return answerTrip(store, env, deps, user, trip, existing, watchers, body.start === true || leftAt === now);
     };
-    return { leftAt, sameTrip, groupIds, finish };
+    return { leftAt, sameTrip, groupIds, audience, finish };
   };
 
   if (mode === "train" && body.train != null) {
@@ -554,8 +556,8 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     const lastLeg = parseLastLegSeconds(body.lastLegSeconds);
     if (await limited(env.TRAIN_LIMITER, `train:${user.id}`)) throw new HttpError(429, TOO_MANY_LOOKUPS);
     const service = await fetchService(deps, train);
-    const { leftAt, groupIds, finish } = await plan();
-    const trip = trainTrip(user, groupIds, destinationName, train, lastLeg, service, leftAt, now);
+    const { leftAt, groupIds, audience, finish } = await plan();
+    const trip: V2Trip = { ...trainTrip(user, groupIds, destinationName, train, lastLeg, service, leftAt, now), audience };
     return finish(await followTrain(store, trip), trip);
   }
   const etaEarly = parseTime(body.etaEarly, "etaEarly");
@@ -571,9 +573,10 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     }
     statusText = body.statusText.trim() || undefined;
   }
-  const { leftAt, sameTrip, groupIds, finish } = await plan();
+  const { leftAt, sameTrip, groupIds, audience, finish } = await plan();
   const trip: V2Trip = {
     groupIds,
+    audience,
     travellerId: user.id,
     destinationName,
     mode,
@@ -635,7 +638,7 @@ async function tripToFinish(request: Request, store: V2Store, user: User, now: n
  * before its end is saved or sent, so that an update still on its way can't bring it back.
  */
 async function finishTrip(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, end: Partial<V2Trip>): Promise<void> {
-  const watchers = await watchersFor(env, user, trip.groupIds);
+  const watchers = await watchersFor(env, trip);
   const ended: V2Trip = { ...trip, ...end };
   // Already over: this is a second try, or KV is behind and a newer trip has replaced it, whose record is left alone.
   if (await store.markEnded(trip, capOf(trip))) {
@@ -666,7 +669,7 @@ export const arrivedTrip: V2Handler = async (request, env, deps, store) => {
 
 /**
  * Who has been sent the caller's own trip: [{ id, sent, reason? }]. Someone not in it: not known yet. Someone with no
- * status and no phone (they joined mid-trip, say) can't be sent anything, so that's said at once, and not saved.
+ * status and no phone can't be sent anything, so that's said at once, and not saved.
  */
 async function sentTo(store: V2Store, trip: V2Trip, others: string[]): Promise<SentTo[] | undefined> {
   if (trip.status !== "enRoute") return undefined;
@@ -678,8 +681,8 @@ async function sentTo(store: V2Store, trip: V2Trip, others: string[]): Promise<S
   return list.length ? list : undefined;
 }
 
-// GET /v2/trips → { now, trips }: the caller's own trip (`mine`, with `groupIds` and `sentTo`), and those shared with a
-// group they're in. Those say nothing about groups. 503, not an empty list, if membership can't be checked.
+// GET /v2/trips → { now, trips }: the caller's own trip (`mine`, with `groupIds`, `watchers` (who it's for) and
+// `sentTo`), and those shared with a group they were already in when the trip started. Those say nothing about groups. 503, not an empty list, if membership can't be checked.
 export const listTrips: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
   if (!(await groupsFor(env, user)).groups.length) throw new HttpError(409, "Create or join a group first.");
@@ -687,18 +690,19 @@ export const listTrips: V2Handler = async (request, env, deps, store) => {
   const now = deps.now();
   const active = await store.activeTrips();
   const trips = [];
-  for (const [memberId, common] of shared) {
+  for (const memberId of shared.keys()) {
     const trip = await currentTrip(store, memberId, now);
     if (!trip || isGone(trip, now)) continue;
     const mine = memberId === user.id;
-    if (!mine && !trip.groupIds.some((id) => common.includes(id))) continue;
+    if (!mine && !canSee(shared, user.id, trip)) continue;
     const traveller = mine ? user : await store.user(memberId);
     // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
     if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip);
     if (!traveller) continue;
+    const watchers = mine ? watchersOf(shared, trip) : [];
     trips.push({
       ...publicTrip(trip, traveller, now), mine,
-      ...(mine ? { groupIds: trip.groupIds, sentTo: await sentTo(store, trip, watchersOf(shared, user.id, trip.groupIds)) } : {}),
+      ...(mine ? { groupIds: trip.groupIds, watchers, sentTo: await sentTo(store, trip, watchers) } : {}),
     });
   }
   return json({ now, trips }, 200, { "cache-control": "no-store" });
@@ -726,9 +730,13 @@ export const startReplay: V2Handler = async (request, env, deps, store) => {
   if (existing?.status === "enRoute") throw new HttpError(409, "Finish your trip first.");
   const groupIds = mine.groups.filter((g) => g.isMain).map((g) => g.id); // testing: always the main group
   if (!groupIds.length) throw new HttpError(409, "Create or join a group first.");
-  const watchers = await watchersFor(env, user, groupIds);
+  const shared = await groupsOf(env).shared(user.id);
   const train = replayTrain(scenario, now);
-  const trip = trainTrip(user, groupIds, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
+  const trip: V2Trip = {
+    ...trainTrip(user, groupIds, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now),
+    audience: latestJoined(shared, groupIds),
+  };
+  const watchers = watchersOf(shared, trip);
   if (!(await followTrain(store, trip))) throw tripEnded();
   return answerTrip(store, env, deps, user, trip, existing, watchers, true);
 };

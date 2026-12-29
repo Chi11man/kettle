@@ -38,9 +38,10 @@ struct Watcher: Identifiable, Equatable, Sendable {
     /// When to look again after Go while anyone's status is missing: seconds between looks, 30 in all.
     static let rechecks: [Double] = [1, 2, 3, 5, 8, 11]
 
-    /// Someone missing from `sentTo` is still "Sending…": no word from the Worker isn't bad news.
-    static func list(others: [Member], sentTo: [SentTo]) -> [Watcher] {
-        others.map { member in
+    /// Someone missing from `sentTo` is still "Sending…": no word from the Worker isn't bad news. `audience`: the people the
+    /// trip is for, so that someone who joined after Go isn't listed. nil: not known, so everyone in its groups.
+    static func list(others: [Member], audience: [String]? = nil, sentTo: [SentTo]) -> [Watcher] {
+        others.filter { audience?.contains($0.id) ?? true }.map { member in
             let status: Status
             if let answer = sentTo.first(where: { $0.id == member.id }) {
                 status = answer.sent ? .sent : .failed(why(answer.reason))

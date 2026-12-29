@@ -19,9 +19,10 @@ describe("v2 trips", () => {
 
     const { body } = await v2(s, alex, "/v2/trips");
     expect(body.now).toBe(T0);
-    const { sentTo, groupIds, ...shared } = start.body.trip; // who was sent it, and the groups, are only for the traveller
+    const { sentTo, groupIds, watchers, ...shared } = start.body.trip; // who it's for, who was sent it, and the groups, are only for the traveller
     expect(sentTo).toHaveLength(1);
     expect(groupIds).toHaveLength(1);
+    expect(watchers).toHaveLength(1);
     expect(body.trips).toEqual([{ ...shared, mine: false }]);
     expect((await v2(s, sam, "/v2/trips")).body.trips[0].mine).toBe(true);
   });
