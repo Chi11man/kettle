@@ -11,6 +11,7 @@ import type { Env } from "./types";
 import { apnsFromEnv, apnsMissing } from "./v2/apns";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { replayEnabled } from "./v2/replay";
+import { GroupStore } from "./v2/groups";
 import { TripLedger } from "./v2/ledger";
 import { pollV2Trips } from "./v2/tripCron";
 import { v2Routes } from "./v2/handlers";
@@ -88,6 +89,7 @@ const TIDY_MINUTES = 15;
 async function tidy(env: Env, now: number): Promise<void> {
   if (!env.GROUPS || Math.floor(now / 60) % TIDY_MINUTES) return;
   await new TripLedger(env.GROUPS).tidy(now);
+  await new GroupStore(env.GROUPS).deleteExpiredInvites(now);
 }
 
 export async function everyMinute(env: Env, deps: Deps, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {

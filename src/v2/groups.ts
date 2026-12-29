@@ -136,8 +136,7 @@ export class GroupStore extends Database {
 
   /** False: they aren't in the group. */
   async invite(personId: string, groupId: string, code: string, now: number): Promise<boolean> {
-    const [, rows] = await this.write((db) => [
-      db.prepare("DELETE FROM invites WHERE expires_at <= ?").bind(now),
+    const [rows] = await this.write((db) => [
       db.prepare(`INSERT INTO invites (code, group_id, created_by, expires_at) SELECT ?, ?, ?, ? WHERE ${IS_MEMBER} RETURNING code`)
         .bind(code, groupId, personId, now + INVITE_TTL, groupId, personId),
     ]);
@@ -160,6 +159,11 @@ export class GroupStore extends Database {
         .bind(code, groupId, ...canCancel(personId, groupId)),
     ]);
     return rows.length > 0;
+  }
+
+  /** From the cron. An expired code already lets nobody in: this is so that nothing is kept of it. */
+  async deleteExpiredInvites(now: number): Promise<void> {
+    await this.write((db) => [db.prepare("DELETE FROM invites WHERE expires_at <= ?").bind(now)]);
   }
 
   /** Uses up the code only if the person gets in. A code stops working when whoever made it leaves. */
