@@ -236,6 +236,11 @@ export async function notifyTrip(
   );
   const outcomes = new Map<string, SendOutcome[]>(others.map((id) => [id, []]));
   for (const { userId, device } of phones) {
+    if (trip.status === "enRoute" && (await store.isOver(trip))) { // ended while this was being sent: that end says the rest
+      console.log(`push: trip (leftAt ${trip.leftAt}) has ended meanwhile; nothing more sent`);
+      await store.deleteSentStatuses(traveller.id, others);
+      return undefined;
+    }
     const outcome = await notifyDevice(store, sender, userId, device, traveller, trip, previous, now, canStart);
     if (outcome) outcomes.get(userId)!.push(outcome);
   }
@@ -328,7 +333,8 @@ async function notifyDevice(
     let ended: boolean | "dead" = false;
     if (token) ended = await deliverEnd(sender, endRequest(token, device, trip, traveller, now), "end", device);
     else console.log(`push: ${deviceTag(device)}: trip ${trip.status} but no update token yet; it ends when the phone reports one`);
-    if (started || known) await store.forgetActivity(userId, device.id, traveller.id);
+    const newest = Math.max(started?.leftAt ?? 0, known?.leftAt ?? 0);
+    if (newest && newest <= trip.leftAt) await store.forgetActivity(userId, device.id, traveller.id); // never a newer trip's
     // Still showing for a while: remember it, so that setting off again clears it at once.
     if (token && ended !== "dead" && trip.endText) await store.saveActivityToken(userId, device.id, traveller.id, { leftAt: trip.leftAt, token }, 2 * DISMISS_AFTER);
     return null;

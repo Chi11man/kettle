@@ -1,10 +1,12 @@
-import type { KV, Mode, TrainRef } from "../types";
+import type { Db, KV, Mode, TrainRef } from "../types";
 import type { Station } from "./trainParse";
 import { MAX_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
+import { TripLedger, type ActiveEntry } from "./ledger";
 
 /**
- * v2 storage: accounts, sessions, push tokens and trips. Groups are in D1 (groups.ts).
+ * v2 storage: accounts, sessions, push tokens and trips. In D1: groups (groups.ts), and which trips are under way and
+ * which are over (ledger.ts), because KV can be a minute behind and loses one of two writes to the same key.
  *
  * KV keys (all under "v2:", so they never collide with v1's `trip:<name>` and `places`):
  *   v2:apple:<sha256(apple sub)>       → user id          (Apple's id is never stored in the clear)
@@ -18,11 +20,8 @@ import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
  *   Those two are separate keys on purpose: the phone reports its token within moments of the Worker's start
  *   push, and KV has no transactions, so sharing one record would let either write erase the other.
  *   v2:train:<userId>                  → V2TrainState     (written only by the cron; expires)
- *   v2:under-way                       → ActiveEntry[]    (whose trips the cron looks at: ids and an expiry only)
  *   v2:late:<userId>                   → number           (written only by the cron: the window end already announced
  *                                                          as "Running late" for a trip without a train; expires)
- *   v2:ended:<userId>                  → number           (written only by the cron: the leftAt of an expired trip whose
- *                                                          end the others have been told; expires)
  *   v2:sent:<userId>:<watcherId>       → SentStatus (whether that watcher was sent this trip; deleted when it
  *                                                          ends). A key each, so saving one never needs the others read first.
  *   v2:stations                        → Station[]        (expires)
@@ -97,13 +96,6 @@ export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
   Pick<V2Trip, "leftAt" | "status" | "updatedAt" | "etaEarly" | "etaLate" | "statusText" | "arrivedAt" | "cancelledAt" |
     "late" | "platform" | "offTrain" | "lateToldFor" | "endText">;
 
-/** One trip under way, for the cron. Ids and an expiry, nothing about the trip itself. */
-export interface ActiveEntry {
-  userId: string;
-  until: number;
-  replay?: boolean;
-}
-
 /** The Worker started a Live Activity on a phone for this trip (identified by the trip's leftAt). */
 export interface StartedActivity {
   leftAt: number;
@@ -144,11 +136,6 @@ export interface PushDevices {
 
 /** Trains can run hours late, so their trips are kept longer. An hour past their hard end, so the cron can end them. */
 export const TRAIN_TTL = MAX_TRIP + 3600;
-/** An entry on the cron's list may end this much sooner than ideal before it's rewritten. */
-const ACTIVE_SLACK = 30 * 60;
-/** Entries outlive the trip's hard end by more than the slack, so the cron always sees it expire and says so. */
-export const ACTIVE_GRACE = ACTIVE_SLACK + 15 * 60;
-
 /** The trip with this live train data in place of what it had. */
 export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
   return { ...trip, statusText: undefined, late: undefined, platform: undefined, ...live };
@@ -157,7 +144,12 @@ export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
 const newId = (prefix: string) => `${prefix}_${base64urlEncode(randomBytes(12))}`;
 
 export class V2Store {
-  constructor(private kv: KV) {}
+  private ledger: TripLedger;
+
+  /** `db`: where it's kept which trips are under way and which are over. Without it, every trip that says it's under way is refused. */
+  constructor(private kv: KV, db: Db | undefined) {
+    this.ledger = new TripLedger(db);
+  }
 
   private async getJson<T>(key: string): Promise<T | null> {
     const raw = await this.kv.get(key);
@@ -293,8 +285,22 @@ export class V2Store {
     return `v2:train:${userId}`;
   }
 
-  /** The trip, with the latest live train data laid over it. */
+  /** The trip, never one that's over as under way. */
   async trip(userId: string): Promise<V2Trip | null> {
+    const trip = await this.recordedTrip(userId);
+    return trip && this.unlessOver(trip);
+  }
+
+  /**
+   * Whatever KV says, a trip that has ended (`markEnded`) is never under way again. It's then `cancelled` long ago, so
+   * nobody is shown it; how it really ended is in the record that ending it saves.
+   */
+  async unlessOver(trip: V2Trip): Promise<V2Trip> {
+    return trip.status === "enRoute" && (await this.isOver(trip)) ? { ...trip, status: "cancelled", cancelledAt: 0, updatedAt: 0 } : trip;
+  }
+
+  /** The trip as KV has it, with the latest live train data laid over it, over or not. Everything but ending it uses `trip`. */
+  async recordedTrip(userId: string): Promise<V2Trip | null> {
     const trip = await this.getJson<V2Trip>(this.tripKey(userId));
     if (!trip?.train || trip.status !== "enRoute") return trip;
     const live = await this.getJson<V2TrainState>(this.trainKey(userId));
@@ -308,19 +314,27 @@ export class V2Store {
     return this.put(this.trainKey(userId), state, TRAIN_TTL);
   }
 
-  async activeTrips(): Promise<ActiveEntry[]> {
-    return (await this.getJson<ActiveEntry[]>("v2:under-way")) ?? [];
+  activeTrips(): Promise<ActiveEntry[]> {
+    return this.ledger.underWay();
   }
 
-  /**
-   * Puts a trip on the cron's list. Only this writes the list: the cron just skips what's finished. A trip whose
-   * window drifts a little keeps the entry it has, so most updates write nothing here.
-   */
-  async trackTrip(entry: ActiveEntry, now: number): Promise<void> {
-    const all = await this.activeTrips();
-    const mine = all.find((t) => t.userId === entry.userId);
-    if (mine && !!mine.replay === !!entry.replay && mine.until >= entry.until - ACTIVE_SLACK) return;
-    await this.put("v2:under-way", [...all.filter((t) => t.until > now && t !== mine), entry], TRAIN_TTL);
+  /** Puts a trip on the cron's list. Only this adds to it: the cron just skips what's finished. */
+  trackTrip(entry: ActiveEntry): Promise<void> {
+    return this.ledger.track(entry);
+  }
+
+  /** The `leftAt` of this person's latest ended trip. 0: none that matters any more. */
+  endedUpTo(userId: string): Promise<number> {
+    return this.ledger.endedUpTo(userId);
+  }
+
+  async isOver(trip: Pick<V2Trip, "travellerId" | "leftAt">): Promise<boolean> {
+    return trip.leftAt <= (await this.endedUpTo(trip.travellerId));
+  }
+
+  /** First, before anything else about ending a trip: from here on nothing can bring it back. False: it was already over. */
+  markEnded(trip: Pick<V2Trip, "travellerId" | "leftAt">, until: number): Promise<boolean> {
+    return this.ledger.markEnded(trip.travellerId, trip.leftAt, until);
   }
 
   private lateKey(userId: string): string {
@@ -335,19 +349,6 @@ export class V2Store {
   /** `ttl`: as long as the trip could last, or an extended trip would be announced again. */
   saveAnnouncedLate(userId: string, etaLate: number, ttl: number): Promise<void> {
     return this.put(this.lateKey(userId), etaLate, Math.max(60, ttl));
-  }
-
-  private endedKey(userId: string): string {
-    return `v2:ended:${userId}`;
-  }
-
-  /** The `leftAt` of the last expired trip whose end was announced. */
-  announcedEnd(userId: string): Promise<number | null> {
-    return this.getJson<number>(this.endedKey(userId));
-  }
-
-  saveAnnouncedEnd(userId: string, leftAt: number): Promise<void> {
-    return this.put(this.endedKey(userId), leftAt, 2 * ACTIVE_GRACE);
   }
 
   private sentKey(userId: string, watcherId: string): string {
@@ -384,13 +385,32 @@ export class V2Store {
   /** Keeps a trip open until `until`. Rewrites the trip as stored, without the live train data that's laid over it. */
   async extendTrip(trip: V2Trip, until: number, ttl: number): Promise<void> {
     const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
-    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveTrip({ ...stored, extendedUntil: until }, ttl);
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, extendedUntil: until }, ttl);
   }
 
   /** The traveller has left a group mid-trip: it's shared with these now. */
   async narrowTrip(trip: V2Trip, groupIds: string[], ttl: number): Promise<void> {
     const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
-    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveTrip({ ...stored, groupIds }, ttl);
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, groupIds }, ttl);
+  }
+
+  /**
+   * Saves a trip that's under way. False: it has ended, perhaps while this was being saved, and stays ended. Ending a trip
+   * marks it before saving its end, so whichever way round the two land, one of these checks sees it.
+   */
+  async saveUnderWay(trip: V2Trip, ttl: number): Promise<boolean> {
+    if (await this.isOver(trip)) return false;
+    await this.saveTrip(trip, ttl);
+    // It was fine a moment ago, so a check that can't be made now doesn't undo that.
+    if (!(await this.isOver(trip).catch(() => false))) return true;
+    await this.dropUnderWay(trip);
+    return false;
+  }
+
+  /** Takes back a trip saved as under way when it no longer is. Its end, if that's what's there now, is left alone. */
+  async dropUnderWay(trip: V2Trip): Promise<void> {
+    const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.kv.delete(this.tripKey(trip.travellerId));
   }
 
   saveTrip(trip: V2Trip, ttl: number): Promise<void> {
@@ -401,7 +421,6 @@ export class V2Store {
     await this.kv.delete(this.tripKey(userId));
     await this.kv.delete(this.trainKey(userId));
     await this.kv.delete(this.lateKey(userId));
-    await this.kv.delete(this.endedKey(userId));
     await this.deleteSentStatuses(userId, watcherIds);
   }
 }

@@ -4,7 +4,8 @@ import type { Env } from "../types";
 import { GroupStore, watchersOf } from "./groups";
 import { logPushSkipped, notifyTrip } from "./push";
 import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
-import { V2Store, withLive, type ActiveEntry, type V2TrainState, type V2Trip } from "./store";
+import { ACTIVE_GRACE, type ActiveEntry } from "./ledger";
+import { V2Store, withLive, type V2TrainState, type V2Trip } from "./store";
 import { parseRide } from "./trainParse";
 import { rideChanged, rideState } from "./trainRide";
 import { capOf, endedIfExpired, isGone, TIMED_OUT } from "./tripView";
@@ -29,8 +30,9 @@ interface Followed {
  */
 export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
   const now = deps.now();
-  const store = new V2Store(env.KETTLE);
-  const tracked = (await store.activeTrips()).filter((t) => t.until > now && (!replaysOnly || t.replay));
+  const store = new V2Store(env.KETTLE, env.GROUPS);
+  const listed = await store.activeTrips().catch(() => []); // already logged: the next minute tries again
+  const tracked = listed.filter((t) => t.until > now && (!replaysOnly || t.replay));
 
   const services = new Map<string, Followed[]>();
   const underWay = new Set<Followed>();
@@ -136,15 +138,17 @@ async function announceLate(env: Env, store: V2Store, deps: Deps, entry: ActiveE
   }
 }
 
-/** A drive, walk or transit trip nobody ended has reached its hard end: takes it off the others' phones, once. */
+/**
+ * A drive, walk or transit trip nobody ended has reached its hard end: takes it off the others' phones, once. Marked as
+ * over first, for longer than it stays on the cron's list, so the next minute has nothing to say about it.
+ */
 async function announceEnd(env: Env, store: V2Store, deps: Deps, entry: ActiveEntry, trip: V2Trip, now: number): Promise<void> {
   try {
     const { userId } = entry;
-    if ((await store.announcedEnd(userId)) === trip.leftAt) return;
     const watchers = await watching(env, trip);
-    await store.saveAnnouncedEnd(userId, trip.leftAt);
     const latest = await store.trip(userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt) return; // ended, or a new trip, meanwhile
+    if (!(await store.markEnded(trip, now + 2 * ACTIVE_GRACE))) return;
     console.log(`trip (leftAt ${trip.leftAt}): expired, ended`);
     await tell(store, deps, watchers, { ...endedIfExpired(trip, now), updatedAt: now }, trip);
   } catch (e) {

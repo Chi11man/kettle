@@ -1,4 +1,5 @@
-import schema from "../migrations/0001_groups.sql?raw";
+import groups from "../migrations/0001_groups.sql?raw";
+import trips from "../migrations/0002_trips.sql?raw";
 import type { Db, DbStatement } from "../src/types";
 
 // Cloudflare's D1 is SQLite, so the tests run the real migration and queries on Node's own SQLite.
@@ -22,7 +23,7 @@ export class FakeD1 implements Db {
   batches = 0;
 
   constructor() {
-    this.sqlite.exec(`PRAGMA foreign_keys = ON; ${schema}`);
+    this.sqlite.exec(`PRAGMA foreign_keys = ON; ${groups} ${trips}`);
   }
 
   prepare(sql: string) {

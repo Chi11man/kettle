@@ -1,10 +1,9 @@
-import { HttpError } from "../http";
 import type { Db, DbStatement } from "../types";
 import { base64urlEncode, randomBytes } from "./crypto";
+import { Database } from "./db";
 
 /**
- * Who is in which group: a D1 database (migrations/), the only truth about membership. No read replication, so every
- * read sees the last write. Each change is one batch, which D1 runs as a single transaction: all of it or none.
+ * Who is in which group: a D1 database (migrations/), the only truth about membership (see db.ts).
  * If the database can't be reached everything here throws a 503, before anything has been changed or shared: callers
  * must never take that to mean that someone isn't in a group.
  */
@@ -12,7 +11,6 @@ import { base64urlEncode, randomBytes } from "./crypto";
 export const MAX_MEMBERS = 10;
 export const MAX_GROUPS = 5;
 export const INVITE_TTL = 48 * 3600;
-const TIMEOUT_MS = 5000;
 
 export interface Group {
   id: string;
@@ -46,10 +44,10 @@ export const watchersOf = (shared: Shared, travellerId: string, groupIds: string
 
 export type JoinResult = "joined" | "invalid" | "already" | "full" | "tooMany";
 
-export const groupsUnavailable = () => new HttpError(503, "Can't check your groups right now. Try again in a moment.");
-
-export class GroupStore {
-  constructor(private db: Db | undefined) {}
+export class GroupStore extends Database {
+  protected override expected(e: unknown): boolean {
+    return REFUSALS.some((why) => refused(e, why));
+  }
 
   // ---- reading
 
@@ -215,35 +213,12 @@ export class GroupStore {
 
   /** Last, once the account is gone from KV: without this row, an account still there would look as if it hadn't been moved. */
   async forget(personId: string): Promise<void> {
-    await this.write((db) => [db.prepare("DELETE FROM people WHERE id = ?").bind(personId)]);
-  }
-
-  // ---- plumbing
-
-  private async read(statements: (db: Db) => DbStatement[]): Promise<Row[][]> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tooLong = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), TIMEOUT_MS); });
-    try {
-      return await Promise.race([this.write(statements), tooLong]);
-    } catch (e) {
-      throw e instanceof HttpError ? e : unavailable(e);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async write(statements: (db: Db) => DbStatement[]): Promise<Row[][]> {
-    if (!this.db) throw unavailable(new Error("no GROUPS binding"));
-    try {
-      return (await this.db.batch(statements(this.db))).map((r) => r.results);
-    } catch (e) {
-      if (REFUSALS.some((why) => refused(e, why))) throw e;
-      throw unavailable(e);
-    }
+    await this.write((db) => [
+      db.prepare("DELETE FROM under_way WHERE person_id = ?").bind(personId),
+      db.prepare("DELETE FROM people WHERE id = ?").bind(personId),
+    ]);
   }
 }
-
-type Row = Record<string, unknown>;
 
 const IS_MEMBER = "EXISTS (SELECT 1 FROM memberships WHERE group_id = ? AND person_id = ?)";
 const CAN_CANCEL = `${IS_MEMBER} AND (created_by = ? OR EXISTS (SELECT 1 FROM groups WHERE id = ? AND creator_id = ?))`;
@@ -259,8 +234,3 @@ const makeMain = (db: Db, personId: string, groupId: string): DbStatement[] => [
 /** What the database's triggers say no with (migrations/0001_groups.sql). */
 const REFUSALS = ["already_member", "group_full", "too_many_groups"] as const;
 const refused = (e: unknown, why: (typeof REFUSALS)[number]) => e instanceof Error && e.message.includes(why);
-
-function unavailable(e: unknown): HttpError {
-  console.error("Groups database:", e instanceof Error ? e.message.slice(0, 200) : "unknown");
-  return groupsUnavailable();
-}

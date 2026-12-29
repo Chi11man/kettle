@@ -11,6 +11,7 @@ import type { Env } from "./types";
 import { apnsFromEnv, apnsMissing } from "./v2/apns";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { replayEnabled } from "./v2/replay";
+import { TripLedger } from "./v2/ledger";
 import { pollV2Trips } from "./v2/tripCron";
 import { v2Routes } from "./v2/handlers";
 import { joinPage } from "./v2/joinPage";
@@ -53,7 +54,7 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
   const v2Handler = v2Route?.[request.method];
   if (!handler && !v2Handler) return errorResponse(405, "Method not allowed");
   try {
-    if (v2Handler) return await v2Handler(request, env, deps, new V2Store(env.KETTLE));
+    if (v2Handler) return await v2Handler(request, env, deps, new V2Store(env.KETTLE, env.GROUPS));
     return await handler!(request, env, deps);
   } catch (e) {
     if (e instanceof HttpError) return errorResponse(e.status, e.message);
@@ -81,10 +82,19 @@ function depsFor(env: Env): Deps {
   return deps;
 }
 
+const TIDY_MINUTES = 15;
+
+/** Four times an hour: deletes what has expired from the database, which KV does by itself. If it fails, the next one does it. */
+async function tidy(env: Env, now: number): Promise<void> {
+  if (!env.GROUPS || Math.floor(now / 60) % TIDY_MINUTES) return;
+  await new TripLedger(env.GROUPS).tidy(now);
+}
+
 export async function everyMinute(env: Env, deps: Deps, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
   // One after the other: a train followed by both versions is then asked about once (the client's cache).
   await pollTrains(env, deps).catch((e) => console.error("v1 train poll failed:", e instanceof Error ? e.name : "unknown"));
   await pollV2Trips(env, deps);
+  await tidy(env, deps.now()).catch((e) => console.error("Tidying up failed:", e instanceof Error ? e.name : "unknown"));
   if (!replayEnabled(env)) return;
   // A replay runs 6 times faster than the clock, so it's looked at every 20 seconds.
   for (let i = 0; i < 2; i++) {

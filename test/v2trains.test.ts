@@ -471,7 +471,7 @@ describe("polling stays inside the Realtime Trains limits", () => {
     const { s, sam, seen } = await pair();
     service(s, onTimeJson, 0);
     await start(s, sam);
-    await s.kv.delete("v2:under-way");
+    s.db.run("DELETE FROM under_way");
     await seen();
     s.rail.asked = [];
     await pollV2Trips(s.env, s.deps);

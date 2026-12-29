@@ -8,9 +8,10 @@ import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
 import { endForWatchers, forgetActivities, logPushSkipped, notifyTrip, recordSent, registerPush, sendTestStart, sentToList, unregisterPush, type SentTo } from "./push";
-import { GroupStore, groupsUnavailable, INVITE_TTL, MAX_GROUPS, MAX_MEMBERS, watchersOf, type Group, type Mine, type Shared } from "./groups";
+import { groupsUnavailable } from "./db";
+import { GroupStore, INVITE_TTL, MAX_GROUPS, MAX_MEMBERS, watchersOf, type Group, type Mine, type Shared } from "./groups";
 import type { User, V2Store, V2Trip } from "./store";
-import { ARRIVED_VISIBLE, capOf, currentTrip, expiresAt, isGone, publicTrip } from "./tripView";
+import { ARRIVED_VISIBLE, capOf, currentTrip, endedIfExpired, expiresAt, isGone, publicTrip } from "./tripView";
 
 // v2 API: Sign in with Apple, per-person tokens, groups. Every route except sign-in needs
 // `Authorization: Bearer kt2_…` (a session token). A group id in a request counts only if the caller is in that group,
@@ -232,8 +233,11 @@ async function stopSharing(store: V2Store, deps: Deps, user: User, before: Share
   const left = trip.groupIds.filter((id) => groupIds.includes(id));
   if (left.length === trip.groupIds.length) return;
   const watchers = watchersOf(before, user.id, trip.groupIds);
-  if (trip.status === "enRoute" && left.length) await store.narrowTrip(trip, left, Math.max(60, (trip.train ? capOf(trip) : expiresAt(trip)) - now + 3600));
-  else if (!left.length) await store.deleteTrip(user.id, watchers);
+  if (trip.status === "enRoute" && left.length) await store.narrowTrip(trip, left, keptFor(trip, now));
+  else if (!left.length) {
+    if (trip.status === "enRoute") await store.markEnded(trip, capOf(trip)); // first: an update may be on its way
+    await store.deleteTrip(user.id, watchers);
+  }
   if (trip.status !== "enRoute") return;
   const still = watchersOf(before, user.id, left);
   await inBackground(deps, endForWatchers(store, deps.push, watchers.filter((id) => !still.includes(id)), user, trip, now));
@@ -379,8 +383,16 @@ const watchersFor = async (env: Env, user: User, groupIds: string[]): Promise<st
   watchersOf(await groupsOf(env).shared(user.id), user.id, groupIds);
 
 /** Sends the trip as just saved to the watchers' phones, and notes who was sent it. */
-async function tellWatchers(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[]): Promise<SentTo[] | undefined> {
-  if (deps.push) return notifyTrip(store, deps.push, watchers, user, trip, previous, deps.now());
+async function tellWatchers(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[]): Promise<SentTo[] | undefined> {
+  if (deps.push) {
+    const sentTo = await notifyTrip(store, deps.push, watchers, user, trip, previous, deps.now());
+    if (trip.status !== "enRoute" || !watchers.length) return sentTo;
+    // Someone may have gone from the group while Apple was being asked, too late for that to find an activity to end.
+    const still = watchersOf(await groupsOf(env).shared(user.id), user.id, trip.groupIds);
+    const gone = watchers.filter((id) => !still.includes(id));
+    if (gone.length) await endForWatchers(store, deps.push, gone, user, trip, deps.now());
+    return sentTo?.filter((s) => still.includes(s.id));
+  }
   logPushSkipped(deps.pushMissing, `trip ${trip.status}`);
   if (trip.status === "enRoute") return recordSent(store, trip, deps.now(), watchers.map((id) => [id, "unavailable"]));
   await store.deleteSentStatuses(user.id, watchers);
@@ -397,8 +409,8 @@ export const START_WAIT_MS = 12_000;
  * The answer to a POST /v2/trip. A start is sent to the others first, so that the answer can say who was sent it
  * (`trip.sentTo`). If Apple is very slow, that's left out and the sending carries on. Updates are sent after the answer.
  */
-async function answerTrip(store: V2Store, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[], isStart: boolean): Promise<Response> {
-  const telling = tellWatchers(store, deps, user, trip, previous, watchers);
+async function answerTrip(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, previous: V2Trip | null, watchers: string[], isStart: boolean): Promise<Response> {
+  const telling = tellWatchers(store, env, deps, user, trip, previous, watchers);
   const answer = { ...publicTrip(trip, user, deps.now()), groupIds: trip.groupIds }; // the traveller's own trip
   if (!isStart) {
     await inBackground(deps, telling);
@@ -431,18 +443,43 @@ const REPEATED_START = 2 * 60;
  * that has ended is refused (410), so a phone still following an old trip can never bring it back.
  * With neither (app builds from before this rule), it's refused: that's how a trip nobody started got in.
  */
-function departure(body: Record<string, unknown>, existing: V2Trip | null, destinationName: string, mode: string, groupIds: string[] | null, now: number): number {
+function departure(body: Record<string, unknown>, existing: V2Trip | null, endedUpTo: number, destinationName: string, mode: string, groupIds: string[] | null, now: number): number {
   const underWay = existing?.status === "enRoute" ? existing : null;
   if (body.start === true) {
     const repeated = underWay && underWay.destinationName === destinationName && underWay.mode === mode &&
       groupIds && sameGroups(underWay.groupIds, groupIds) && now - underWay.leftAt < REPEATED_START;
-    return repeated ? underWay.leftAt : now;
+    return repeated ? underWay.leftAt : Math.max(now, endedUpTo + 1); // never a trip that's over: one ended this very second
   }
   const leftAt = parseTime(body.leftAt, "leftAt");
   if (underWay?.leftAt === leftAt) return leftAt;
-  const notSeenYet = (!existing || existing.leftAt < leftAt) && leftAt <= now && now - leftAt < KV_LAG;
+  const notSeenYet = leftAt > endedUpTo && (!existing || existing.leftAt < leftAt) && leftAt <= now && now - leftAt < KV_LAG;
   if (notSeenYet) return leftAt;
-  throw new HttpError(410, "That trip has ended.");
+  throw tripEnded();
+}
+
+/** How long KV keeps a trip under way: an hour past its hard end, so the cron can tell the others it has ended. */
+const keptFor = (trip: V2Trip, now: number): number => Math.max(60, (trip.train ? capOf(trip) : expiresAt(trip)) - now + 3600);
+
+const tripEnded = () => new HttpError(410, "That trip has ended.");
+
+/**
+ * Who a trip just saved goes to. The groups are checked again after saving it: the traveller may have left one, been taken
+ * out of it or deleted their account while this request was under way. Each of those changes the database before it looks
+ * for a trip to stop, so one of the two always sees the other, and nothing is brought back.
+ */
+async function stillShared(store: V2Store, env: Env, user: User, saved: boolean, trip: V2Trip, before: Shared): Promise<[V2Trip, string[]]> {
+  if (!saved) throw tripEnded();
+  // It was checked a moment ago, so if it can't be again that answer stands.
+  const shared = await groupsOf(env).shared(user.id).catch(() => before);
+  const groupIds = trip.groupIds.filter((id) => shared.get(user.id)?.includes(id));
+  if (!groupIds.length) {
+    await store.markEnded(trip, capOf(trip));
+    await store.dropUnderWay(trip);
+    throw tripEnded();
+  }
+  const kept = groupIds.length < trip.groupIds.length ? { ...trip, groupIds } : trip;
+  if (kept !== trip) await store.narrowTrip(trip, groupIds, keptFor(kept, trip.updatedAt));
+  return [kept, watchersOf(shared, user.id, groupIds)];
 }
 
 const sameGroups = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
@@ -490,21 +527,24 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
   // Read once the train has been looked up, if there is one, so that it's as fresh as can be.
   const plan = async () => {
     const existing = await currentTrip(store, user.id, now);
-    const leftAt = departure(body, existing, destinationName, mode, asked, now);
+    const leftAt = departure(body, existing, await store.endedUpTo(user.id), destinationName, mode, asked, now);
     const sameTrip = existing?.status === "enRoute" && existing.leftAt === leftAt ? existing : null;
     // An update never adds a group, and drops one the traveller has left since, so that rejoining doesn't bring it back.
     const groupIds = sameTrip ? sameTrip.groupIds.filter((id) => mine.groups.some((g) => g.id === id)) : asked;
     // Too new for this KV location to have seen its start, which said who it's for: the next update will do.
     if (!groupIds) throw new HttpError(503, "Try again in a moment.");
-    if (!groupIds.length) throw new HttpError(410, "That trip has ended.");
+    if (!groupIds.length) throw tripEnded();
     const shared = await groupsOf(env).shared(user.id);
     const watchers = watchersOf(shared, user.id, groupIds);
     // A new trip in place of one under way: whoever saw that one but isn't to see this one.
     const dropped = existing?.status === "enRoute" && !sameTrip
       ? watchersOf(shared, user.id, existing.groupIds).filter((id) => !watchers.includes(id)) : [];
-    const finish = async (trip: V2Trip) => {
+    // The one it replaces is over: an update to it that's still on its way can't take this one's place.
+    if (existing?.status === "enRoute" && existing.leftAt < leftAt) await store.markEnded(existing, capOf(existing));
+    const finish = async (saved: boolean, asSaved: V2Trip) => {
+      const [trip, watchers] = await stillShared(store, env, user, saved, asSaved, shared);
       if (dropped.length) await inBackground(deps, endForWatchers(store, deps.push, dropped, user, existing!, now));
-      return answerTrip(store, deps, user, trip, existing, watchers, body.start === true || leftAt === now);
+      return answerTrip(store, env, deps, user, trip, existing, watchers, body.start === true || leftAt === now);
     };
     return { leftAt, sameTrip, groupIds, finish };
   };
@@ -516,8 +556,7 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     const service = await fetchService(deps, train);
     const { leftAt, groupIds, finish } = await plan();
     const trip = trainTrip(user, groupIds, destinationName, train, lastLeg, service, leftAt, now);
-    await followTrain(store, trip, now);
-    return finish(trip);
+    return finish(await followTrain(store, trip), trip);
   }
   const etaEarly = parseTime(body.etaEarly, "etaEarly");
   const etaLate = parseTime(body.etaLate, "etaLate");
@@ -542,15 +581,13 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
     ...(sameTrip?.extendedUntil ? { extendedUntil: sameTrip.extendedUntil } : {}),
     status: "enRoute",
     leftAt,
-    updatedAt: now,
+    updatedAt: Math.max(now, leftAt),
     etaEarly,
     etaLate,
     ...(statusText ? { statusText } : {}),
   };
-  // Kept an hour past its hard end, so the cron can tell the others it has ended.
-  await store.saveTrip(trip, Math.max(60, expiresAt(trip) - now + 3600));
-  await track(store, trip, now);
-  return finish(trip);
+  await track(store, trip);
+  return finish(await store.saveUnderWay(trip, keptFor(trip, now)), trip);
 };
 export const putTrip = putTripFrom(false);
 export const putOldTrip = putTripFrom(true);
@@ -564,11 +601,11 @@ export const extendTrip: V2Handler = async (request, _env, deps, store) => {
   const leftAt = parseTime(body.leftAt, "leftAt");
   const until = parseTime(body.until, "until");
   const trip = await currentTrip(store, user.id, now);
-  if (trip?.status !== "enRoute" || trip.leftAt !== leftAt) throw new HttpError(410, "That trip has ended.");
+  if (trip?.status !== "enRoute" || trip.leftAt !== leftAt) throw tripEnded();
   // Never shortens it.
   const extended: V2Trip = { ...trip, extendedUntil: Math.min(capOf(trip), Math.max(until, trip.extendedUntil ?? 0)) };
-  await store.extendTrip(trip, extended.extendedUntil!, Math.max(60, (trip.train ? capOf(trip) : expiresAt(extended)) - now + 3600));
-  await track(store, extended, now);
+  await track(store, extended);
+  await store.extendTrip(trip, extended.extendedUntil!, keptFor(extended, now));
   return json({ ok: true });
 };
 
@@ -580,7 +617,9 @@ export const extendTrip: V2Handler = async (request, _env, deps, store) => {
 async function tripToFinish(request: Request, store: V2Store, user: User, now: number): Promise<V2Trip | null> {
   const text = await request.text();
   const body = text ? obj(parseJson(text), "body") : {};
-  const trip = await currentTrip(store, user.id, now);
+  // As recorded: one marked as over, whose end then couldn't be saved or sent, is ended again when the app tries again.
+  const recorded = await store.recordedTrip(user.id);
+  const trip = recorded && endedIfExpired(recorded, now);
   if (body.leftAt !== undefined) {
     const leftAt = parseTime(body.leftAt, "leftAt");
     if (trip?.leftAt !== leftAt) {
@@ -591,12 +630,16 @@ async function tripToFinish(request: Request, store: V2Store, user: User, now: n
   return trip?.status === "enRoute" ? trip : null;
 }
 
-/** The watchers are checked before the end is saved: if that fails nothing changes, and the app tries again. */
+/**
+ * The watchers are checked first: if that fails nothing changes, and the app tries again. Then the trip is marked as over,
+ * before its end is saved or sent, so that an update still on its way can't bring it back.
+ */
 async function finishTrip(store: V2Store, env: Env, deps: Deps, user: User, trip: V2Trip, end: Partial<V2Trip>): Promise<void> {
   const watchers = await watchersFor(env, user, trip.groupIds);
   const ended: V2Trip = { ...trip, ...end };
-  await store.saveTrip(ended, ARRIVED_VISIBLE + 60);
-  await inBackground(deps, tellWatchers(store, deps, user, ended, trip, watchers));
+  // Already over: this is a second try, or KV is behind and a newer trip has replaced it, whose record is left alone.
+  if (await store.markEnded(trip, capOf(trip))) await store.saveTrip(ended, ARRIVED_VISIBLE + 60);
+  await inBackground(deps, tellWatchers(store, env, deps, user, ended, trip, watchers));
 }
 
 // POST /v2/trip/cancel { leftAt? } → { ok }. The others see "Cancelled" for 10 minutes, then the trip is gone.
@@ -648,7 +691,7 @@ export const listTrips: V2Handler = async (request, env, deps, store) => {
     if (!mine && !trip.groupIds.some((id) => common.includes(id))) continue;
     const traveller = mine ? user : await store.user(memberId);
     // A trip that has dropped off the cron's list (two people setting off at the same moment) goes back on.
-    if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip, now);
+    if (trip.status === "enRoute" && !active.some((t) => t.userId === memberId)) await track(store, trip);
     if (!traveller) continue;
     trips.push({
       ...publicTrip(trip, traveller, now), mine,
@@ -683,8 +726,8 @@ export const startReplay: V2Handler = async (request, env, deps, store) => {
   const watchers = await watchersFor(env, user, groupIds);
   const train = replayTrain(scenario, now);
   const trip = trainTrip(user, groupIds, REPLAYS[scenario].toName, train, 0, replayBody(replayOf(train.serviceId)!, now), now, now);
-  await followTrain(store, trip, now);
-  return answerTrip(store, deps, user, trip, existing, watchers, true);
+  if (!(await followTrain(store, trip))) throw tripEnded();
+  return answerTrip(store, env, deps, user, trip, existing, watchers, true);
 };
 
 // ---- Live Activity push tokens

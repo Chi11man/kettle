@@ -5,7 +5,8 @@ import { MAX_TRIP } from "../tripMath";
 import type { TrainRef } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, parseCrs } from "../validate";
 import { replayOf } from "./replay";
-import { ACTIVE_GRACE, TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
+import { ACTIVE_GRACE } from "./ledger";
+import { TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
 import { parseBoard, parseCalls, parseRide, parseStations } from "./trainParse";
 import { rideState } from "./trainRide";
 import { expiresAt } from "./tripView";
@@ -98,15 +99,15 @@ export function trainTrip(
   return { groupIds, travellerId: user.id, destinationName, mode: "train", leftAt, train, lastLegSeconds, ...live };
 }
 
-/** Saves the trip and puts it on the cron's list. */
-export async function followTrain(store: V2Store, trip: V2Trip, now: number): Promise<void> {
-  await store.saveTrip(trip, TRAIN_TTL);
-  await track(store, trip, now);
+/** Puts the trip on the cron's list and saves it. False: it has ended meanwhile. */
+export async function followTrain(store: V2Store, trip: V2Trip): Promise<boolean> {
+  await track(store, trip);
+  return store.saveUnderWay(trip, TRAIN_TTL);
 }
 
 /** Puts a trip under way on the cron's list, until a while after its hard end (a train's window moves without the phone). */
-export function track(store: V2Store, trip: V2Trip, now: number): Promise<void> {
+export function track(store: V2Store, trip: V2Trip): Promise<void> {
   const replay = !!trip.train && !!replayOf(trip.train.serviceId);
   const until = (trip.train ? trip.leftAt + MAX_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
-  return store.trackTrip({ userId: trip.travellerId, until, ...(replay ? { replay } : {}) }, now);
+  return store.trackTrip({ userId: trip.travellerId, until, ...(replay ? { replay } : {}) });
 }

@@ -26,8 +26,9 @@ export function endedIfExpired(trip: V2Trip, now: number): V2Trip {
 
 /** The stored trip as it stands now. Everything that acts on a trip reads it this way. */
 export async function currentTrip(store: V2Store, userId: string, now: number): Promise<V2Trip | null> {
-  const trip = await store.trip(userId);
-  return trip && endedIfExpired(trip, now);
+  const recorded = await store.recordedTrip(userId);
+  const trip = recorded && endedIfExpired(recorded, now); // first: one that ran out of time says so for a while
+  return trip && store.unlessOver(trip);
 }
 
 export function publicTrip(trip: V2Trip, traveller: User, now: number) {
