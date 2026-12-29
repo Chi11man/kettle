@@ -1,6 +1,6 @@
 import CoreLocation
 
-/// The phone's location, only while a trip is under way (v2 decision 5), or once when saving a place as "my
+/// The phone's location, only while a trip is under way, or once when saving a place as "my
 /// current location". Low power by default: about 100 m accuracy, which rarely needs GPS. Finer (10 m) within 1 km,
 /// and the best accuracy just round the destination, so arrival can be confirmed. Locations go to the trip, never anywhere else, and are never logged.
 @MainActor
@@ -13,6 +13,8 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
     /// Every new fix while running.
     var onFix: (@MainActor (LocationFix) -> Void)?
     private(set) var latest: LocationFix?
+    /// Location has been allowed or refused, perhaps in the middle of a trip.
+    var onPermission: (@MainActor () -> Void)?
 
     override init() {
         super.init()
@@ -77,6 +79,13 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         resumeFixWaiters(nil)
     }
 
+    /// No fix for a while: a finer accuracy makes iOS look again, even standing still, without stopping location (which it
+    /// wouldn't let start again in the background). The next fix sets the accuracy the trip needs.
+    func lookAgain() {
+        guard precision != .doorstep else { return use(.approach) }
+        use(.doorstep)
+    }
+
     func use(_ wanted: LocationPrecision) {
         guard wanted != precision else { return }
         precision = wanted
@@ -135,6 +144,7 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let decided = manager.authorizationStatus != .notDetermined
         MainActor.assumeIsolated {
+            if decided { self.onPermission?() }
             guard decided, let waiter = self.permissionWaiter else { return }
             self.permissionWaiter = nil
             waiter.resume()
@@ -142,6 +152,6 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
-        // Usually transient (no fix yet). The trip carries on with its last ETA.
+        // Usually transient (no fix yet). `LocationHealth` notices if it isn't.
     }
 }

@@ -569,6 +569,22 @@ describe("Running late, for trips without a train", () => {
   });
 });
 
+describe("Still here: the same window again", () => {
+  it("is noted, and sent to nobody, however often it comes", async () => {
+    const { s, push, alex, sam, samId } = await pair();
+    await startToken(s, alex);
+    await v2(s, sam, "/v2/trip", drive(40, 45));
+    await activityToken(s, alex, samId, T0);
+    push.take();
+    for (const minute of [10, 20, 30]) {
+      s.clock.t = T0 + minute * MIN;
+      expect((await v2(s, sam, "/v2/trip", drive(40, 45, T0))).status).toBe(200);
+      expect(push.take()).toEqual([]);
+      expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ updatedAt: s.clock.t, status: "enRoute", window: "18:40–18:45" });
+    }
+  });
+});
+
 describe("A trip nobody ended", () => {
   async function underWay() {
     const p = await pair();

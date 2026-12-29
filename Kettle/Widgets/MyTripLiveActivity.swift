@@ -29,7 +29,7 @@ struct MyTripLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if context.state.trip.state == .enRoute {
                         VStack(spacing: 6) {
-                            SentLine(text: context.state.sentLine)
+                            SentLine(text: context.state.sentLine, warning: context.state.warning)
                             TripIntentButtons(trip: context.attributes.trip, isAsking: context.state.isAsking == true)
                         }
                     }
@@ -66,8 +66,8 @@ private struct MyTripBanner: View {
                         .font(.title3.weight(.bold).monospacedDigit())
                         .foregroundStyle(LivePalette.ink)
                         .lineLimit(1)
-                    if display.tone != .onTheWay || context.state.sentLine == nil { StatusLine(display: display) }
-                    else { SentLine(text: context.state.sentLine) }
+                    if context.state.warning == nil, display.tone != .onTheWay || context.state.sentLine == nil { StatusLine(display: display) }
+                    else { SentLine(text: context.state.sentLine, warning: context.state.trip.state == .enRoute ? context.state.warning : nil) }
                 }
                 Spacer(minLength: 0)
             }
@@ -79,10 +79,11 @@ private struct MyTripBanner: View {
 
 private struct SentLine: View {
     let text: String?
+    var warning: String?
 
     var body: some View {
-        if let text {
-            Text(text).font(.footnote).foregroundStyle(LivePalette.quiet).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        if let text = warning ?? text {
+            Text(text).font(.footnote).foregroundStyle(warning == nil ? LivePalette.quiet : LivePalette.amber).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

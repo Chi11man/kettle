@@ -61,6 +61,17 @@ struct NavigationProblemText: View {
     }
 }
 
+/// Location has gone in the middle of the trip: what that means for the others, and what to do.
+struct LocationNote: View {
+    @Environment(TripController.self) private var trips
+
+    var body: some View {
+        if let note = trips.locationNote {
+            Label(note, systemImage: "location.slash").font(.footnote).foregroundStyle(Color.kettleAmber)
+        }
+    }
+}
+
 /// This phone's trip: the window the others see, and I've arrived / End trip.
 struct MyTripCard: View {
     let trip: ActiveTrip
@@ -73,9 +84,12 @@ struct MyTripCard: View {
             if let window = trip.sentWindow {
                 Text(TripMath.formatWindow(etaEarly: window.etaEarly, etaLate: window.etaLate) ?? "")
                     .font(.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit())
-                Text("Others see this. It updates as you go.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if trips.locationNote == nil {
+                    Text("Others see this. It updates as you go.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
+            LocationNote()
             WatchersView()
             if trips.preciseLocationOff {
                 Text("Precise Location is off, so arrival isn't detected. Tap I've arrived when you get there.")

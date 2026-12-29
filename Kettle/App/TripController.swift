@@ -23,6 +23,10 @@ final class TripController {
     /// Precise Location is off for Two Sugars: arrival can't be detected automatically.
     private(set) var preciseLocationOff = false
 
+    /// Whether location is still working. nil: this trip doesn't use it.
+    private(set) var location: LocationHealth.State?
+    @ObservationIgnored private var locationHealth: LocationHealth? { didSet { if location != locationHealth?.state { location = locationHealth?.state } } }
+
     /// Whether each of the others has been sent this trip.
     private(set) var watchers: [Watcher] = []
 
@@ -56,6 +60,11 @@ final class TripController {
     init(session: Session) {
         self.session = session
         feed.onFix = { [weak self] fix in self?.received(fix) }
+        feed.onPermission = { [weak self] in
+            guard let self, self.locationHealth != nil else { return }
+            if self.feed.isAllowed { self.feed.resume() }
+            self.checkLocation()
+        }
         TripNotificationDelegate.onTap = { [weak self] button, trip in await self?.press(button, trip: trip) }
         #if os(iOS)
         TripIntentHandler.arrived = { [weak self] trip in await self?.press(.arrived, trip: trip) }
@@ -68,6 +77,7 @@ final class TripController {
             phase = .active(saved)
             if !endIfExpired() {
                 feed.start(mode: saved.mode)
+                locationHealth = LocationHealth(now: Date().timeIntervalSince1970)
                 watch()
                 present()
             }
@@ -133,6 +143,7 @@ final class TripController {
                 try? await Task.sleep(for: .seconds(TripRules.tick))
                 guard !Task.isCancelled, let self, !self.endIfExpired() else { return }
                 let now = Date().timeIntervalSince1970
+                self.checkLocation()
                 // In a task of its own: the end of the trip cancels this one.
                 await Task { await self.sendSavedFinish() }.value
                 guard !Task.isCancelled else { return }
@@ -151,6 +162,28 @@ final class TripController {
         }
     }
 
+    /// Is location still working? Looked at every tick, on every fix, and when permission changes.
+    private func checkLocation() {
+        guard var health = locationHealth else { return }
+        let before = health.state
+        health.look(now: Date().timeIntervalSince1970, latestFix: feed.latest?.time, isAllowed: feed.isAllowed)
+        locationHealth = health
+        guard health.state != before else { return }
+        // On a train location runs at its coarsest and reports only every kilometre, so silence says nothing there.
+        if case .active = phase, health.state == .checking { feed.lookAgain() }
+        log.add("location: \(health.state)")
+        present()
+    }
+
+    /// Only a drive, walk or transit trip is worked out from here.
+    private var isOnTrain: Bool {
+        if case .train = phase { return true }
+        return false
+    }
+
+    /// Why the others aren't getting anything newer, for the trip's card.
+    var locationNote: String? { location?.note(isTrain: isOnTrain) }
+
     /// The app is on screen again.
     func wake() {
         guard !endIfExpired() else { return }
@@ -158,10 +191,12 @@ final class TripController {
         switch phase {
         case .active:
             feed.resume()
+            checkLocation()
             present()
             recomputeIfDue()
         case .train(let trip):
             if trip.finalLeg != nil { feed.resume() }
+            checkLocation()
             present()
         case .idle, .starting: break
         }
@@ -175,7 +210,7 @@ final class TripController {
         guard let current else { return }
         let asking = current.end.isAsking(now: now)
         shownAsking = asking
-        let state = { MyTripState(trip: $0, sentLine: Watcher.line(self.watchers), isAsking: asking) }
+        let state = { MyTripState(trip: $0, sentLine: Watcher.line(self.watchers), isAsking: asking, warning: self.location?.line(isTrain: self.isOnTrain)) }
         switch phase {
         case .active(let trip):
             myActivity.show(state(trip.liveState), mode: trip.mode, trip: trip.id)
@@ -220,11 +255,13 @@ final class TripController {
         let now = Date().timeIntervalSince1970
         switch phase {
         case .active(let trip):
+            // Not from where they were before location went.
+            guard location?.isWorking == true else { return max(0, trip.eta - now) }
             let from = feed.latest?.coordinate ?? trip.etaComputedFrom
             return await JourneyTime.seconds(from: from, to: trip.destination.coordinate, mode: trip.mode) ?? max(0, trip.eta - now)
         case .train(let trip):
             // Off the train, it's the last leg from here; until then, the Worker's times.
-            if trip.arrivalCounts(at: now), let leg = trip.finalLeg, let here = feed.latest?.coordinate,
+            if trip.arrivalCounts(at: now), location?.isWorking == true, let leg = trip.finalLeg, let here = feed.latest?.coordinate,
                let seconds = await JourneyTime.seconds(from: here, to: leg.place.coordinate, mode: ArrivalRules.etaMode(for: leg.mode)) {
                 return seconds
             }
@@ -420,6 +457,7 @@ final class TripController {
             noteSent(shared)
             store.save(trip)
             phase = .active(trip)
+            locationHealth = LocationHealth(now: now)
             log.add("started: \(mode.rawValue), \(Self.minutes(seconds)) min to go")
             watch()
             followSending()
@@ -507,6 +545,7 @@ final class TripController {
         if let leg = trip.finalLeg {
             feed.start(mode: .train)
             feed.use(.far)
+            locationHealth = LocationHealth(now: Date().timeIntervalSince1970)
             arrival = ArrivalCheck(destination: leg.place.coordinate, mode: leg.mode)
         }
         // While the app is running (in the background too, with a final leg): notice when the trip is over, so
@@ -562,6 +601,7 @@ final class TripController {
     private func received(_ fix: LocationFix) {
         guard !endIfExpired() else { return }
         if phase == .idle { return feed.stop() } // no trip, no location
+        checkLocation()
         if case .train(let trip) = phase { return receivedOnTrain(fix, trip: trip) }
         guard let trip = activeTrip else { return }
         feed.use(TripRules.precision(trip, at: fix))
@@ -576,9 +616,10 @@ final class TripController {
         recomputeIfDue()
     }
 
-    /// A fresh ETA if the last is due one, whether or not the phone has moved: traffic changes while it stands still.
+    /// A fresh ETA if the last is due one, whether or not the phone has moved: traffic changes while it stands still. Never
+    /// from an old position: with location lost there's no new ETA, and no "still here" either.
     private func recomputeIfDue() {
-        guard let trip = activeTrip, trip.savedFinish == nil, !recomputing, !finishing,
+        guard location?.isWorking == true, let trip = activeTrip, trip.savedFinish == nil, !recomputing, !finishing,
               TripRules.shouldRecompute(trip, now: Date().timeIntervalSince1970) else { return }
         recomputing = true
         let from = feed.latest?.coordinate ?? trip.etaComputedFrom
@@ -615,7 +656,7 @@ final class TripController {
     private func sendIfChanged(_ trip: ActiveTrip, now: Double) async {
         var trip = trip
         let window = trip.window(now: now)
-        if !TripRules.needsSending(window, lastSent: trip.sentWindow) {
+        if !TripRules.needsSending(window, for: trip, now: now) {
             log.add("window unchanged: nothing to send")
         } else if let api = session.tripAPI() {
             let shown = TripMath.formatWindow(etaEarly: window.etaEarly, etaLate: window.etaLate) ?? "–"
@@ -625,8 +666,9 @@ final class TripController {
                     _ = try await api.sendTrip(.update(leftAt: sending.leftAt), destinationName: sending.destination.name,
                                                mode: sending.mode, window: window)
                 }
+                log.add(window == trip.sentWindow ? "still here" : "sent \(shown)")
                 trip.sentWindow = window
-                log.add("sent \(shown)")
+                trip.acceptedAt = now
             } catch APIError.tripEnded {
                 // The Worker says it's over (expired while this phone was offline, or ended elsewhere).
                 guard activeTrip?.id == trip.id, !finishing else { return }
@@ -788,6 +830,7 @@ final class TripController {
         sentTo = nil
         unsentExtension = nil
         shownAsking = nil
+        locationHealth = nil
         navigationOffer = nil
         navigationProblem = nil
         phase = .idle

@@ -40,6 +40,8 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     var etaComputedFrom: Coordinate
     /// The window the Worker last accepted. nil until the first send succeeds.
     var sentWindow: ArrivalWindow?
+    /// When the Worker last accepted anything about this trip. nil: saved by an older version.
+    var acceptedAt: Double?
     /// The Worker's departure time, which identifies the trip in every update. nil: saved by an older version.
     var leftAt: Double?
     /// Where the phone last was after moving `TripRules.movedDistance`, and when. nil: not since the start.
@@ -68,6 +70,7 @@ struct ActiveTrip: Codable, Equatable, Sendable {
     mutating func started(leftAt: Double, window: ArrivalWindow) {
         self.leftAt = leftAt
         sentWindow = window
+        acceptedAt = leftAt
         capAt = TripMath.cap(mode: mode, leftAt: leftAt,
                              firstEta: TripMath.middle(etaEarly: window.etaEarly, etaLate: window.etaLate))
     }
@@ -145,9 +148,13 @@ enum TripRules {
         return distance <= approachRadius ? .approach : .low
     }
 
-    /// Send only when the window (whole minutes) has changed since the Worker last accepted one.
-    static func needsSending(_ window: ArrivalWindow, lastSent: ArrivalWindow?) -> Bool {
-        window != lastSent
+    /// With nothing accepted for this long, the same window is sent again: the trip is still going. The Worker notes when,
+    /// and sends nobody anything.
+    static let stillHereAfter: Double = 10 * 60
+
+    /// Send when the window (whole minutes) has changed since the Worker last accepted one, or to say "still here".
+    static func needsSending(_ window: ArrivalWindow, for trip: ActiveTrip, now: Double) -> Bool {
+        window != trip.sentWindow || now - (trip.acceptedAt ?? 0) >= stillHereAfter
     }
 }
 

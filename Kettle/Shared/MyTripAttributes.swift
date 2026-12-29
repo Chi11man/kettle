@@ -20,6 +20,8 @@ struct MyTripState: Codable, Hashable, Sendable {
     var sentLine: String?
     /// "Still heading…?" is open: offer "Yes, still going".
     var isAsking: Bool? = nil
+    /// Location has gone, so the others aren't getting anything newer. In place of the line above, late or not.
+    var warning: String? = nil
 }
 
 extension LiveTripState {

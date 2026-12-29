@@ -170,11 +170,26 @@ struct TripTests {
         let later = t.window(now: t0 + 35 * 60)
         #expect(later.etaLate - later.etaEarly < atStart.etaLate - atStart.etaEarly)
 
-        #expect(TripRules.needsSending(atStart, lastSent: nil))
-        #expect(!TripRules.needsSending(atStart, lastSent: atStart))
+        #expect(TripRules.needsSending(atStart, for: t, now: t0))
+        var sent = t
+        sent.started(leftAt: t0, window: atStart)
+        #expect(!TripRules.needsSending(atStart, for: sent, now: t0))
         // The same ETA a few seconds later rounds to the same minutes: nothing to send.
-        #expect(!TripRules.needsSending(t.window(now: t0 + 5), lastSent: atStart))
-        #expect(TripRules.needsSending(later, lastSent: atStart))
+        #expect(!TripRules.needsSending(t.window(now: t0 + 5), for: sent, now: t0 + 5))
+        #expect(TripRules.needsSending(later, for: sent, now: t0 + 60))
+    }
+
+    @Test("Still here: the same window again, once the Worker has accepted nothing for 10 minutes")
+    func stillHere() {
+        var t = trip(eta: t0 + 1200, from: north(of: home, 5000))
+        let window = t.window(now: t0)
+        t.started(leftAt: t0, window: window)
+        #expect(!TripRules.needsSending(window, for: t, now: t0 + 599))
+        #expect(TripRules.needsSending(window, for: t, now: t0 + 600))
+        t.acceptedAt = t0 + 600
+        #expect(!TripRules.needsSending(window, for: t, now: t0 + 700))
+        t.acceptedAt = nil // a trip saved by an older version
+        #expect(TripRules.needsSending(window, for: t, now: t0 + 60))
     }
 
     @Test func theActiveTripSurvivesARelaunch() throws {
