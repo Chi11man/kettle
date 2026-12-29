@@ -219,6 +219,38 @@ describe("someone taken out of the group while a trip is being sent", () => {
   }
 });
 
+describe("a watcher who deletes their account while an update is being sent", () => {
+  it("leaves nothing of theirs behind, and the trip goes on for the others", async () => {
+    const { w, s } = await samSetOff();
+    await w.showing("Alex", "Sam", T0);
+    await w.showing("Kim", "Sam", T0);
+    onPut(w, "after", underWayRecord(w, "Sam"), () => w.post("Kim", "/v2/me/delete"));
+    expect((await update(w, "Sam", T0)).status).toBe(200);
+    expect(events(w)).toContainEqual(["1", "update"]);
+    expect([...s.kv.data.keys()].filter((k) => k.includes(w.ids.Kim))).toEqual([]);
+    const [mine] = (await w.get("Sam", "/v2/trips")).body.trips;
+    expect(mine.watchers).toEqual([w.ids.Alex]);
+  });
+});
+
+describe("the database going away in the middle of an update", () => {
+  for (const [when, status] of [["before", 200], ["after", 200]] as const) {
+    it(`just ${when} the trip is saved: nobody who wasn't already checked is sent anything`, async () => {
+      const { w, s } = await samSetOff();
+      await w.showing("Alex", "Sam", T0);
+      w.push.take();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      onPut(w, when, underWayRecord(w, "Sam"), async () => { s.db.down = true; });
+      expect((await update(w, "Sam", T0)).status).toBe(status);
+      expect(events(w)).toEqual([]); // no push without a check that the trip is still going
+      expect((await w.get("Alex", "/v2/trips")).status).toBe(503); // nor any list
+      s.db.down = false;
+      expect(await w.sees("Alex")).toEqual(["Sam"]);
+      vi.restoreAllMocks();
+    });
+  }
+});
+
 describe("the cron's list", () => {
   it("keeps everyone who sets off at the same moment, and ends each of their trips", async () => {
     const { w, s, home } = await world();
@@ -259,5 +291,20 @@ describe("an update naming someone else's trip", () => {
     expect((await update(w, "Alex", T0, 50)).status).toBe(410);
     expect(record(w, "Sam")).toEqual(before);
     expect(record(w, "Alex")).toMatchObject({ leftAt: T0 + 10 * MIN, etaEarly: T0 + 30 * MIN });
+  });
+
+  it("can't act as them by saying so, nor end or extend theirs", async () => {
+    const { w, s, home } = await samSetOff();
+    const before = record(w, "Sam");
+    s.clock.t = T0 + 10 * MIN;
+    const forged = { destinationName: "Elsewhere", mode: "drive", leftAt: T0, ...window(50), travellerId: w.ids.Sam, userId: w.ids.Sam, groupIds: [home] };
+    expect((await w.post("Alex", "/v2/groups/trip", forged)).status).toBe(410);
+    expect((await w.post("Alex", "/v2/trip/extend", { leftAt: T0, until: T0 + 3 * 3600, travellerId: w.ids.Sam })).status).toBe(410);
+    expect((await w.post("Alex", "/v2/trip/arrived", { leftAt: T0, travellerId: w.ids.Sam })).status).toBe(404);
+    await w.post("Alex", "/v2/trip/cancel", { leftAt: T0, travellerId: w.ids.Sam });
+    expect(record(w, "Sam")).toEqual(before);
+    expect(record(w, "Alex")).toBeNull();
+    expect(events(w)).toEqual([]);
+    expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([]);
   });
 });

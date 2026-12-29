@@ -147,6 +147,7 @@ export const deleteMe: V2Handler = async (request, env, deps, store) => {
   await groups.leaveAll(user.id);
   await stopSharing(store, deps, user, shared, []);
   await forgetActivities(store, user, [...shared.keys()], (await store.pushDevices(user.id)).devices);
+  for (const id of shared.keys()) await store.deleteSentStatuses(id, [user.id]); // whether they were sent someone's trip
   await store.deletePushDevices(user.id);
   await store.deleteUser(user);
   await groups.forget(user.id);
