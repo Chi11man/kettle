@@ -97,18 +97,19 @@ describe("an update that overlaps the end of its trip", () => {
     expect(new Set(events(w).map(([, event]) => event))).toEqual(new Set(["end"]));
   });
 
-  it("can be ended again if saving its end failed", async () => {
+  it("tells the others even if saving how it ended fails, and trying again does no harm", async () => {
     const { w, s } = await samSetOff();
     await w.showing("Alex", "Sam", T0);
     w.push.take();
     const put = s.kv.put.bind(s.kv);
     s.kv.put = async (key, value, options) => { if (value.includes('"arrived"')) throw new Error("KV down"); return put(key, value, options); };
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect((await w.post("Sam", "/v2/trip/arrived", { leftAt: T0 })).status).toBe(500);
-    expect((await update(w, "Sam", T0)).status).toBe(410); // over all the same
-    s.kv.put = put;
     expect((await w.post("Sam", "/v2/trip/arrived", { leftAt: T0 })).status).toBe(200);
     expect(events(w)).toEqual([["1", "end"]]);
+    s.kv.put = put;
+    expect((await w.post("Sam", "/v2/trip/arrived", { leftAt: T0 })).status).toBe(200);
+    expect((await update(w, "Sam", T0)).status).toBe(410);
+    expect(events(w)).toEqual([]);
     expect(await w.sees("Alex")).toEqual([]);
     vi.restoreAllMocks();
   });

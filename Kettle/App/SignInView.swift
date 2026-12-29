@@ -34,6 +34,12 @@ struct SignInView: View {
             .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
             .frame(height: 50)
             .disabled(session.isBusy)
+            if !session.signOuts.isEmpty {
+                Text("You're signed out on this phone. The server hasn't been told yet: that happens by itself when there's a connection.")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.kettleAmber)
+            }
             Text("\(Config.appName) uses your first name, never your email.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

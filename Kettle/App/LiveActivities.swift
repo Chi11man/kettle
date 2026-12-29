@@ -21,6 +21,8 @@ final class LiveActivities {
 
     @ObservationIgnored private let device = PushDevice.thisPhone()
     @ObservationIgnored private let api: @MainActor () -> KettleAPI?
+    /// A Live Activity has just appeared on this phone.
+    @ObservationIgnored private let appeared: @MainActor () async -> Void
     @ObservationIgnored private var listening = false
     /// The latest tokens, so they can be sent again after signing in (the token streams only report changes).
     @ObservationIgnored private var startToken: Data?
@@ -31,8 +33,9 @@ final class LiveActivities {
     /// The session the tokens were last sent with: a new sign-in sends them again.
     @ObservationIgnored private var sentWithSession: String?
 
-    init(api: @escaping @MainActor () -> KettleAPI?) {
+    init(api: @escaping @MainActor () -> KettleAPI?, appeared: @escaping @MainActor () async -> Void) {
         self.api = api
+        self.appeared = appeared
         status.remote = RemotePush.result
         RemotePush.onChange = { [weak self] step in self?.status.remote = step }
     }
@@ -54,13 +57,10 @@ final class LiveActivities {
         }
     }
 
-    /// Signing out: the Worker forgets this phone (while the session still works), and its activities go.
-    func signOut(using api: KettleAPI?) async {
-        try? await api?.unregisterPush(device: device)
-        await endAll()
-    }
+    /// A sign-out the Worker hasn't accepted yet: it can still start activities here, which `watch` takes off again.
+    func watchForStrays() { listen() }
 
-    /// The session ended without a sign-out (deleted, or refused): just clear the screen.
+    /// The session has ended: clears the screen.
     func endAll() async {
         sentWithSession = nil
         status.signedIn = false
@@ -172,10 +172,15 @@ final class LiveActivities {
     #if canImport(ActivityKit)
     private func watch(_ activity: Activity<KettleTripAttributes>) {
         let id = activity.id
+        guard api() != nil else { // nobody is signed in, so nobody's trips are shown here
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
         guard watched.insert(id).inserted else { return }
         let travellerId = activity.attributes.travellerId
         let leftAt = activity.attributes.leftAt
         let attributes = activity.attributes
+        Task { await appeared() }
         Task {
             for old in Activity<KettleTripAttributes>.activities where LiveActivityCleanup.isReplaced(old.attributes, by: attributes) {
                 await old.end(nil, dismissalPolicy: .immediate)

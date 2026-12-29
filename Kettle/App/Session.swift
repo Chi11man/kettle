@@ -36,6 +36,11 @@ final class Session {
     @ObservationIgnored private let knownGroups = KnownGroupsStore.onThisPhone
     /// Goes up around every change made here: an answer asked for before one is out of date.
     @ObservationIgnored private var changes = 0
+    /// Sign-outs the Worker hasn't accepted yet. Until it has, it may still send this phone what they could see.
+    private(set) var signOuts: [PendingSignOut] = SessionKeychain.readSignOuts()
+    @ObservationIgnored private var signingOut: Task<Void, Never>?
+    /// The try under way, if one is.
+    @ObservationIgnored private var signOutTry: Task<Void, Never>?
     @ObservationIgnored private var pendingSignIn: (identityToken: String, nonce: String)?
     /// The others' trips as Live Activities: this phone's push tokens, and tidying up.
     @ObservationIgnored private(set) var liveActivities: LiveActivities!
@@ -43,10 +48,12 @@ final class Session {
     init(server: URL? = ServerConfig.baseURL) {
         self.server = server
         if let server { api = KettleAPI(server: server, token: SessionKeychain.read()) }
-        liveActivities = LiveActivities { [weak self] in self?.tripAPI() }
+        liveActivities = LiveActivities(api: { [weak self] in self?.tripAPI() },
+                                        appeared: { [weak self] in await self?.checkNewActivity() })
         // Straight away, not when a screen appears: a push-to-start wakes the app in the background, and the new
         // activity's token must reach the Worker for its updates.
         if api?.token != nil { liveActivities.signedIn() }
+        finishSignOuts()
     }
 
     // MARK: Account
@@ -54,6 +61,7 @@ final class Session {
     /// On launch and whenever the app comes back: who am I, and who's in my groups?
     func refresh() async {
         guard let api else { return }
+        finishSignOuts()
         guard api.token != nil else {
             if phase == .loading { phase = .signedOut }
             return
@@ -83,6 +91,7 @@ final class Session {
     /// Sends the pending sign-in, now perhaps with a name (from the name screen).
     func finishSignIn(displayName: String?) async {
         guard let pending = pendingSignIn else { return }
+        await signOutTry?.value // or it could take this phone off again just after it's put back on
         await perform {
             do {
                 let result = try await self.client().signInWithApple(
@@ -91,6 +100,7 @@ final class Session {
                 self.api?.token = result.token
                 self.pendingSignIn = nil
                 self.show(result.me)
+                await self.signOutTry?.value // one that began meanwhile
                 self.liveActivities.signedIn()
             } catch APIError.nameNeeded {
                 self.phase = .needsName
@@ -108,17 +118,71 @@ final class Session {
         await perform { self.show(try await self.client().rename(to: name)) }
     }
 
-    /// Ends this device's session. The phone forgets the token even if the Worker can't be reached.
-    func signOut() async {
-        isBusy = true
-        await liveActivities.signOut(using: tripAPI())
-        try? await api?.signOut()
-        isBusy = false
+    /// Signs this phone out at once, and tells the Worker: to end the trip that was under way (`finish`), forget this phone
+    /// and end the session. If it can't be reached, that's kept and tried again until it accepts it.
+    func signOut(ending finish: SavedFinish?) async {
+        if let token = api?.token {
+            signOuts.append(PendingSignOut(token: token, userId: userId ?? "", deviceId: PushDevice.thisPhone().id, finish: finish))
+            keepSignOuts()
+        }
         forgetSession()
+        finishSignOuts()
+        await signOutTry?.value
     }
 
-    /// Deletes the account on the Worker (leaving every group), then signs out.
-    func deleteAccount() async {
+    /// Tries now, then every 30 seconds while the app is running. Also on launch, and whenever the app comes back.
+    private func finishSignOuts() {
+        guard !signOuts.isEmpty, server != nil else { return }
+        liveActivities.watchForStrays()
+        signingOut?.cancel()
+        signingOut = Task { [weak self] in
+            while !Task.isCancelled, let self, !self.signOuts.isEmpty {
+                await self.trySignOuts()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        // Started here too, so that whoever asked can wait for the first try.
+        startTry()
+    }
+
+    private func trySignOuts() async {
+        startTry()
+        await signOutTry?.value
+    }
+
+    private func startTry() {
+        guard signOutTry == nil, let api else { return }
+        signOutTry = Task {
+            defer { signOutTry = nil }
+            await withBackgroundTime("Sign out") {
+                for pending in self.signOuts {
+                    let left = await pending.send(with: api, signedInAgain: self.userId == pending.userId)
+                    guard let i = self.signOuts.firstIndex(where: { $0.token == pending.token }) else { continue }
+                    if let left { self.signOuts[i] = left } else { self.signOuts.remove(at: i) }
+                    self.keepSignOuts()
+                }
+            }
+        }
+    }
+
+    /// If the Keychain refuses, it's still tried for as long as the app runs.
+    private func keepSignOuts() { try? SessionKeychain.save(signOuts) }
+
+    private var userId: String? {
+        if case .signedIn(let me) = phase { return me.user.id }
+        return nil
+    }
+
+    /// A Live Activity has just been started on this phone. With a sign-out still to be accepted it may be for whoever
+    /// signed out, so it's checked at once against the trips this person can see.
+    private func checkNewActivity() async {
+        guard !signOuts.isEmpty else { return }
+        // iOS may have just launched the app for this, with nothing loaded yet.
+        if case .signedIn = phase { await refreshTrips() } else { await refresh() }
+    }
+
+    /// Deletes the account on the Worker (leaving every group), then signs out. False: it's still there.
+    func deleteAccount() async -> Bool {
         await perform {
             try await self.client().deleteAccount()
             self.forgetSession()

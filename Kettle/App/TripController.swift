@@ -35,6 +35,8 @@ final class TripController {
     @ObservationIgnored private let feed = LocationFeed()
     @ObservationIgnored private let store = ActiveTripStore.onThisPhone
     @ObservationIgnored private var recomputing = false
+    /// Any update on its way to the Worker, which the end of the trip has to wait for.
+    @ObservationIgnored private let updates = UpdateInFlight()
     @ObservationIgnored private var finishing = false
     @ObservationIgnored private var arrival: ArrivalCheck?
     @ObservationIgnored private let trainStore = TrainTripStore.onThisPhone
@@ -238,7 +240,7 @@ final class TripController {
         recomputing = true // no new window meanwhile
         defer { recomputing = false }
         do {
-            try await api.extendTrip(leftAt: trip, until: until)
+            try await updates.send { try await api.extendTrip(leftAt: trip, until: until) }
             log.add("extension sent")
             if unsentExtension?.until == until { unsentExtension = nil }
         } catch APIError.tripEnded {
@@ -556,7 +558,8 @@ final class TripController {
             defer { recomputing = false }
             let seconds = await JourneyTime.seconds(from: from, to: trip.destination.coordinate, mode: trip.mode)
             // Over, or another trip by now. iOS may have suspended the app while it waited, so the clock is checked again.
-            guard !endIfExpired(), var current = activeTrip, current.id == trip.id else { return }
+            // Being ended: nothing more is sent about it but the end.
+            guard !endIfExpired(), !finishing, var current = activeTrip, current.id == trip.id else { return }
             let now = Date().timeIntervalSince1970
             // No answer (e.g. transit data missing): keep the last ETA; its window still narrows with time.
             current.recalculated(seconds: seconds, from: from, now: now)
@@ -589,8 +592,11 @@ final class TripController {
         } else if let api = session.tripAPI() {
             let shown = TripMath.formatWindow(etaEarly: window.etaEarly, etaLate: window.etaLate) ?? "–"
             do {
-                _ = try await api.sendTrip(.update(leftAt: trip.leftAt), destinationName: trip.destination.name,
-                                           mode: trip.mode, window: window)
+                let sending = trip
+                try await updates.send {
+                    _ = try await api.sendTrip(.update(leftAt: sending.leftAt), destinationName: sending.destination.name,
+                                               mode: sending.mode, window: window)
+                }
                 trip.sentWindow = window
                 log.add("sent \(shown)")
             } catch APIError.tripEnded {
@@ -620,13 +626,22 @@ final class TripController {
     /// "I've arrived" (or automatic, near the destination).
     func arrive() async { await finish(.arrived) }
 
-    /// "End trip". `keepTrying` is false when signing out: nothing could be sent after that.
-    func cancel(keepTrying: Bool = true) async { await finish(.ended, keepTrying: keepTrying) }
+    /// "End trip".
+    func cancel() async { await finish(.ended) }
+
+    /// Signing out ends the trip here. The answer is what's left to tell the Worker, with the sign-out itself.
+    func stopForSignOut() async -> SavedFinish? {
+        await finishSettled()
+        guard !endIfExpired() else { return nil }
+        let left = savedFinish ?? workerId.map { SavedFinish(how: .ended, trip: $0) }
+        stopLocally() // first, so that no new update sets off
+        await updates.settle()
+        return left
+    }
 
     /// Tells the Worker, then ends the trip here. With no connection, the trip and the tap are kept (so the others aren't
     /// told something stale) and `sendSavedFinish` tries again.
-    private func finish(_ how: TripFinish, keepTrying: Bool = true) async {
-        if !keepTrying { await finishSettled() } // the last chance to send it
+    private func finish(_ how: TripFinish) async {
         guard !endIfExpired(), let trip = current, let api = session.tripAPI() else { return }
         guard !finishing else {
             // A retry is on its way: the latest tap is what's sent next.
@@ -636,6 +651,8 @@ final class TripController {
         finishing = true
         defer { finishing = false }
         let tripId = workerId
+        await updates.settle()
+        guard current?.id == trip.id else { return } // the update's answer was that it's over
         do {
             try await send(how, trip: tripId, with: api)
             finished(how, trip: trip.id)
@@ -643,7 +660,7 @@ final class TripController {
             signedOut()
         } catch {
             guard current?.id == trip.id else { return } // it expired meanwhile
-            if keepTrying, PushRetry.isWorthRetrying(error) {
+            if PushRetry.isWorthRetrying(error) {
                 keep(SavedFinish(how: how, trip: trip.id))
                 log.add("couldn't send \(how.rawValue): kept, to try again")
                 // Fixes arriving are what keep the app running with the phone locked.
@@ -662,6 +679,7 @@ final class TripController {
         guard !endIfExpired(), let saved = savedFinish, !finishing, let api = session.tripAPI() else { return }
         finishing = true
         defer { finishing = false }
+        await updates.settle()
         do {
             let check = saved.check(try await api.trips())
             // Asking took a moment: the trip may have expired, or the traveller tapped the other button.

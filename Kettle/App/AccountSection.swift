@@ -8,6 +8,7 @@ struct AccountSection: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
+    @State private var isLeaving = false
     @AppStorage(DebugSection.key) private var showsTesting = false
     @State private var taps = 0
 
@@ -18,10 +19,11 @@ struct AccountSection: View {
                 renaming = true
             }
             Button("Sign out") {
+                isLeaving = true
                 Task {
-                    await trips.cancel(keepTrying: false) // a trip under way ends first, so the others don't wait on it
-                    trips.stopLocally()
-                    await session.signOut()
+                    defer { isLeaving = false }
+                    // A trip under way ends first, so the others don't wait on it.
+                    await session.signOut(ending: await trips.stopForSignOut())
                 }
             }
             Button("Delete account", role: .destructive) { confirmDelete = true }
@@ -42,7 +44,7 @@ struct AccountSection: View {
                 }
             }
         }
-        .disabled(session.isBusy)
+        .disabled(session.isBusy || isLeaving || trips.phase == .starting) // a trip being started can't be ended yet
         .alert("Your name", isPresented: $renaming) {
             TextField("First name", text: $newName)
             Button("Save") { Task { await session.rename(to: newName) } }
@@ -53,8 +55,8 @@ struct AccountSection: View {
         .confirmationDialog("Delete your \(Config.appName) account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) {
                 Task {
-                    trips.stopLocally() // the account's trip is deleted with it
-                    await session.deleteAccount()
+                    // The account's trip is deleted with it. If that fails, both carry on.
+                    if await session.deleteAccount() { trips.stopLocally() }
                 }
             }
         } message: {

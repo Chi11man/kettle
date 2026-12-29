@@ -617,7 +617,7 @@ export const extendTrip: V2Handler = async (request, _env, deps, store) => {
 async function tripToFinish(request: Request, store: V2Store, user: User, now: number): Promise<V2Trip | null> {
   const text = await request.text();
   const body = text ? obj(parseJson(text), "body") : {};
-  // As recorded: one marked as over, whose end then couldn't be saved or sent, is ended again when the app tries again.
+  // As recorded, over or not: one marked as over whose end wasn't sent is ended again if the app tries again.
   const recorded = await store.recordedTrip(user.id);
   const trip = recorded && endedIfExpired(recorded, now);
   if (body.leftAt !== undefined) {
@@ -638,7 +638,10 @@ async function finishTrip(store: V2Store, env: Env, deps: Deps, user: User, trip
   const watchers = await watchersFor(env, user, trip.groupIds);
   const ended: V2Trip = { ...trip, ...end };
   // Already over: this is a second try, or KV is behind and a newer trip has replaced it, whose record is left alone.
-  if (await store.markEnded(trip, capOf(trip))) await store.saveTrip(ended, ARRIVED_VISIBLE + 60);
+  if (await store.markEnded(trip, capOf(trip))) {
+    // It's over either way, so a record that can't be saved only means the list doesn't say how. The others are still told.
+    await store.saveTrip(ended, ARRIVED_VISIBLE + 60).catch((e) => console.error("Trip's end not saved:", e instanceof Error ? e.name : "unknown"));
+  }
   await inBackground(deps, tellWatchers(store, env, deps, user, ended, trip, watchers));
 }
 
