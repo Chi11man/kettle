@@ -7,7 +7,7 @@ import type { SendOutcome, PushDevice, PushDevices, User, V2Store, V2Trip } from
 import { capOf, currentTrip, publicTrip, TIMED_OUT } from "./tripView";
 
 /**
- * Live Activities on the other members' phones (v2 decision 4).
+ * Live Activities on the other members' phones.
  *
  * Each phone registers its push-to-start token, and each Live Activity's own token, under the signed-in person
  * (POST /v2/push/register). When someone's trip changes, everyone it's shared with gets:

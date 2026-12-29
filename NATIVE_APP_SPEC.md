@@ -4,7 +4,9 @@ An iPhone app for people who live or travel together, such as **Alex** and **Sam
 
 **The goal is a public App Store app** that anyone can download and set up, so nothing may assume one household or two particular people. For now it's on TestFlight for one household. It's a personal project: keep it simple and dependable, and don't over-engineer it.
 
-This file says what the app does, why, and what's next. The API, storage and pushes are in `docs/households.md`, and the standing rules in `CLAUDE.md`. Code comments that cite "v2 decision 3", "4" or "5" mean, in order, the public-repo rule in `CLAUDE.md`, **Live Activities** below, and **Location and privacy** below.
+**Reassurance, not surveillance.** This is the principle to test every feature against. The traveller chooses to share one journey, with people they've picked, and those people learn when to expect them: not where they are, where they've been, or how they're driving. When the app doesn't know, it says so rather than showing an old answer as if it were current. It never makes someone account for a journey they didn't share.
+
+This file says what the app does, why, and what's next. The API, storage and pushes are in `docs/households.md`, and the standing rules in `CLAUDE.md`.
 
 ## Architecture
 
@@ -19,7 +21,7 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 - **One app, symmetrical.** Every phone can travel and watch, and several people can travel at once.
 - **The phone works out the arrival time** and sends only times, when they change. That's what lets coordinates stay on the phone.
 - **The Worker** decides who may see a trip, pushes it to them, and ends trips nobody ended.
-- **KV and D1:** group membership is in D1, because KV can be a minute out of date and someone who leaves must be gone at the next check. Everything else is in KV.
+- **KV and D1:** group membership is in D1, because KV can be a minute out of date and someone who leaves must be gone at the next check. For the same reason it's in D1 which trips are under way and which are over. Everything else is in KV.
 - v1 (`docs/v1.md`) runs on the same Worker, separately, until M8.
 
 ## People and groups
@@ -32,7 +34,9 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 ## Trips
 
 - **One trip per person, shared with one group**, picked beside **Go**. It starts with the group last picked for that saved place, or the main group. The Worker accepts up to five groups, but the app sends one. Only the start names the group, so nothing sent later can change who sees a trip.
-- **Only Go starts a trip.** The Worker answers a start with the trip's `leftAt`, and every update, arrival or cancel names the trip by it. An update to a trip that's over is refused (410) and the phone drops it. This is what stops ghost trips: a phone still following an old trip can't bring it back.
+- **Who sees a trip is settled at Go. It can shrink, but never grow.** Someone who joins the group mid-trip, or leaves and rejoins, waits for the next trip. Someone who was in it already and gets a new phone still sees it.
+- **What they're told about the place** is a saved place's own name. For anywhere else the traveller sees **They'll see: …** beside **Go** and can change it. It starts as a business, street or area, never with a house number or postcode, and only that text is sent.
+- **Only Go starts a trip.** The Worker answers a start with the trip's `leftAt`, and every update, arrival or cancel names the trip by it. An update to a trip that's over is refused (410) and the phone drops it. This is what stops ghost trips: a phone still following an old trip can't bring it back. A trip is marked as over before anything else about its end happens, and that's checked on every read, save and push, so a late or overlapping update can't either.
 - **The destination is fixed for the trip.** To go somewhere else, end it and start another.
 - **Every trip has a hard end**, worked out the same way by the phone and the Worker: 45 minutes after the window. At the late end of the window the phone asks **Still heading to …?**, and **Yes, still going** keeps the trip open longer, up to a safety cap fixed at the start. The exact rule: `docs/households.md` → Hard end.
 - **Who has been sent it:** the traveller sees "Sent to \<name\>", or why not. It means Apple accepted the push, not that anyone saw it.
@@ -42,9 +46,11 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 - **Start:** a mode (Drive, Walk, Transit, Train), then a saved place or an address search. A saved place suggests its usual mode, but a mode someone picked themselves is never overwritten.
 - **Saved places** live on the phone only. The Worker gets a place's name when a trip starts, and nothing else about it.
 - **The window** is a range, not a time, and it narrows on the way, because its margin is a share of the journey time left. The maths is in `Kettle/Shared/TripMath.swift` and `src/tripMath.ts`, held together by `fixtures/trip-math.json`.
-- **Keeping it fresh:** MapKit is asked again at least every 2 minutes, moving or not, because in a queue the arrival slips while the phone stands still. The Worker hears only when the window's minutes change. After standing still for a while (5 minutes near the destination, 30 elsewhere) the window stops sliding, so that a missed arrival can run late and end.
+- **Keeping it fresh:** MapKit is asked again at least every 2 minutes, moving or not, because in a queue the arrival slips while the phone stands still. The Worker hears when the window's minutes change or, if it has accepted nothing for 10 minutes, that the trip is still going ("still here", which nobody is sent). After standing still for a while (5 minutes near the destination, 30 elsewhere) the window stops sliding, so that a missed arrival can run late and end.
 - **Arrival** is strict on purpose: in the first field test, a 150 m circle ended a walk on the street behind the house. It takes a small radius for the mode, accurate fixes, the phone staying there, and MapKit agreeing that under a minute is left. The numbers are in `Kettle/Core/Arrival.swift`. **I've arrived** is always there by hand, and is the only way with Precise Location off.
 - **No connection:** **I've arrived** and **End trip** are kept with the trip and sent again until the Worker accepts them, or the trip reaches its hard end. They only ever apply to the trip they were tapped for.
+- **Location lost or refused mid-trip:** nothing is worked out from the old position and no "still here" goes. The trip's card and the traveller's Live Activity say why. Being parked or in a queue isn't lost location: the phone is asked for a finer fix first, and only if none comes in 2 minutes is it called lost (`Kettle/Core/LocationHealth.swift`).
+- **Signing out** works at once on the phone. If the Worker can't be reached, ending the trip, forgetting the phone and ending the session are kept in the Keychain and tried again until it accepts them. Until then any Live Activity the Worker still starts there is taken off again.
 - **Navigation:** once the Worker has the trip, the app offers to open directions in Google Maps, Apple Maps or Waze, and the trip has a **Navigate** button. It asks only then because Two Sugars may not be on screen again. Waze only drives, so other journeys go to Apple Maps. The destination goes to that app on the phone, never to the Worker.
 
 ## Live Activities
@@ -115,6 +121,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - Ending a trip with no connection.
 - The ETA refreshed at least every 2 minutes (needs a real drive).
 - The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
+- The pre-beta fixes of 29 Dec 2026: the name the others get, endings, signing out offline, who sees a trip, and going quiet.
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
 **M6.3 Share into the app:** not started. First, a pasted Google Maps or Apple Maps link, with the same **They'll see:** name as a searched address (`SharedName`). A share extension only if the user asks for it.
@@ -122,13 +129,13 @@ Stop after each milestone, and say exactly what to test on a phone.
 **Next, in this order**
 
 - **(a) M6.4 Darwin:** National Rail's own train feed, in place of Realtime Trains, whose licence is for personal use only. It's on the `darwin` branch, waiting for the user's key; then a check with real trains.
-- **(b) Before the friends and family beta:**
-  - When a phone registers during a trip shared with its owner, send it the current trip straight away. Today it waits until the window next changes.
-  - Logs hold IDs only. Today they also hold departure times, train statuses (which can name a station) and the last 4 characters of push tokens.
-- **(c) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
-- **(d) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
-- **(e) M7 Brand:** name to be confirmed (Homeward or Home Soon).
-- **(f) M8 Retire v1:** first, the places import must stop using v1 `GET /places`, or be removed. Then `docs/v1.md` → Retiring it.
+- **(b) "No update since …":** the Worker notices when a trip has gone quiet (`updatedAt`, now the last sign of life) and the others are told, so that an old estimate is never shown as current. The phone's half is built.
+- **(c) Train log clean-up:** logs hold IDs only. Today they also hold departure times, train statuses (which can name a station) and the last 4 characters of push tokens.
+- **(d) M8 Retire v1, before the beta:** first, the places import must stop using v1 `GET /places`, or be removed, and the code v2 shares with v1 (`Deps`, `pemToDer`, the routes and cron in `src/index.ts`) must move. Then `docs/v1.md` → Retiring it.
+- **(e) Also before the beta:** when a phone registers during a trip its owner can see, send it the current trip straight away. Today it waits until the window next changes.
+- **(f) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
+- **(g) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
+- **(h) M7 Brand:** name to be confirmed (Homeward or Home Soon).
 
 **After the beta:** scaling, App Store submission.
 

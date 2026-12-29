@@ -16,14 +16,16 @@ It's on TestFlight for one household (examples use **Alex** and **Sam**), and he
 **Privacy**
 - **Coordinates never leave the phone, and the Worker stores the minimum data needed.** Any change that would send or store more needs the user's explicit approval first: **ask before storing anything new on the Worker.** For the iPhone app it stores only this (KV: `src/v2/store.ts`; D1: `migrations/`):
   - **Person:** a random id, display name, when the account was made, and hashes of their Apple user id and session tokens (with when each session began).
-  - **Current trip:** destination name, mode, status and status line, the ids of the groups it's shared with, and its times (departure, window, last update, arrival or end, hard-end cap and extension). For a train, also what's listed under Trains.
+  - **Current trip:** destination name, mode, status and status line, the ids of the groups it's shared with, the latest place in their joining order when it started, and its times (departure, window, last update, arrival or end, hard-end cap and extension). For a train, also what's listed under Trains.
   - **Phones:** a random device id, which Apple push server it uses, its push-to-start token and when it last registered; for each Live Activity, its push token, whose trip it shows, and when that trip and the activity started.
   - **Sending:** for each watcher, whether they were sent the trip, or why not.
-  - **Housekeeping:** the ids of people with a trip under way, with an expiry; which late window or ended trip has been announced; hashes of used sign-in nonces.
-  - **Groups (D1):** each group's id, name and creator; who is in it, in joining order; each person's main group; unused invite codes, with who made them and when they expire. Until roadmap item (c), also each person's original household id, and in KV the old household records.
+  - **Housekeeping:** the ids of people with a trip under way, with an expiry; when each person's latest ended trip left, until no update to it could still arrive; which late window has been announced; hashes of used sign-in nonces.
+  - **Groups (D1):** each group's id, name and creator; who is in it, in joining order; each person's main group; unused invite codes, with who made them and when they expire. Until roadmap item (f), also each person's original household id, and in KV the old household records.
 - Never log coordinates, and never return them from any endpoint. No request bodies in logs.
 - Location is used only during a trip, or for one fix when someone saves a place as their current location.
-- **Trips start only when someone chooses to start one.** No automatic starts. Every trip has a hard end, and one that's over can't be resumed.
+- **Trips start only when someone chooses to start one.** No automatic starts. Every trip has a hard end, and one that's over can't be resumed: ending one marks it in D1 first, and that's checked on every read, save and push.
+- **An old estimate is never shown as current.** Not yet met: the phone does its part, but the Worker doesn't yet notice a trip that has gone quiet (roadmap (b)).
+- **No analytics, advertising or crash-reporting services** without the user's explicit approval.
 - v1 predates these rules and has narrower ones of its own (`docs/v1.md`). **Don't extend v1.**
 
 **Secrets and the public repo**
@@ -34,7 +36,9 @@ It's on TestFlight for one household (examples use **Alex** and **Sam**), and he
 **Keeping groups apart**
 - A group id in a request counts only if D1 says the caller is in that group. Otherwise the whole request is refused.
 - Check membership in D1 before every push, trip read and activity registration. If D1 can't be reached, share nothing. Never read membership from KV.
+- **A trip's audience can shrink but never grow.** It's settled at Go: someone who joins, or leaves and rejoins, waits for the next trip.
 - Watchers are never told anything about groups.
+- **A change to privacy or access needs tests that refuse the wrong person**, not only ones that let the right person in.
 - Only a trip's start names its groups, so an update can't change who sees it.
 - v2 keys live under `v2:`. v1 endpoints stay unchanged until M8.
 

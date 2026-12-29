@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The Live Activity's pieces, in the ring design (v2 decision 4): a deep teal ground, white ink, a mint ring
+// The Live Activity's pieces, in the ring design: a deep teal ground, white ink, a mint ring
 // and road bar, amber when late. Plain SwiftUI and LiveTripDisplay only, so the layout is easy to follow; the
 // ActivityConfiguration in KettleLiveActivity.swift puts them in place.
 

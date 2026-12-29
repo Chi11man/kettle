@@ -1,6 +1,6 @@
 import Foundation
 
-/// A point on the map. Coordinates stay on the phone: the Worker only ever gets names and times (v2 decision 5).
+/// A point on the map. Coordinates stay on the phone: the Worker only ever gets names and times.
 struct Coordinate: Codable, Hashable, Sendable {
     var latitude: Double
     var longitude: Double

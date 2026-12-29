@@ -2,8 +2,8 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// The Live Activity for someone else's trip. Started, updated and ended by the Worker's pushes; this phone's own
-/// trips never get one. Layout pieces are in LiveActivityViews.swift, wording and timing in LiveTripDisplay.
+/// The Live Activity for someone else's trip. Started, updated and ended by the Worker's pushes. This
+/// phone's own trip has another kind (MyTripLiveActivity). Layout pieces are in LiveActivityViews.swift, wording and timing in LiveTripDisplay.
 struct KettleLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: KettleTripAttributes.self) { context in

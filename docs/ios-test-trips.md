@@ -44,7 +44,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 
 - [ ] **Stationary:** start a drive with Google Maps in front, then sit still for 6 minutes. **Testing → Trip log** (tap "Signed in with Apple as…" five times) has a `recalculated` line at least every 2 minutes, and the watcher's window moves later.
 - [ ] **Who was sent it:** after **Go**, "Sent to \<name\>" is there as soon as the trip is (at worst "Sending to \<name\>…" first). `wrangler tail` has `sent status saved: <id> sent` under `POST /v2/groups/trip`. Turn Live Activities off on the watcher's phone, open the app there, and start again: "Couldn't reach \<name\>: notifications off".
-- [ ] **App not set up:** with someone in the group who has never opened the app on a phone (or who joins mid-trip), the traveller sees "Couldn't reach \<name\>: app not set up on their phone", not "Sending…".
+- [ ] **App not set up:** with someone in the group who has never opened the app on a phone the traveller sees "Couldn't reach \<name\>: app not set up on their phone", not "Sending…".
 - [ ] **Your own Live Activity:** the traveller's Lock Screen shows the window, "Sent to \<name\>", **I've arrived** and **End trip**, nothing cut off. Each button ends the trip with the phone locked, and the blue location pill goes.
 - [ ] **Still heading?** Start a short walk and don't go. At the late end of the window the question appears; tapping it ends the trip. (The window stops sliding after 30 minutes standing still, so allow for that.)
 - [ ] **Yes, still going:** let the question appear again. The Live Activity now has three buttons, all readable. Tap **Yes, still going** (once on the notification, once on the Live Activity): the trip carries on, the button goes, and Trip log says "still going: open until …" then "extension sent". The watcher sees no change.
@@ -71,6 +71,26 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] Search for a shop or station: it has its name.
 - [ ] Change the name, tap **Go**: the watcher's Live Activity and **On the way** show exactly what you typed.
 - [ ] A saved place has no **They'll see:** row, and goes by its own name.
+
+## Endings, and signing out offline
+
+- [ ] **Ending during an update:** on a walk, tap **End trip** (then, another time, **I've arrived**) just as **Trip log** shows a `recalculated` line. The watcher's Live Activity ends and doesn't come back in the next 5 minutes.
+- [ ] **Setting off together:** both phones tap **Go** within a few seconds, then leave the trips alone. Both end 45 minutes after their windows, on both phones.
+- [ ] **Sign out offline:** during a trip, turn on airplane mode and **Sign out**. The phone is signed out at once and says the server hasn't been told. Turn airplane mode off with the app open: within 30 seconds the note goes, and the other phone sees **Cancelled**.
+- [ ] **Nobody else's trips meanwhile:** sign out offline, close the app, turn airplane mode off, and set off on the other phone. If a Live Activity appears on the signed-out phone, it goes again by itself within moments. Open the app: the note goes, and the next trip shows nothing there.
+- [ ] **Delete account offline** (a test account): it says it can't, and the trip is still there and still updating.
+
+## Who sees a trip
+
+- [ ] During a trip, someone new joins the group. They see nothing of it, now or when the window moves, and the traveller's "Sent to" list doesn't name them. They get the next trip.
+- [ ] Someone in the group leaves mid-trip and rejoins: the trip goes from their phone and doesn't come back. They get the next one.
+
+## Going quiet
+
+- [ ] **Still here:** on a steady walk or drive of 20 minutes or more, if no window is sent for 10 minutes **Trip log** says `still here`. Nothing changes or buzzes on the watcher's phone.
+- [ ] **Parked or in a queue** for 15 minutes with the phone locked: the card and Live Activity never say location has gone. **Trip log** may show `location: checking`, then `location: working`.
+- [ ] **Permission withdrawn:** mid-trip, set Settings → Two Sugars → Location to **Never**, and go back to the app. The card says location is off and what to do, the Live Activity says **Location off: not updating**, fully readable, and **Trip log** has no more `recalculated`, `sent` or `still here`. Set it back to **While Using** and open the app: it carries on.
+- [ ] **No signal at all** (a long tunnel, or deep underground, for over 5 minutes): the same, saying it can't find you, and it carries on by itself afterwards.
 
 ## What to send back
 

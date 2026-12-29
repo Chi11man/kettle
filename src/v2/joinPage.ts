@@ -1,7 +1,7 @@
 import type { Env } from "../types";
 import { normaliseInviteCode } from "./crypto";
 
-// GET /join/<code>: the page an invite link opens. A tap on "Open in Kettle" opens the app with the code
+// GET /join/<code>: the page an invite link opens. A tap on "Open in Two Sugars" opens the app with the code
 // (custom URL scheme = the app's bundle id, the first of APPLE_CLIENT_IDS). The page never looks the code up:
 // it says nothing about any group and can't be used to test which codes exist.
 
