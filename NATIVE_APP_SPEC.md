@@ -62,7 +62,7 @@ The only thing shown outside the app: **no Home Screen or Lock Screen widgets**.
 - **No location outside a trip.** It starts on Go and stops on arrival, End trip or the hard end. The one exception is a single fix when someone saves a place as their current location. The app asks for "While Using", never "Always".
 - **Coordinates never leave the phone for the Worker.** MapKit's requests go to Apple, as the Maps app's do.
 - **Battery:** about 100 m accuracy on the way, finer within 1 km, best at the door. There's no distance filter, because with one iOS may suspend the app while the phone stands still, and then nothing is recalculated.
-- What the Worker keeps, and for how long: the top of `src/v2/store.ts`, and `docs/households.md` → Privacy. Trips expire by themselves, and there's no trip history. Deleting the account deletes the person's memberships, sessions, push tokens and trip with it.
+- What the Worker keeps: the list in `CLAUDE.md` → Privacy. Trips expire by themselves, and there's no trip history. Deleting the account deletes the person's memberships, sessions, push tokens and trip with it.
 - **Before a public release (UK GDPR):** a privacy policy, in-app consent, a short data-protection assessment, and a justification of background location for App Store review. Account deletion is built, but must also revoke the person's Apple tokens (`docs/households.md` → Known limits).
 
 ## Trains
@@ -104,12 +104,18 @@ Stop after each milestone, and say exactly what to test on a phone.
 - Removing someone from a group.
 - Cancelling unused invites.
 - "\<name\> joined \<group\>".
+- A picked mode is never overwritten.
+- The ring counts to the middle of the window.
+- "Sent to \<name\>" on the traveller's phone.
+- The app icon.
 
 **Built, still to be tested on phones** (`docs/ios-test-trips.md`)
 
 - A real drive that ends by itself, with no ghost trip the next day.
 - Ending a trip with no connection.
-- No phone test recorded yet for the rest of the 28 Dec 2026 batch: the ETA refreshed at least every 2 minutes, a picked mode never overwritten, the ring counting to the middle of the window, who has been sent the trip ("app not set up on their phone" included), no "Yes, still going" at the safety cap, "arrived" and "cancel" naming their trip, and the app icon.
+- The ETA refreshed at least every 2 minutes (needs a real drive).
+- The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
+- No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
 **M6.3 Share into the app:** not started. First, a pasted Google Maps or Apple Maps link. A share extension only if the user asks for it.
 
@@ -119,7 +125,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - **(b) Before the friends and family beta:**
   - When a phone registers during a trip shared with its owner, send it the current trip straight away. Today it waits until the window next changes.
   - Logs hold IDs only. Today they also hold departure times, train statuses (which can name a station) and the last 4 characters of push tokens.
-- **(c) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. `scripts/live-train-test.sh` and `scripts/live-v2-test.sh` still call some of them. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
+- **(c) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
 - **(d) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
 - **(e) M7 Brand:** name to be confirmed (Homeward or Home Soon).
 - **(f) M8 Retire v1:** first, the places import must stop using v1 `GET /places`, or be removed. Then `docs/v1.md` → Retiring it.
@@ -139,7 +145,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 The rules are in `CLAUDE.md`, and all of them apply here. For the app in particular:
 
 - Nothing on this Mac can build the app. Run `npm test`, build and test the Swift that can be (`docs/ios-build.md` → Checking locally without Xcode), and say which files only Codemagic compiles.
-- Keep changes small. After the user pushes, ask for the Codemagic result before building on the change.
+- Keep changes small. After any push that starts a build, check the Codemagic result before building on the change.
 - Background location, pushes, Live Activities and Sign in with Apple only work on real phones. Say so plainly, and add the test to the matching `docs/ios-test-*.md`.
 
 ## Human-only steps
