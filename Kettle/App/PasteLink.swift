@@ -36,7 +36,7 @@ struct PasteLinkRow: View {
         defer { working = false }
         switch await MapLinkFollower().read(await Self.text(in: items)) {
         case .place(let place): next = .confirm(await LinkedPlaceFinder.result(for: place))
-        case .search(let text): next = .search(text)
+        case .search(let words): next = .search(words)
         case .applePlace(let id): next = await LinkedPlaceFinder.applePlace(id: id).map(LinkStep.confirm)
         case .short, .unreadable: break
         }
@@ -65,7 +65,7 @@ struct PasteLinkRow: View {
 /// What a pasted link leads to: a place to confirm or, with no point that can be relied on, a search to choose from.
 enum LinkStep: Identifiable, Hashable {
     case confirm(PlaceResult)
-    case search(String)
+    case search(LinkedText)
     var id: Self { self }
 }
 
@@ -78,8 +78,8 @@ private struct LinkedPlaceView: View {
         NavigationStack {
             Group {
                 switch step {
-                case .search(let text):
-                    AddressSearchView(title: "Which place?", startingWith: text, closesWhenPicked: false) { step = .confirm($0) }
+                case .search(let words):
+                    AddressSearchView(title: "Which place?", link: words, closesWhenPicked: false) { step = .confirm($0) }
                 case .confirm(let place):
                     confirm(place)
                 }

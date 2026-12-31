@@ -20,18 +20,21 @@ struct MapLinkTests {
         #expect(read("https://www.google.com/maps/place/A%2FB+Cafe/@51.5,-0.9,17z/\(data)") == place("A/B Cafe"))
         #expect(read("https://www.google.com/maps/place/51%C2%B027'36.0%22N+0%C2%B058'12.0%22W/@51.5,-0.9,17z/\(data)") == place())
         #expect(read("https://www.google.com/maps/place//\(data)") == place())
+        #expect(read("https://www.google.com/maps/place/Example+Arms,+12+Example+Rd,+Reading+RG1+1AA/\(data)") == place("Example Arms", "12 Example Rd, Reading RG1 1AA"))
+        #expect(read("https://www.google.com/maps/place/12+Example+Rd,+Reading+RG1+1AA/\(data)") == place(nil, "12 Example Rd, Reading RG1 1AA"))
+        #expect(read("https://www.google.com/maps/place/Smith,+Jones+%26+Co/\(data)") == place("Smith, Jones & Co"))
     }
 
     @Test("Google: a name with only the middle of the map is searched for")
     func googleNameOnly() {
-        #expect(read("https://www.google.com/maps/place/Example+Cafe/@51.5,-0.9,17z") == .search("Example Cafe"))
-        #expect(read("https://www.google.com/maps/search/?api=1&query=Example+Cafe%2C+Reading&query_place_id=X") == .search("Example Cafe, Reading"))
-        #expect(read("https://www.google.com/maps/search/example+cafe/@51.5,-0.9,17z") == .search("example cafe"))
-        #expect(read("https://maps.google.com/?q=12+Example+Street,+Reading&ftid=0x1:0x2") == .search("12 Example Street, Reading"))
+        #expect(read("https://www.google.com/maps/place/Example+Cafe/@51.5,-0.9,17z") == .search(LinkedText("Example Cafe")))
+        #expect(read("https://www.google.com/maps/search/?api=1&query=Example+Cafe%2C+Reading&query_place_id=X") == .search(LinkedText("Example Cafe, Reading")))
+        #expect(read("https://www.google.com/maps/search/example+cafe/@51.5,-0.9,17z") == .search(LinkedText("example cafe")))
+        #expect(read("https://maps.google.com/?q=12+Example+Street,+Reading&ftid=0x1:0x2") == .search(LinkedText("12 Example Street, Reading")))
         // More than one place's point: no saying which.
-        #expect(read("https://www.google.com/maps/place/Example/data=!8m2!3d51.46!4d-0.97!8m2!3d51.4!4d-0.9") == .search("Example"))
+        #expect(read("https://www.google.com/maps/place/Example/data=!8m2!3d51.46!4d-0.97!8m2!3d51.4!4d-0.9") == .search(LinkedText("Example")))
         // Another kind of point.
-        #expect(read("https://www.google.com/maps/place/Example/data=!1m3!1d900!2d-0.97!3d51.46") == .search("Example"))
+        #expect(read("https://www.google.com/maps/place/Example/data=!1m3!1d900!2d-0.97!3d51.46") == .search(LinkedText("Example")))
     }
 
     @Test("Google: a point given as the place", arguments: [
@@ -58,10 +61,10 @@ struct MapLinkTests {
         #expect(read("\(base)//Example+Cafe/@51.5,-0.9,12z/data=!4m9!4m8!1m0\(end)!3e0") == place("Example Cafe"))
         #expect(read("\(base)/51.4,-0.9/51.46,-0.97/") == place())
         #expect(read("\(base)/?api=1&origin=51.4,-0.9&destination=51.46,-0.97&travelmode=driving") == place())
-        #expect(read("\(base)/?api=1&origin=Start&destination=Example+Cafe&waypoints=51.4,-0.9") == .search("Example Cafe"))
+        #expect(read("\(base)/?api=1&origin=Start&destination=Example+Cafe&waypoints=51.4,-0.9") == .search(LinkedText("Example Cafe")))
         #expect(read("https://maps.google.com/?saddr=51.4,-0.9&daddr=51.46,-0.97") == place())
         // Only the start has a point: it's never taken for the end's.
-        #expect(read("\(base)/Start+Road/Example+Cafe/@51.5,-0.9,12z/data=!4m9!4m8\(start)!1m0!3e0") == .search("Example Cafe"))
+        #expect(read("\(base)/Start+Road/Example+Cafe/@51.5,-0.9,12z/data=!4m9!4m8\(start)!1m0!3e0") == .search(LinkedText("Example Cafe")))
         // To "Your location", or nowhere yet.
         #expect(read("\(base)/Start+Road//@51.5,-0.9,12z/data=!4m9\(start)!1m0") == .unreadable)
         #expect(read("\(base)/Start+Road/@51.5,-0.9,12z") == .unreadable)
@@ -74,16 +77,16 @@ struct MapLinkTests {
         #expect(read("https://maps.apple.com/?address=1%20Example%20Street&auid=1&ll=51.46,-0.97&q=Example%20Cafe") == place("Example Cafe", "1 Example Street"))
         #expect(read("https://maps.apple.com/place?coordinate=51.46,-0.97&name=Dropped%20Pin") == place())
         #expect(read("https://maps.apple.com/place?place-id=I1") == .applePlace(id: "I1"))
-        #expect(read("https://maps.apple.com/?q=Example+Cafe&sll=51.46,-0.97") == .search("Example Cafe"))
-        #expect(read("https://maps.apple.com/search?query=cafe&center=51.46,-0.97") == .search("cafe"))
-        #expect(read("https://maps.apple.com/place?address=1%20Example%20Street&name=Example%20Cafe") == .search("Example Cafe, 1 Example Street"))
+        #expect(read("https://maps.apple.com/?q=Example+Cafe&sll=51.46,-0.97") == .search(LinkedText("Example Cafe")))
+        #expect(read("https://maps.apple.com/search?query=cafe&center=51.46,-0.97") == .search(LinkedText("cafe")))
+        #expect(read("https://maps.apple.com/place?address=1%20Example%20Street&name=Example%20Cafe") == .search(LinkedText(name: "Example Cafe", address: "1 Example Street")))
     }
 
     @Test("Apple directions: where they end")
     func appleDirections() {
         #expect(read("https://maps.apple.com/directions?source=51.4,-0.9&waypoint=51.41,-0.91&destination=51.46,-0.97&mode=driving") == place())
         #expect(read("https://maps.apple.com/directions?destination=Example%20Cafe&destination-place-id=I2") == .applePlace(id: "I2"))
-        #expect(read("https://maps.apple.com/?saddr=51.4,-0.9&daddr=1+Example+Street") == .search("1 Example Street"))
+        #expect(read("https://maps.apple.com/?saddr=51.4,-0.9&daddr=1+Example+Street") == .search(LinkedText("1 Example Street")))
         #expect(read("https://maps.apple.com/directions?source=51.4,-0.9") == .unreadable)
     }
 
@@ -131,7 +134,7 @@ struct MapLinkFollowerTests {
     func short() async {
         let full = "https://www.google.com/maps/place/Example+Cafe/@51.5,-0.9,17z/data=!8m2!3d51.46!4d-0.97"
         #expect(await follow("Here: \(google)", [google: full]) == (place("Example Cafe"), [google]))
-        #expect(await follow(google, [google: "https://maps.google.com?q=Example+Cafe,+Reading&ftid=0x1:0x2"]) == (.search("Example Cafe, Reading"), [google]))
+        #expect(await follow(google, [google: "https://maps.google.com?q=Example+Cafe,+Reading&ftid=0x1:0x2"]) == (.search(LinkedText("Example Cafe, Reading")), [google]))
         #expect(await follow(apple, [apple: "https://maps.apple.com/place?coordinate=51.46,-0.97&name=Example"]) == (place("Example"), [apple]))
         #expect(await follow(apple, [apple: "/p/def", "https://maps.apple/p/def": "http://maps.apple.com/?daddr=51.46,-0.97"]) == (place(), [apple, "https://maps.apple/p/def"]))
     }
@@ -139,7 +142,7 @@ struct MapLinkFollowerTests {
     @Test("A full link never goes online")
     func full() async {
         #expect(await follow("https://www.google.com/maps/@51.46,-0.97,15z", [:]) == (.unreadable, []))
-        #expect(await follow("https://maps.google.com/?q=Example+Cafe", [:]) == (.search("Example Cafe"), []))
+        #expect(await follow("https://maps.google.com/?q=Example+Cafe", [:]) == (.search(LinkedText("Example Cafe")), []))
         #expect(await follow("no link here", [:]) == (.unreadable, []))
         #expect(await follow("https://example.com/maps", [:]) == (.unreadable, []))
     }

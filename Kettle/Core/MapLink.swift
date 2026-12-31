@@ -7,8 +7,8 @@ import Foundation
 enum MapLink {
     enum Reading: Equatable, Sendable {
         case place(LinkedPlace)
-        /// A name or address with no point that can be relied on: for the address search, and the person to choose.
-        case search(String)
+        /// A name or address with no point that can be relied on: for LinkedSearch, and the person to choose.
+        case search(LinkedText)
         /// Apple's own id for a place, which MapKit can look up.
         case applePlace(id: String)
         /// It says nothing itself: where it redirects to does.
@@ -82,7 +82,7 @@ enum MapLink {
             let points = pairs("!8m2!3d(\(number))!4d(\(number))", in: rest.dropFirst().joined(separator: "/"))
             let name = rest.first.flatMap { decoded($0) }
             if points.count == 1, let point = coordinate(latitude: points[0].0, longitude: points[0].1) {
-                return .place(LinkedPlace(name: name.flatMap(realName), coordinate: point))
+                return .place(labelled(name, at: point))
             }
             return name.map(read) ?? .unreadable
         case "search":
@@ -108,7 +108,7 @@ enum MapLink {
         let points = pairs("!2m2!1d(\(number))!2d(\(number))", in: end.map { path[$0...].joined(separator: "/") } ?? "")
         let named = stops.filter { !$0.isEmpty }
         if points.count == named.count, let own = points.last, let point = coordinate(latitude: own.1, longitude: own.0) {
-            return .place(LinkedPlace(name: realName(destination), coordinate: point))
+            return .place(labelled(destination, at: point))
         }
         return read(destination)
     }
@@ -132,8 +132,8 @@ enum MapLink {
             return .place(LinkedPlace(name: name.flatMap(realName), address: address, coordinate: point))
         }
         if let id = query["place-id"] { return .applePlace(id: id) }
-        let words = [name.flatMap(realName), address].compactMap { $0 }
-        if !words.isEmpty { return read(words.joined(separator: ", ")) }
+        if let name = name.flatMap(realName), let address { return .search(LinkedText(name: name, address: address)) }
+        if let words = name.flatMap(realName) ?? address { return read(words) }
         return query["query"].map(read) ?? .unreadable
     }
 
@@ -143,7 +143,14 @@ enum MapLink {
     private static func read(_ text: String) -> Reading {
         let text = text.hasPrefix("loc:") ? String(text.dropFirst(4)) : text
         if let point = coordinate(text) { return .place(LinkedPlace(coordinate: point)) }
-        return realName(text).map(Reading.search) ?? .unreadable
+        return realName(text).map { .search(LinkedText($0)) } ?? .unreadable
+    }
+
+    /// Google may give the address after the name, or in place of one.
+    private static func labelled(_ line: String?, at point: Coordinate) -> LinkedPlace {
+        guard let line = line.flatMap(realName) else { return LinkedPlace(coordinate: point) }
+        let words = LinkedText(line)
+        return LinkedPlace(name: words.name, address: words.address, coordinate: point)
     }
 
     private struct Query {

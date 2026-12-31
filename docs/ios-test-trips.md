@@ -76,7 +76,15 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 
 Copy each link in the Maps app (**Share** → **Copy**), then **Go somewhere** → **Paste link from Maps** → **Paste**. If one fails, note which app and what kind of place, not the link itself.
 
-- [ ] **Google Maps, a shop:** its name and address, and the pin on the right building. Or, if the link had no point, **Which place?** opens with it typed in: choose it, and the same screen follows.
+- [ ] **Google Maps, a shop:** its name and address, and the pin on the right building. Or, if the link had no point, **Which place?** opens with it typed in, and finds it: choose it, and the same screen follows.
+- [ ] **Which place?**, from a Google Maps short link to a pub or shop (its name and whole address are typed in):
+  - [ ] The place is listed first, under Apple's name for it, and nothing is chosen until you tap it.
+  - [ ] A chain or a common pub name: the one at the link's address comes first, not one in another town.
+  - [ ] Somewhere Apple Maps doesn't have (new, or renamed): "Couldn't find “…” there, only its address", with the address under it, not called by the link's name.
+  - [ ] Change the text as soon as the screen opens: the results are for what you typed, and the link's never come back.
+  - [ ] Type nonsense: "Nothing found", suggesting a town or postcode only if the text has neither.
+  - [ ] Turn on airplane mode, then change the text: "The search failed…" with **Try again**, not "Nothing found". Turn it off and tap **Try again**: the results come.
+- [ ] **Typing an address** in **Go somewhere** → search still suggests places as you type. A whole name and address typed or pasted in finds something too.
 - [ ] **Google Maps, a home address:** the same. After **Use this place**, **They'll see:** has the street or area only: no number, no postcode, no house name.
 - [ ] **Google Maps, a dropped pin**, and **directions**: the pin, and where the directions *end*.
 - [ ] **Apple Maps, a shop, a home address and a dropped pin:** as above.
