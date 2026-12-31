@@ -72,6 +72,21 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] Change the name, tap **Go**: the watcher's Live Activity and **On the way** show exactly what you typed.
 - [ ] A saved place has no **They'll see:** row, and goes by its own name.
 
+## A pasted Maps link
+
+Copy each link in the Maps app (**Share** → **Copy**), then **Go somewhere** → **Paste link from Maps** → **Paste**. If one fails, note which app and what kind of place, not the link itself.
+
+- [ ] **Google Maps, a shop:** its name and address, and the pin on the right building. Or, if the link had no point, **Which place?** opens with it typed in: choose it, and the same screen follows.
+- [ ] **Google Maps, a home address:** the same. After **Use this place**, **They'll see:** has the street or area only: no number, no postcode, no house name.
+- [ ] **Google Maps, a dropped pin**, and **directions**: the pin, and where the directions *end*.
+- [ ] **Apple Maps, a shop, a home address and a dropped pin:** as above.
+- [ ] **A message with the link in the middle of it** works too.
+- [ ] **Nothing starts by itself:** **Cancel** on the map leaves the New trip screen as it was. After **Use this place**, only **Go** starts a trip, and the directions question follows as usual. The watcher sees exactly the **They'll see:** text.
+- [ ] **Save this place** (under the pasted place): name it and save. It's ticked in the list, and **They'll see:** has gone.
+- [ ] **Saved places** → **Add a place** → **Paste link from Maps:** fills in the address and map, and the name if it's a business.
+- [ ] **Not a place:** copy some other link, or text with none. It says "Couldn't read that link. Search for the address instead." The same in airplane mode with a short link, within about 5 seconds.
+- [ ] **The clipboard:** opening the screen shows no "pasted from" notice. Nothing is read until you tap **Paste**.
+
 ## Endings, and signing out offline
 
 - [ ] **Ending during an update:** on a walk, tap **End trip** (then, another time, **I've arrived**) just as **Trip log** shows a `recalculated` line. The watcher's Live Activity ends and doesn't come back in the next 5 minutes.

@@ -56,4 +56,16 @@ struct SharedNameTests {
         #expect(Set(sent.keys) == ["destinationName", "mode", "etaEarly", "etaLate", "start", "groupIds"])
         #expect(sent["destinationName"] as? String == "Example Street")
     }
+
+    @Test("A copied link's name counts as a business only if Apple Maps lists one called that right there")
+    func linkedBusiness() {
+        let nearby = ["Example & Sons", "Reading Café"]
+        #expect(PlaceParts.business(named: "example and sons", among: nearby) == "Example & Sons")
+        #expect(PlaceParts.business(named: "Reading Cafe, 12 Example Street, Reading", among: nearby) == "Reading Café")
+        #expect(PlaceParts.business(named: "Rose Cottage", among: nearby) == nil)
+        #expect(PlaceParts.business(named: "12 Example Street", among: nearby) == nil)
+        #expect(PlaceParts.business(named: "Reading Cafeteria", among: nearby) == nil)
+        #expect(PlaceParts.business(named: nil, among: nearby) == nil)
+        #expect(PlaceParts.business(named: "Rose Cottage", among: ["", "★"]) == nil)
+    }
 }

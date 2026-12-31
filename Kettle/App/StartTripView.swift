@@ -7,11 +7,13 @@ struct StartTripView: View {
     @Environment(Places.self) private var places
     @Environment(Session.self) private var session
     @State private var destination: Destination?
-    /// What was searched for, in Apple Maps' words, and what the others will be told instead.
-    @State private var searched = ""
+    /// What was searched for or pasted, and what the others will be told instead of its name.
+    @State private var searched: PlaceResult?
     @State private var sharedName = ""
     /// The saved place `destination` came from. nil: it was searched for.
     @State private var chosenPlace: SavedPlace.ID?
+    /// `searched`, being saved.
+    @State private var saving: SavedPlace?
     @State private var modeChoice = ModeChoice()
     private var mode: TravelMode { modeChoice.mode }
 
@@ -82,21 +84,22 @@ struct StartTripView: View {
                         }
                     }
                     NavigationLink {
-                        AddressSearchView(title: "Where to?") { result in
-                            searched = result.name.isEmpty ? result.address : result.name
-                            sharedName = SharedName.suggestion(for: result.parts)
-                            destination = Destination(name: sharedName, coordinate: result.coordinate)
-                            chosenPlace = nil
-                        }
+                        AddressSearchView(title: "Where to?", onPick: choose)
                     } label: {
-                        if isSearched {
+                        if isSearched, let searched {
                             HStack {
-                                Label(searched, systemImage: "mappin")
+                                Label(searched.title, systemImage: "mappin")
                                 Spacer()
                                 Image(systemName: "checkmark")
                             }
                         } else {
                             Label("Search for an address", systemImage: "magnifyingglass")
+                        }
+                    }
+                    PasteLinkRow(onPick: choose)
+                    if isSearched, let searched {
+                        Button { saving = searched.toSave(mode: mode) } label: {
+                            Label("Save this place", systemImage: "plus")
                         }
                     }
                 }
@@ -143,6 +146,11 @@ struct StartTripView: View {
                 }
             }
             .navigationTitle("New trip")
+            .sheet(item: $saving) { place in
+                PlaceEditView(place: place, isNew: true) { // then the trip is to the saved place, by its own name
+                    if let saved = places.list.places.first(where: { $0.id == place.id }) { choose(saved) }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -162,6 +170,14 @@ struct StartTripView: View {
         var all = choices ?? SharingChoices()
         all.remember(groupId, for: place)
         SharingChoiceStore.onThisPhone.save(all)
+    }
+
+    /// Searched for, or from a pasted link.
+    private func choose(_ result: PlaceResult) {
+        searched = result
+        sharedName = SharedName.suggestion(for: result.parts)
+        destination = Destination(name: sharedName, coordinate: result.coordinate)
+        chosenPlace = nil
     }
 
     private func choose(_ place: SavedPlace) {

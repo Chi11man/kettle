@@ -42,6 +42,7 @@ struct PlaceEditView: View {
                             Text(place.address)
                         }
                     }
+                    PasteLinkRow(onPick: use)
                     if let coordinate = place.coordinate {
                         PlaceMap(name: place.name, coordinate: coordinate)
                             .listRowInsets(EdgeInsets())
@@ -72,7 +73,7 @@ struct PlaceEditView: View {
     }
 
     private func use(_ result: PlaceResult) {
-        place.address = result.address.isEmpty ? result.name : result.address
+        place.address = result.address.isEmpty ? result.title : result.address
         place.latitude = result.coordinate.latitude
         place.longitude = result.coordinate.longitude
         if place.name.isEmpty, result.isNamed { place.name = DisplayName.shortened(result.name) ?? "" }
@@ -88,7 +89,7 @@ struct PlaceEditView: View {
 }
 
 /// A still map with one pin, to check an address by eye.
-private struct PlaceMap: View {
+struct PlaceMap: View {
     let name: String
     let coordinate: Coordinate
 

@@ -31,6 +31,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 
 - Location is used only during a trip, or once if you save a place as "my current location". It stops when the trip ends.
 - Journey times and address searches use Apple Maps on the phone, so Apple handles those requests, as it does for the Maps app.
+- If you paste a link from Google Maps or Apple Maps, the app reads the clipboard only when you tap Apple's **Paste** button, and reads the link on the phone. A *short* link (`maps.app.goo.gl` or `maps.apple`) doesn't say where it leads, so the phone asks Google or Apple, which tells them it was opened from your internet address. It sends no cookies and loads no page. The place is then looked up with Apple Maps, like a search. Our server never gets the link, and the app doesn't keep it.
 - If you choose to open navigation, the destination is passed to the app you picked (Google Maps, Apple Maps or Waze) on the phone, never to our server. That app then handles it under its own privacy policy.
 - Trips expire by themselves. There's no trip history, no analytics and no third-party code in the app.
 - Only the group you pick sees a trip, and it isn't told about your other groups. People can delete their account from the app.

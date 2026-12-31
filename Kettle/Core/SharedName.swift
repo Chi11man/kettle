@@ -11,6 +11,20 @@ struct PlaceParts: Hashable, Sendable {
     /// The neighbourhood, or the town.
     var area: String?
     var postcode: String?
+
+    /// A copied link's name can be a house's, so it's only taken as a business if Apple Maps lists one called that right
+    /// there. Then it goes by Apple's name for it.
+    static func business(named name: String?, among nearby: [String]) -> String? {
+        guard let name = name.map(plain), !name.isEmpty else { return nil }
+        // Google may put the address after the name.
+        return nearby.first { !plain($0).isEmpty && plain($0) == name } ?? nearby.first { !plain($0).isEmpty && name.hasPrefix(plain($0) + " ") }
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "&", with: " and ")
+            .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
 }
 
 enum SharedName {

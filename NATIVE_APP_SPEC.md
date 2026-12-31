@@ -43,7 +43,9 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 
 ## The traveller's phone
 
-- **Start:** a mode (Drive, Walk, Transit, Train), then a saved place or an address search. A saved place suggests its usual mode, but a mode someone picked themselves is never overwritten.
+- **Start:** a mode (Drive, Walk, Transit, Train), then a saved place, an address search or a pasted Maps link. A saved place suggests its usual mode, but a mode someone picked themselves is never overwritten.
+- **Paste link from Maps** (also when saving a place): Apple's paste button, so the clipboard is read only on a tap. The place is shown on a map to confirm, then acts as a searched address, **They'll see:** included. A point is used only where it's clearly the place's own, never the middle of the map; with only a name, the address search opens with it typed in. The link's own name is suggested to the others only if Apple Maps lists a business called that there, because it might be a house's. A searched or pasted place can be saved from the New trip screen.
+- **Reading the link:** on the phone. All the formats are in `Kettle/Core/MapLink.swift`, which says what's documented and what isn't. Only a short link goes online, to find where it redirects (`MapLinkFollower.swift`): HTTPS, map hosts only, no cookies, 5 seconds, 3 redirects at most. No page is loaded, so it stops at a consent page. Links, names and points are never logged.
 - **Saved places** live on the phone only. The Worker gets a place's name when a trip starts, and nothing else about it.
 - **The window** is a range, not a time, and it narrows on the way, because its margin is a share of the journey time left. The maths is in `Kettle/Shared/TripMath.swift` and `src/tripMath.ts`, held together by `fixtures/trip-math.json`.
 - **Keeping it fresh:** MapKit is asked again at least every 2 minutes, moving or not, because in a queue the arrival slips while the phone stands still. The Worker hears when the window's minutes change or, if it has accepted nothing for 10 minutes, that the trip is still going ("still here", which nobody is sent). After standing still for a while (5 minutes near the destination, 30 elsewhere) the window stops sliding, so that a missed arrival can run late and end.
@@ -66,7 +68,7 @@ The only thing shown outside the app: **no Home Screen or Lock Screen widgets**.
 ## Location and privacy
 
 - **No location outside a trip.** It starts on Go and stops on arrival, End trip or the hard end. The one exception is a single fix when someone saves a place as their current location. The app asks for "While Using", never "Always".
-- **Coordinates never leave the phone for the Worker.** MapKit's requests go to Apple, as the Maps app's do.
+- **Coordinates never leave the phone for the Worker.** MapKit's requests go to Apple, as the Maps app's do. A pasted short link is looked up with Google or Apple.
 - **Battery:** about 100 m accuracy on the way, finer within 1 km, best at the door. There's no distance filter, because with one iOS may suspend the app while the phone stands still, and then nothing is recalculated.
 - What the Worker keeps: the list in `CLAUDE.md` → Privacy. Trips expire by themselves, and there's no trip history. Deleting the account deletes the person's memberships, sessions, push tokens and trip with it.
 - **Before a public release (UK GDPR):** a privacy policy, in-app consent, a short data-protection assessment, and a justification of background location for App Store review. Account deletion is built, but must also revoke the person's Apple tokens (`docs/households.md` → Known limits).
@@ -124,7 +126,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - The pre-beta fixes of 29 Dec 2026: the name the others get, endings, signing out offline, who sees a trip, and going quiet.
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
-**M6.3 Share into the app:** not started. First, a pasted Google Maps or Apple Maps link, with the same **They'll see:** name as a searched address (`SharedName`). A share extension only if the user asks for it.
+**M6.3 Start from a Maps link:** built as a pasted Google Maps or Apple Maps link; needs its phone tests (`docs/ios-test-trips.md` → A pasted Maps link), above all with real short links. A share extension only if the user asks for it.
 
 **Next, in this order**
 

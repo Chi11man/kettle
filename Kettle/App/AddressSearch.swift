@@ -77,6 +77,10 @@ final class AddressCompleter: NSObject, MKLocalSearchCompleterDelegate {
 struct AddressSearchView: View {
     let title: String
     var offersCurrentLocation = false
+    /// Typed in already, from a pasted link.
+    var startingWith = ""
+    /// False: `onPick` shows what comes next.
+    var closesWhenPicked = true
     let onPick: (PlaceResult) -> Void
     @Environment(Places.self) private var places
     @Environment(\.dismiss) private var dismiss
@@ -123,6 +127,7 @@ struct AddressSearchView: View {
         }
         .onAppear {
             if let near = places.list.places.lazy.compactMap(\.coordinate).first { completer.prefer(near: near) }
+            if query.isEmpty { query = startingWith } // which searches for it
         }
     }
 
@@ -152,6 +157,6 @@ struct AddressSearchView: View {
         working = false
         guard let result else { return problem = failure }
         onPick(result)
-        dismiss()
+        if closesWhenPicked { dismiss() }
     }
 }
