@@ -64,4 +64,15 @@ struct LiveActivityCleanupTests {
         #expect(!LiveActivityCleanup.isReplaced(activity("u_sam", 1000), by: activity("u_sam", 1000)))
         #expect(!LiveActivityCleanup.isReplaced(activity("u_kim", 1000), by: activity("u_sam", 2000)))
     }
+
+    @Test("The same trip twice on one phone: the second goes, but never a test or anyone else's")
+    func duplicate() {
+        func activity(_ who: String, _ leftAt: Double) -> KettleTripAttributes {
+            KettleTripAttributes(travellerId: who, travellerName: "Sam", mode: .drive, leftAt: leftAt)
+        }
+        #expect(LiveActivityCleanup.isDuplicate(activity("u_sam", 1000), of: activity("u_sam", 1000)))
+        #expect(!LiveActivityCleanup.isDuplicate(activity("u_sam", 2000), of: activity("u_sam", 1000)))
+        #expect(!LiveActivityCleanup.isDuplicate(activity("u_kim", 1000), of: activity("u_sam", 1000)))
+        #expect(!LiveActivityCleanup.isDuplicate(activity("test", 1000), of: activity("test", 1000)))
+    }
 }

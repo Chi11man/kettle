@@ -100,6 +100,11 @@ Copy each link in the Maps app (**Share** â†’ **Copy**), then **Go somewhere** â
 - [ ] During a trip, someone new joins the group. They see nothing of it, now or when the window moves, and the traveller's "Sent to" list doesn't name them. They get the next trip.
 - [ ] Someone in the group leaves mid-trip and rejoins: the trip goes from their phone and doesn't come back. They get the next one.
 
+## A new phone during a trip
+
+- [ ] Someone who was in the group at **Go** signs in on another phone (or signs out and in again) during the trip. Within moments the Live Activity appears there, with the current window, and their other phone doesn't buzz. It appears once only, also after closing and opening the app, and it updates and ends with the trip.
+- [ ] Someone who joined the group *after* **Go** does the same: nothing appears until the next trip.
+
 ## Going quiet
 
 - [ ] **Still here:** on a steady walk or drive of 20 minutes or more, if no window is sent for 10 minutes **Trip log** says `still here`. Nothing changes or buzzes on the watcher's phone.

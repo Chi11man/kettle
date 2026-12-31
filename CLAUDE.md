@@ -20,7 +20,7 @@ It's on TestFlight for one household (examples use **Alex** and **Sam**), and he
   - **Phones:** a random device id, which Apple push server it uses, its push-to-start token and when it last registered; for each Live Activity, its push token, whose trip it shows, and when that trip and the activity started.
   - **Sending:** for each watcher, whether they were sent the trip, or why not.
   - **Housekeeping:** in D1, the random ids of trips under way and of ended ones, each with an expiry rounded up to the hour and nothing else; in KV, whose trip each trip id is, and each person's latest trip id, until the trip expires; which late window has been announced; hashes of used sign-in nonces.
-  - **Groups (D1):** each group's id, name and creator; who is in it, in joining order; each person's main group; unused invite codes, with who made them and when they expire. Until roadmap item (f), also each person's original household id, and in KV the old household records.
+  - **Groups (D1):** each group's id, name and creator; who is in it, in joining order; each person's main group; unused invite codes, with who made them and when they expire. Until roadmap item (e), also each person's original household id, and in KV the old household records.
 - **Nothing in D1 may link a person to a trip or its times.** Its recovery copies outlive every trip, so the trip tables hold only random ids and expiries on the hour. What leads from an id to a person stays in KV and expires with the trip.
 - Never log coordinates, and never return them from any endpoint. No request bodies in logs.
 - Location is used only during a trip, or for one fix when someone saves a place as their current location.

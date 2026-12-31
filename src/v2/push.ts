@@ -14,6 +14,7 @@ import { capOf, currentTrip, publicTrip, TIMED_OUT } from "./tripView";
  *   start:  the first time a trip (identified by its leftAt) is seen, by push-to-start, with an alert;
  *   update: when the window moves by a minute or the state changes, to that activity's token;
  *   end:    on arrival (dismissed 5 minutes later) or cancel (dismissed at once).
+ * A phone that registers while a trip is under way is sent its start then (showUnderWay).
  * The phone reports an activity's token a moment after the start. If the trip changed or finished in between,
  * registering the token sends that update or end straight away (catchUp).
  * Recipients come from the groups database, asked just before (groups.ts): people in a group the trip is shared with,
@@ -417,6 +418,42 @@ async function catchUp(
   }
 }
 
+/** Starts being sent, or just sent, by this isolate: KV can take a moment to show the mark that says so. Only in memory. */
+const starting = new Set<string>();
+
+/**
+ * A phone has just given a start token it hadn't given before, such as a new phone: sends it, and only it, the trips under
+ * way that its owner can see. Someone who joined after a trip started can't see it (canSee), so gets nothing. Once a trip:
+ * a phone registering the same token again never gets here, and one that has been sent the trip already is left alone.
+ */
+async function showUnderWay(store: V2Store, sender: PushSender, groups: GroupStore, user: User, device: PushDevice, now: number): Promise<void> {
+  const shared = await groups.shared(user.id);
+  for (const travellerId of shared.keys()) {
+    if (travellerId === user.id) continue;
+    const trip = await currentTrip(store, travellerId, now);
+    if (trip?.status !== "enRoute" || !canSee(shared, user.id, trip)) continue;
+    const traveller = await store.user(travellerId);
+    if (!traveller) continue;
+    const [started, known] = await Promise.all([
+      store.startedActivity(user.id, device.id, travellerId),
+      store.activityToken(user.id, device.id, travellerId),
+    ]);
+    if (started?.leftAt === trip.leftAt || known?.leftAt === trip.leftAt) continue; // it has been sent this trip
+    const once = `${device.id}:${travellerId}:${trip.leftAt}`;
+    if (starting.has(once)) continue;
+    if (starting.size > 1000) starting.clear();
+    starting.add(once);
+    const outcome = await notifyDevice(store, sender, user.id, device, traveller, trip, null, now, true);
+    if (outcome !== "sent") {
+      starting.delete(once);
+      continue;
+    }
+    // They may have gone from the group while Apple was being asked, too late for that to find an activity to end.
+    if (canSee(await groups.shared(user.id), user.id, trip)) await recordSent(store, trip, now, [[user.id, "sent"]]);
+    else await endForWatchers(store, sender, [user.id], traveller, trip, now);
+  }
+}
+
 /** Forgets the activities on these phones of `user` for the given travellers (sign-out, leaving). */
 export async function forgetActivities(store: V2Store, user: User, travellerIds: string[], devices: PushDevice[]): Promise<void> {
   for (const device of devices) {
@@ -506,8 +543,15 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
   const token = parseToken(body.token);
 
   if (body.kind === "start") {
-    findOrAddDevice(record, deviceId, body.env, now).startToken = token;
+    const isNew = record.devices.find((d) => d.id === deviceId)?.startToken !== token;
+    const device = findOrAddDevice(record, deviceId, body.env, now);
+    device.startToken = token;
+    // Saved before any trip is read, and a trip is saved before phones are read, so one side or the other sees it.
     await store.savePushDevices(user.id, record);
+    if (sender && isNew) {
+      await showUnderWay(store, sender, groups, user, device, now)
+        .catch((e) => console.error("Trips under way not sent to a new phone:", e instanceof Error ? e.name : "unknown"));
+    }
   } else if (body.kind === "activity") {
     if (typeof body.travellerId !== "string") bad("travellerId is required");
     if (typeof body.leftAt !== "number" || !Number.isFinite(body.leftAt)) bad("leftAt must be a time in Unix seconds");

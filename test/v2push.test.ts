@@ -219,7 +219,8 @@ describe("v2 Live Activity pushes", () => {
     await v2(s, sam, "/v2/trip", drive(20, 25));
     expect(push.take()).toEqual([]);
 
-    await startToken(s, alex);
+    await startToken(s, alex); // back again: sent the trip under way
+    expect(push.take().map((r) => r.payload.aps.event)).toEqual(["start"]);
     await activityToken(s, alex, samId, T0);
     expect(s.kv.raw(`v2:push:${alexId}`)).not.toBeNull();
     // Sam leaves mid-trip: Alex's activity for the trip ends at once.
@@ -810,18 +811,18 @@ describe("Who has been sent the trip (sentTo, for the traveller only)", () => {
     expect((await v2(s, kim, "/v2/trips")).body.trips).toEqual([]);
   });
 
-  it("someone it's for with no phone yet: said at once, not saved; then sent, once they have one", async () => {
+  it("someone it's for with no phone yet: said at once, not saved; then sent as soon as they have one", async () => {
     const { s, push, alex, sam, alexId } = await pair();
     await v2(s, sam, "/v2/trip", go);
     s.kv.data.delete(`v2:sent:${(await seen(s, sam)).travellerId}:${alexId}`); // not known here yet
     expect((await seen(s, sam)).sentTo).toEqual([{ id: alexId, sent: false, reason: "noDevice" }]);
     expect([...s.kv.data.keys()].some((k) => k.includes(":sent:"))).toBe(false); // worked out, not saved
     await startToken(s, alex);
-    expect((await seen(s, sam)).sentTo).toBeUndefined(); // a phone now, and not sent yet: "Sending…"
-    s.clock.t = T0 + 2 * MIN;
-    await v2(s, sam, "/v2/trip", drive(30, 35, T0));
     expect(push.take().map((r) => r.payload.aps.event)).toEqual(["start"]);
     expect((await seen(s, sam)).sentTo).toEqual([{ id: alexId, sent: true }]);
+    s.clock.t = T0 + 2 * MIN;
+    await v2(s, sam, "/v2/trip", drive(30, 35, T0));
+    expect(push.take()).toEqual([]); // not started again
   });
 
   it("answers a start only once the pushes are sent, with each watcher's result", async () => {

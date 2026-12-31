@@ -32,6 +32,8 @@ final class LiveActivities {
     @ObservationIgnored private var watched: Set<String> = []
     /// The session the tokens were last sent with: a new sign-in sends them again.
     @ObservationIgnored private var sentWithSession: String?
+    /// The start token last sent, or being sent, and the session it went with: iOS and signing in can both offer it at once.
+    @ObservationIgnored private var sentStart: (token: Data, session: String?)?
 
     init(api: @escaping @MainActor () -> KettleAPI?, appeared: @escaping @MainActor () async -> Void) {
         self.api = api
@@ -63,6 +65,7 @@ final class LiveActivities {
     /// The session has ended: clears the screen.
     func endAll() async {
         sentWithSession = nil
+        sentStart = nil
         status.signedIn = false
         status.sent = .waiting
         #if canImport(ActivityKit)
@@ -119,16 +122,20 @@ final class LiveActivities {
     }
 
     private func sendStartToken(_ token: Data, with api: KettleAPI) async {
+        if let sentStart, sentStart == (token, api.token) { return }
+        sentStart = (token, api.token)
         do {
             try await api.registerPushToStart(token, device: device)
             status.sent = .done
         } catch {
+            if let sentStart, sentStart == (token, api.token) { self.sentStart = nil }
             status.sent = .failed(error.localizedDescription)
         }
     }
 
     private func sendActivitiesOff(with api: KettleAPI) async {
         let device = device
+        sentStart = nil // sent again if they're turned back on
         await PushRetry.run { try await api.registerActivitiesOff(device: device) }
         status.sent = .waiting
     }
@@ -176,7 +183,15 @@ final class LiveActivities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
-        guard watched.insert(id).inserted else { return }
+        guard !watched.contains(id) else { return }
+        let shown = Activity<KettleTripAttributes>.activities.filter {
+            watched.contains($0.id) && ($0.activityState == .active || $0.activityState == .stale)
+        }
+        if shown.contains(where: { LiveActivityCleanup.isDuplicate(activity.attributes, of: $0.attributes) }) {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        watched.insert(id)
         let travellerId = activity.attributes.travellerId
         let leftAt = activity.attributes.leftAt
         let attributes = activity.attributes

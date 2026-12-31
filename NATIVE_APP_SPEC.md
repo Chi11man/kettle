@@ -124,6 +124,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - The ETA refreshed at least every 2 minutes (needs a real drive).
 - The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
 - The pre-beta fixes of 29 Dec 2026: the name the others get, endings, signing out offline, who sees a trip, and going quiet.
+- The pre-beta jobs of 31 Dec 2026: a new phone is sent the trip under way, and deleting an account disconnects Sign in with Apple.
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
 **M6.3 Start from a Maps link:** built as a pasted Google Maps or Apple Maps link; needs its phone tests (`docs/ios-test-trips.md` → A pasted Maps link), above all with real short links. A share extension only if the user asks for it.
@@ -134,10 +135,9 @@ Stop after each milestone, and say exactly what to test on a phone.
 - **(b) "No update since …":** the Worker notices when a trip has gone quiet (`updatedAt`, now the last sign of life) and the others are told, so that an old estimate is never shown as current. The phone's half is built.
 - **(c) Train log clean-up:** logs hold IDs only. Today they also hold departure times, train statuses (which can name a station) and the last 4 characters of push tokens.
 - **(d) M8 Retire v1, before the beta:** first, the places import must stop using v1 `GET /places`, or be removed, and the code v2 shares with v1 (`Deps`, `pemToDer`, the routes and cron in `src/index.ts`) must move. Then `docs/v1.md` → Retiring it.
-- **(e) Also before the beta:** when a phone registers during a trip its owner can see, send it the current trip straight away. Today it waits until the window next changes.
-- **(f) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
-- **(g) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
-- **(h) M7 Brand:** name to be confirmed (Homeward or Home Soon).
+- **(e) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
+- **(f) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
+- **(g) M7 Brand:** name to be confirmed (Homeward or Home Soon).
 
 **After the beta:** scaling, App Store submission.
 

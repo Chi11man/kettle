@@ -25,6 +25,11 @@ enum LiveActivityCleanup {
         old.travellerId == new.travellerId && old.leftAt < new.leftAt
     }
 
+    /// Whether a new activity shows a trip this phone is already showing: the first one stays.
+    static func isDuplicate(_ new: KettleTripAttributes, of old: KettleTripAttributes) -> Bool {
+        new.travellerId != testTravellerId && new.travellerId == old.travellerId && new.leftAt == old.leftAt
+    }
+
     static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip], now: Date = Date()) -> Decision {
         if activity.travellerId == testTravellerId {
             guard now.timeIntervalSince1970 >= activity.leftAt + testLifetime else { return .keep }
