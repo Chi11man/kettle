@@ -136,7 +136,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 **Next, in this order**
 
 - **(a) M6.4 Darwin:** National Rail's own train feed, in place of Realtime Trains, whose licence is for personal use only. It's on the `darwin` branch, waiting for the user's key; then a check with real trains.
-- **M6.5 Tube mode: planned, not started.** After Darwin; whether before or after the beta is still open (below).
+- **M6.5 Tube mode: planned, not started.** After Darwin; whether before or after the beta is still open (below). Research and build plan: `docs/tube-plan.md`.
   - **Agreed:**
     - The traveller picks where they get on and off. Those stations, the line and the route stay on the phone. They are never sent to the Worker, TfL or the people watching, and never logged.
     - The phone works out the journey time from Tube timings built into the app.
