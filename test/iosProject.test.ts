@@ -53,8 +53,9 @@ describe("iOS project (Kettle/project.yml)", () => {
     expect(projectYml.match(/- Core\b/g)).toHaveLength(2); // the app and the tests
   });
 
-  it("shows as Two Sugars on the Home Screen, the same name the app and the invite page use", () => {
-    expect(projectYml.match(/CFBundleDisplayName: "Two Sugars"\n/g)).toHaveLength(2);
+  // A trial name (NATIVE_APP_SPEC.md, M7). If it's kept, all of them change together.
+  it("shows as Road Home on the Home Screen, app and extension alike, and still as Two Sugars inside the app", () => {
+    expect(projectYml.match(/CFBundleDisplayName: .*/g)).toEqual(['CFBundleDisplayName: "Road Home"', 'CFBundleDisplayName: "Road Home"']);
     expect(configSwift).toMatch(/static let appName = "Two Sugars"/);
   });
 

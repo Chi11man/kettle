@@ -157,7 +157,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - **(d) M8 Retire v1, before the beta:** first, the places import must stop using v1 `GET /places`, or be removed, and the code v2 shares with v1 (`Deps`, `pemToDer`, the routes and cron in `src/index.ts`) must move. Then `docs/v1.md` → Retiring it.
 - **(e) Remove the original household id and the old routes**, after a few days' use with both phones on a build with groups: the `original_group_id` column, `household` in `GET /v2/me`, `POST /v2/trip` and `/v2/households…`. Two test scripts use the old routes and must change with them: `scripts/live-train-test.sh` starts its app trip with `POST /v2/trip` (it needs `/v2/groups/trip` and a group id), and `scripts/live-v2-test.sh` checks `/v2/households/join`. Then delete the old KV records (listed at the top of `src/v2/store.ts`), which ends the way back.
 - **(f) Beta preparation:** outside-interests check, ICO, privacy policy, domain, external TestFlight, and the rest of the list under Location and privacy.
-- **(g) M7 Brand:** name to be confirmed (Homeward or Home Soon).
+- **(g) M7 Brand:** Trialling the name Road Home; not final until the trade mark check is done. Only the Home Screen name has changed (`Kettle/project.yml`, app and extension). **If the name is kept, all of these must change together:** text inside the app (`Config.appName`), its directions to Settings, the invite page (`src/v2/joinPage.ts`), App Store Connect (which TestFlight shows) and the docs.
 
 **After the beta:** scaling, App Store submission.
 
