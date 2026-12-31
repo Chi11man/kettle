@@ -49,8 +49,8 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
         use(.low)
         switch mode {
         case .drive: manager.activityType = .automotiveNavigation
-        case .walk: manager.activityType = .fitness
-        case .transit, .train: manager.activityType = .otherNavigation
+        case .walk, .cycle: manager.activityType = .fitness
+        case .transit, .train, .other: manager.activityType = .otherNavigation
         }
         manager.pausesLocationUpdatesAutomatically = false
         // Keeps the trip going with the phone locked (blue location pill), with "While Using" permission.

@@ -30,7 +30,8 @@ struct KettleLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Image(systemName: context.attributes.mode.liveSymbol)
+                    Image(systemName: context.attributes.mode.symbol)
+                        .accessibilityLabel(context.attributes.mode.spoken)
                         .font(.title3)
                         .foregroundStyle(LivePalette.mint)
                         .frame(width: 52, height: 52)
@@ -71,17 +72,6 @@ private struct LiveBannerContent: View {
         switch family {
         case .small: SmallBanner(display: display)
         default: LockScreenBanner(display: display)
-        }
-    }
-}
-
-private extension TravelMode {
-    var liveSymbol: String {
-        switch self {
-        case .drive: "car.fill"
-        case .walk: "figure.walk"
-        case .transit: "bus.fill"
-        case .train: "tram.fill"
         }
     }
 }

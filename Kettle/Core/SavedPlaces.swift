@@ -39,7 +39,7 @@ extension SavedPlace {
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
-        mode = (try? c.decode(TravelMode.self, forKey: .mode)) ?? .drive
+        mode = try c.decodeIfPresent(TravelMode.self, forKey: .mode) ?? .drive
         station = try c.decodeIfPresent(String.self, forKey: .station)
         lastLeg = try? c.decodeIfPresent(TravelMode.self, forKey: .lastLeg)
         latitude = try c.decodeIfPresent(Double.self, forKey: .latitude)

@@ -4,6 +4,10 @@ export type Traveller = string;
 export const MODES = ["drive", "walk", "transit", "train"] as const;
 export type Mode = (typeof MODES)[number];
 
+/** v2 only: the iPhone app can cycle, v1 can't. Builds that don't know a mode need to have gone before one is added here. */
+export const V2_MODES = [...MODES, "cycle"] as const;
+export type V2Mode = (typeof V2_MODES)[number];
+
 export type LastLegMode = "walk" | "drive";
 
 export type TripStatus = "enRoute" | "late" | "cancelled" | "arrived";

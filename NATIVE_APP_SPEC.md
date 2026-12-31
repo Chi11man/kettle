@@ -43,7 +43,9 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 
 ## The traveller's phone
 
-- **Start:** a mode (Drive, Walk, Transit, Train), then a saved place, an address search or a pasted Maps link. A saved place suggests its usual mode, but a mode someone picked themselves is never overwritten.
+- **Start:** a mode (Drive, Walk, Cycle, Transit, Train), then a saved place, an address search or a pasted Maps link. A saved place suggests its usual mode, but a mode someone picked themselves is never overwritten.
+- **Cycle** uses Apple's own cycling times, and no other mode's ever stand in for them, not even near the door. Apple has no cycling routes in many places, so **Go** asks for one first, with New trip still open: if there's none it says so, and another mode can be picked. Nothing has started or been sent by then. Apple gives the same error for "no route" and "asked too often", so the message suggests trying again too. Offered on every iOS the app supports: Apple's documentation has MapKit's cycling from iOS 14, and it answered on macOS 15 (31 Dec 2026). **iOS 18 is untested until it's been tried on a phone.** Its numbers: the window is 2 minutes early to 3 minutes or 15% of what's left late (riders vary in speed more than cars do), arrival is within 50 m, and standing still counts as for the others.
+- **Modes a build doesn't know** (`Kettle/Shared/TravelMode.swift`) show a neutral signpost with the right name, place and times, never another mode's symbol. A trip in the list that can't be read doesn't hide the others, and is never taken for one that's over.
 - **Paste link from Maps** (also when saving a place): Apple's paste button, so the clipboard is read only on a tap. The place is shown on a map to confirm, then acts as a searched address, **They'll see:** included. A point is used only where it's clearly the place's own, never the middle of the map; with only words, **Which place?** opens with them typed in and lists what Apple Maps finds, for the person to choose. The link's own name is suggested to the others only if Apple Maps lists a business called that there, because it might be a house's. A searched or pasted place can be saved from the New trip screen.
 - **Finding the place from words** (`Kettle/Core/LinkedText.swift`, `LinkedSearch.swift`): the name and address are kept apart, then searched for as the full text, name and postcode, name and town, and the address alone, stopping once the place itself is found. Results matching the postcode or town come first. If only the address is found, the screen says so. These use Apple's full search: its as-you-type suggestions find nothing for a whole name and address, so typed text falls back to the full search as well.
 - **Reading the link:** on the phone. All the formats are in `Kettle/Core/MapLink.swift`, which says what's documented and what isn't. Only a short link goes online, to find where it redirects (`MapLinkFollower.swift`): HTTPS, map hosts only, no cookies, 5 seconds, 3 redirects at most. No page is loaded, so it stops at a consent page. Links, names and points are never logged.
@@ -54,7 +56,7 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 - **No connection:** **I've arrived** and **End trip** are kept with the trip and sent again until the Worker accepts them, or the trip reaches its hard end. They only ever apply to the trip they were tapped for.
 - **Location lost or refused mid-trip:** nothing is worked out from the old position and no "still here" goes. The trip's card and the traveller's Live Activity say why. Being parked or in a queue isn't lost location: the phone is asked for a finer fix first, and only if none comes in 2 minutes is it called lost (`Kettle/Core/LocationHealth.swift`).
 - **Signing out** works at once on the phone. If the Worker can't be reached, ending the trip, forgetting the phone and ending the session are kept in the Keychain and tried again until it accepts them. Until then any Live Activity the Worker still starts there is taken off again.
-- **Navigation:** once the Worker has the trip, the app offers to open directions in Google Maps, Apple Maps or Waze, and the trip has a **Navigate** button. It asks only then because Two Sugars may not be on screen again. Waze only drives, so other journeys go to Apple Maps. The destination goes to that app on the phone, never to the Worker.
+- **Navigation:** once the Worker has the trip, the app offers to open directions in Google Maps, Apple Maps or Waze, and the trip has a **Navigate** button. It asks only then because Two Sugars may not be on screen again. Waze only drives, so other journeys, cycling included, go to Apple Maps. The destination goes to that app on the phone, never to the Worker.
 
 ## Live Activities
 
@@ -68,7 +70,7 @@ The only thing shown outside the app: **no Home Screen or Lock Screen widgets**.
 
 ## Location and privacy
 
-- **No location outside a trip.** It starts on Go and stops on arrival, End trip or the hard end. The one exception is a single fix when someone saves a place as their current location. The app asks for "While Using", never "Always".
+- **No location outside a trip.** It starts on Go and stops on arrival, End trip or the hard end. For a ride, Go first takes one fix to ask for a route; if there's none, no trip starts and location is off again. The one exception is a single fix when someone saves a place as their current location. The app asks for "While Using", never "Always".
 - **Coordinates never leave the phone for the Worker.** MapKit's requests go to Apple, as the Maps app's do. A pasted short link is looked up with Google or Apple.
 - **Battery:** about 100 m accuracy on the way, finer within 1 km, best at the door. There's no distance filter, because with one iOS may suspend the app while the phone stands still, and then nothing is recalculated.
 - What the Worker keeps: the list in `CLAUDE.md` → Privacy. Trips expire by themselves, and there's no trip history. Deleting the account deletes the person's memberships, sessions, push tokens and trip with it.
@@ -126,6 +128,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
 - The pre-beta fixes of 29 Dec 2026: the name the others get, endings, signing out offline, who sees a trip, and going quiet.
 - The pre-beta jobs of 31 Dec 2026: a new phone is sent the trip under way, and deleting an account disconnects Sign in with Apple.
+- Cycling, and modes a build doesn't know. **The app goes first, and the Worker only once both phones have it** (`docs/ios-test-trips.md` → Cycling).
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
 **M6.3 Start from a Maps link:** built as a pasted Google Maps or Apple Maps link; needs its phone tests (`docs/ios-test-trips.md` → A pasted Maps link), above all with real short links. A share extension only if the user asks for it.

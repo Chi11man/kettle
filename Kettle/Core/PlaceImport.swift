@@ -34,9 +34,9 @@ enum PlaceImport {
                 id: v1.id,
                 name: v1.name,
                 address: v1.address,
-                mode: TravelMode(rawValue: v1.mode) ?? .drive,
+                mode: TravelMode(rawValue: v1.mode),
                 station: v1.station,
-                lastLeg: v1.lastLeg.flatMap(TravelMode.init(rawValue:)),
+                lastLeg: v1.lastLeg.map(TravelMode.init(rawValue:)).flatMap { $0.isKnown ? $0 : nil },
                 latitude: nil,
                 longitude: nil
             )

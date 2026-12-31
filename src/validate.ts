@@ -1,5 +1,5 @@
 import { HttpError } from "./http";
-import { MODES, type LastLegMode, type LatLon, type Mode, type TrainRef, type Traveller } from "./types";
+import { MODES, V2_MODES, type LastLegMode, type LatLon, type Mode, type TrainRef, type Traveller, type V2Mode } from "./types";
 
 export const MAX_TRAVEL_SECONDS = 6 * 3600;
 export const MAX_DESTINATION_NAME = 30;
@@ -40,8 +40,17 @@ export function parseName(v: unknown, field: string): string {
 }
 
 export function parseMode(v: unknown): Mode {
-  if (!(MODES as readonly unknown[]).includes(v)) bad(`mode must be one of ${MODES.join(", ")}`);
-  return v as Mode;
+  return oneOf(MODES, v);
+}
+
+export function parseV2Mode(v: unknown): V2Mode {
+  return oneOf(V2_MODES, v);
+}
+
+/** The app knows this message (KettleAPI.swift, sendTrip): it means the Worker is older than the app. */
+function oneOf<T extends string>(modes: readonly T[], v: unknown): T {
+  if (!(modes as readonly unknown[]).includes(v)) bad(`mode must be one of ${modes.join(", ")}`);
+  return v as T;
 }
 
 function parseLastLeg(v: unknown): LastLegMode | undefined {

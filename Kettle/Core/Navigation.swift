@@ -54,26 +54,36 @@ enum NavigationApp: String, CaseIterable, Sendable, Identifiable {
     }
 
     /// Directions from where the phone is to `destination`. nil where `offer(for:installed:)` wouldn't choose this app.
-    /// `olderMaps`: before iOS 18.4, which introduced Apple's current links.
+    /// `olderMaps`: before iOS 18.4, which introduced Apple's current links. The older ones can't ask for cycling, so it's nil
+    /// then, and Navigator asks MapKit instead.
     func directions(to destination: Coordinate, mode: TravelMode, olderMaps: Bool = false) -> URL? {
         // Fixed decimals: never "1e-05", or a comma as the decimal point.
         let point = String(format: "%.6f,%.6f", destination.latitude, destination.longitude)
-        let modeName: String
+        let modeName: String? // nil: the navigation app's own choice
         switch mode {
         case .drive: modeName = "driving"
         case .walk: modeName = "walking"
+        case .cycle: modeName = self == .google ? "bicycling" : "cycling"
         case .transit: modeName = "transit"
+        case .other: modeName = nil
         case .train: return nil
         }
         switch self {
         case .google: // an empty saddr means "from here"
-            return URL(string: "comgooglemaps://?saddr=&daddr=\(point)&directionsmode=\(modeName)")
+            return URL(string: "comgooglemaps://?saddr=&daddr=\(point)\(modeName.map { "&directionsmode=\($0)" } ?? "")")
         case .apple:
             if olderMaps {
-                let flag = mode == .drive ? "d" : mode == .walk ? "w" : "r"
-                return URL(string: "https://maps.apple.com/?daddr=\(point)&dirflg=\(flag)")
+                let flag: String
+                switch mode {
+                case .drive: flag = "&dirflg=d"
+                case .walk: flag = "&dirflg=w"
+                case .transit, .train: flag = "&dirflg=r"
+                case .cycle: return nil
+                case .other: flag = ""
+                }
+                return URL(string: "https://maps.apple.com/?daddr=\(point)\(flag)")
             }
-            return URL(string: "https://maps.apple.com/directions?destination=\(point)&mode=\(modeName)")
+            return URL(string: "https://maps.apple.com/directions?destination=\(point)\(modeName.map { "&mode=\($0)" } ?? "")")
         case .waze:
             return mode == .drive ? URL(string: "waze://?ll=\(point)&navigate=yes") : nil
         case .none:

@@ -16,6 +16,12 @@
     "mode": "drive",
     "leftAt": 1766253600
   },
+  "cycle-attributes": {
+    "travellerId": "u_sam",
+    "travellerName": "Sam",
+    "mode": "cycle",
+    "leftAt": 1766253600
+  },
   "content-state": {
     "destinationName": "Home",
     "etaEarly": 1766256000,

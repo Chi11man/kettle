@@ -14,7 +14,7 @@ works out the arrival time    ──────▶   keeps names, times, tokens
 (location and Apple Maps)     times     follows live trains             times   (starts and ends by itself)
 ```
 
-- **Driving, walking, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself. Once the trip has started, it offers to open directions in Google Maps, Apple Maps or Waze.
+- **Driving, walking, cycling, transit:** the traveller's phone works out the journey time with Apple Maps, and sends a new arrival window only when it changes. It notices the arrival by itself. Once the trip has started, it offers to open directions in Google Maps, Apple Maps or Waze.
 - **Trains:** the Worker follows the chosen service every minute. The phone's location isn't used at all, unless you add a last leg home from the station.
 - **Watching:** Apple's push service starts, updates and ends the Live Activity. The countdown runs on the phone, so few pushes are needed.
 - **Groups:** sign in with Apple, create a group, and invite people with a single-use code. You can be in several, and pick which one sees each trip.

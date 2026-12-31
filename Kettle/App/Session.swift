@@ -25,6 +25,8 @@ final class Session {
     var pendingInviteCode: String?
     /// The trips shared with this person (`GET /v2/trips`), and their own (`mine`).
     private(set) var trips: [SharedTrip] = []
+    /// Those in the same list that this build can't read.
+    private(set) var unreadableTrips: [UnreadableTrip] = []
     /// Someone has taken this person out of a group, and they haven't been told yet.
     private(set) var removal: RemovalNotice?
     /// People who have joined this person's groups, until dismissed.
@@ -279,12 +281,15 @@ final class Session {
         guard let api = tripAPI(), case .signedIn(let me) = phase else { return }
         guard !me.groups.isEmpty else {
             trips = []
+            unreadableTrips = []
             return await liveActivities.endFinished(given: []) // in no group: nobody's trips to show
         }
         do {
-            trips = try await api.trips().trips
+            let answer = try await api.trips()
+            trips = answer.trips
+            unreadableTrips = answer.unreadable
             tripsLoadedAt = Date().timeIntervalSince1970
-            await liveActivities.endFinished(given: trips)
+            await liveActivities.endFinished(given: trips, unreadable: unreadableTrips)
         } catch APIError.unauthorised {
             signedOutElsewhere()
         } catch {}
@@ -350,6 +355,7 @@ final class Session {
         removal = nil
         joins = nil
         trips = []
+        unreadableTrips = []
         tripsLoadedAt = nil
         phase = .signedOut
     }

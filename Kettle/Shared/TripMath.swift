@@ -11,14 +11,15 @@ enum TripMath {
     static func floorMin(_ t: Double) -> Double { (t / 60).rounded(.down) * 60 }
     static func ceilMin(_ t: Double) -> Double { (t / 60).rounded(.up) * 60 }
 
-    /// Drive, walk or transit. The margin is a share of the *remaining* travel time, so the window narrows en route.
+    /// Drive, walk, cycle or transit (the widest margins, so also for a mode this build doesn't know). The margin is a share of the *remaining* travel time, so the window narrows en route.
     /// Train uses train margins with no last leg (a whole-journey estimate, before live train data).
     static func roadWindow(mode: TravelMode, eta: Double, remainingSeconds: Double) -> ArrivalWindow {
         switch mode {
         case .train: return apply(Config.train, eta: eta, share: 0)
         case .drive: return apply(Config.drive, eta: eta, share: max(0, remainingSeconds))
         case .walk: return apply(Config.walk, eta: eta, share: max(0, remainingSeconds))
-        case .transit: return apply(Config.transit, eta: eta, share: max(0, remainingSeconds))
+        case .cycle: return apply(Config.cycle, eta: eta, share: max(0, remainingSeconds))
+        case .transit, .other: return apply(Config.transit, eta: eta, share: max(0, remainingSeconds))
         }
     }
 

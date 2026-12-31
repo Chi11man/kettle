@@ -40,6 +40,7 @@ struct ArrivalTests {
     func radiusPerMode() {
         #expect(ArrivalRules.radius(for: .walk) == 40)
         #expect(ArrivalRules.radius(for: .drive) == 80)
+        #expect(ArrivalRules.radius(for: .cycle) == 50)
         #expect(ArrivalRules.radius(for: .transit) == 60)
         let fiftyAway = standing(at: north(50), from: 0, for: 5)
         #expect(arrivedAt(.walk, fiftyAway) { _ in 20 } == nil)

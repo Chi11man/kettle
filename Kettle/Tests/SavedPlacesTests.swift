@@ -148,7 +148,7 @@ struct PlaceStoreTests {
         try withStore(json) { store in
             let list = try store.load()
             #expect(list.places.map(\.id) == ["p1", "p2"])
-            #expect(list.places[0].mode == .drive) // an unknown mode falls back
+            #expect(list.places[0].mode == .other("hover")) // kept as it came, never shown as another
             try store.save(list)
             #expect(try String(contentsOf: store.backupURL, encoding: .utf8) == json)
         }

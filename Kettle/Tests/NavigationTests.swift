@@ -10,6 +10,10 @@ struct NavigationTests {
         (NavigationApp.google, TravelMode.drive, "comgooglemaps://?saddr=&daddr=51.458800,-0.971700&directionsmode=driving"),
         (.google, .walk, "comgooglemaps://?saddr=&daddr=51.458800,-0.971700&directionsmode=walking"),
         (.google, .transit, "comgooglemaps://?saddr=&daddr=51.458800,-0.971700&directionsmode=transit"),
+        (.google, .cycle, "comgooglemaps://?saddr=&daddr=51.458800,-0.971700&directionsmode=bicycling"),
+        (.google, .other("hoverboard"), "comgooglemaps://?saddr=&daddr=51.458800,-0.971700"),
+        (.apple, .cycle, "https://maps.apple.com/directions?destination=51.458800,-0.971700&mode=cycling"),
+        (.apple, .other("hoverboard"), "https://maps.apple.com/directions?destination=51.458800,-0.971700"),
         (.apple, .drive, "https://maps.apple.com/directions?destination=51.458800,-0.971700&mode=driving"),
         (.apple, .walk, "https://maps.apple.com/directions?destination=51.458800,-0.971700&mode=walking"),
         (.apple, .transit, "https://maps.apple.com/directions?destination=51.458800,-0.971700&mode=transit"),
@@ -23,6 +27,8 @@ struct NavigationTests {
     func olderAppleMaps(mode: TravelMode, flag: String) {
         #expect(NavigationApp.apple.directions(to: place, mode: mode, olderMaps: true)?.absoluteString
             == "https://maps.apple.com/?daddr=51.458800,-0.971700&dirflg=\(flag)")
+        // Those links can't ask for cycling: Navigator asks MapKit instead, never for another mode.
+        #expect(NavigationApp.apple.directions(to: place, mode: .cycle, olderMaps: true) == nil)
     }
 
     @Test func noLinkWhereAnAppCannotHelp() {
@@ -58,6 +64,9 @@ struct NavigationTests {
         #expect(NavigationApp.waze.offer(for: .drive, installed: all) == .waze)
         #expect(NavigationApp.waze.offer(for: .walk, installed: all) == .apple)
         #expect(NavigationApp.waze.offer(for: .transit, installed: all) == .apple)
+        #expect(NavigationApp.waze.offer(for: .cycle, installed: all) == .apple)
+        #expect(NavigationApp.waze.forButton(mode: .cycle, installed: all) == .apple)
+        #expect(NavigationApp.waze.directions(to: place, mode: .cycle) == nil)
         for app in NavigationApp.allCases { #expect(app.offer(for: .train, installed: all) == nil) }
         for mode in TravelMode.allCases { #expect(NavigationApp.none.offer(for: mode, installed: all) == nil) }
     }

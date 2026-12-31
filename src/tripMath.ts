@@ -1,4 +1,4 @@
-import type { Mode } from "./types";
+import type { Mode, V2Mode } from "./types";
 
 const MIN = 60;
 export const TIME_ZONE = "Europe/London";
@@ -17,17 +17,19 @@ export interface Window {
 }
 
 /**
- * Arrival window for drive / walk / transit.
+ * Arrival window for drive / walk / cycle / transit.
  * @param eta central estimate (unix seconds)
  * @param remainingSeconds travel time still to go; the margin is a share of this, so the window narrows en route
  */
-export function roadWindow(mode: Exclude<Mode, "train">, eta: number, remainingSeconds: number): Window {
+export function roadWindow(mode: Exclude<V2Mode, "train">, eta: number, remainingSeconds: number): Window {
   const remaining = Math.max(0, remainingSeconds);
   switch (mode) {
     case "drive":
       return { etaEarly: floorMin(eta - 2 * MIN), etaLate: ceilMin(eta + Math.max(3 * MIN, 0.1 * remaining)) };
     case "walk":
       return { etaEarly: floorMin(eta - 1 * MIN), etaLate: ceilMin(eta + 2 * MIN) };
+    case "cycle": // riders differ more in speed than cars do, and it adds up with distance
+      return { etaEarly: floorMin(eta - 2 * MIN), etaLate: ceilMin(eta + Math.max(3 * MIN, 0.15 * remaining)) };
     case "transit":
       return { etaEarly: floorMin(eta - 2 * MIN), etaLate: ceilMin(eta + Math.max(5 * MIN, 0.15 * remaining)) };
   }
@@ -52,7 +54,7 @@ export function windowMiddle(w: Window): number {
 
 /** A trip nobody ended is over this long after the end of its window. */
 export const EXPIRE_AFTER_LATE = 45 * MIN;
-/** The safety cap on any trip, and the least a drive, walk or transit trip gets. */
+/** The safety cap on any trip, and the least a trip without a train gets. */
 export const MAX_TRIP = 12 * 60 * MIN;
 export const MIN_CAP = 4 * 60 * MIN;
 
@@ -61,7 +63,7 @@ export const MIN_CAP = 4 * 60 * MIN;
  * an hour, between 4 and 12 hours; 12 hours for a train.
  * @param firstEta the middle of the first window; null if unknown (the least)
  */
-export function tripCap(mode: Mode, leftAt: number, firstEta: number | null): number {
+export function tripCap(mode: V2Mode, leftAt: number, firstEta: number | null): number {
   if (mode === "train") return leftAt + MAX_TRIP;
   const wanted = firstEta == null ? 0 : 2 * (firstEta - leftAt) + 60 * MIN;
   return leftAt + Math.min(MAX_TRIP, Math.max(MIN_CAP, wanted));

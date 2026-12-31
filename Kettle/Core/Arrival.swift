@@ -20,15 +20,20 @@ enum ArrivalRules {
     static func radius(for mode: TravelMode) -> Double {
         switch mode {
         case .walk: 40
+        case .cycle: 50 // nearly to the door, with room to lock up
         case .drive: 80
         case .transit, .train: 60
+        case .other: 40 // the strictest
         }
     }
 
     /// The mode for the final MapKit check. A transit trip ends on foot: MapKit has no transit route for the
-    /// last few metres.
+    /// last few metres. The rest are asked about as themselves.
     static func etaMode(for mode: TravelMode) -> TravelMode {
-        mode == .drive ? .drive : .walk
+        switch mode {
+        case .transit, .train: .walk
+        default: mode
+        }
     }
 
     /// MapKit's answer for the time left. No answer (offline, no route) is not an arrival.

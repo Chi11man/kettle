@@ -1,7 +1,7 @@
 import type { Deps } from "../handlers";
 import { errorResponse, errorWord, HttpError, json, parseJson, readJson } from "../http";
 import type { Env } from "../types";
-import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
+import { bad, MAX_TRAVEL_SECONDS, obj, parseName, parseV2Mode } from "../validate";
 import { tripCap, windowMiddle } from "../tripMath";
 import { isAuthorizationCode } from "./appleAccount";
 import { AppleAuthError, AppleKeysError } from "./appleId";
@@ -538,7 +538,7 @@ const putTripFrom = (old: boolean): V2Handler => async (request, env, deps, stor
   if (body.start !== true && body.leftAt === undefined) throw new HttpError(410, UPDATE_APP);
   const now = deps.now();
   const destinationName = parseName(body.destinationName, "destinationName");
-  const mode = parseMode(body.mode);
+  const mode = parseV2Mode(body.mode);
   const asked = chosenGroups(body, mine, old);
   // Read once the train has been looked up, if there is one, so that it's as fresh as can be.
   const plan = async () => {

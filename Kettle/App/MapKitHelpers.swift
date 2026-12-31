@@ -10,11 +10,14 @@ extension Coordinate {
 }
 
 extension TravelMode {
-    var mapKitType: MKDirectionsTransportType {
+    /// nil: a mode this build doesn't know. There's no asking about it, and no other mode's time stands in for it.
+    var mapKitType: MKDirectionsTransportType? {
         switch self {
         case .drive: .automobile
         case .walk: .walking
+        case .cycle: .cycling // iOS 14 on, by Apple's documentation
         case .transit, .train: .transit
+        case .other: nil
         }
     }
 }
@@ -23,14 +26,24 @@ enum JourneyTime {
     /// Travel time in seconds from `origin` to `destination` by MapKit, leaving now. nil: MapKit has no answer
     /// (no route, no transit data there, or offline).
     static func seconds(from origin: Coordinate, to destination: Coordinate, mode: TravelMode) async -> Double? {
+        await answer(from: origin, to: destination, mode: mode).seconds
+    }
+
+    static func answer(from origin: Coordinate, to destination: Coordinate, mode: TravelMode) async -> RouteAnswer {
+        guard let type = mode.mapKitType else { return .noRoute }
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin.clCoordinate))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination.clCoordinate))
-        request.transportType = mode.mapKitType
+        request.transportType = type
         request.departureDate = Date()
-        guard let response = try? await MKDirections(request: request).calculateETA() else { return nil }
-        let seconds = response.expectedTravelTime
-        return seconds.isFinite && seconds >= 0 ? seconds : nil
+        do {
+            let seconds = try await MKDirections(request: request).calculateETA().expectedTravelTime
+            return seconds.isFinite && seconds >= 0 ? .seconds(seconds) : .noRoute
+        } catch let error as MKError where error.code == .directionsNotFound || error.code == .placemarkNotFound {
+            return .noRoute
+        } catch {
+            return .unavailable
+        }
     }
 }
 

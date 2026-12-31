@@ -1,16 +1,5 @@
 import SwiftUI
 
-extension TravelMode {
-    var symbol: String {
-        switch self {
-        case .drive: "car.fill"
-        case .walk: "figure.walk"
-        case .transit: "bus.fill"
-        case .train: "tram.fill"
-        }
-    }
-}
-
 extension Color {
     /// Running late (v2 look: amber).
     static let kettleAmber = Color(red: 0.96, green: 0.62, blue: 0.04)
@@ -24,6 +13,7 @@ struct SharedTripCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Label("\(trip.traveller) · \(trip.destinationName)", systemImage: trip.mode.symbol)
                 .font(.headline)
+                .accessibilityLabel("\(trip.traveller) · \(trip.destinationName), \(trip.mode.spoken)")
             if let window = trip.window, trip.status != .cancelled {
                 Text(window)
                     .font(.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit())
@@ -81,6 +71,7 @@ struct MyTripCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("You · \(trip.destination.name)", systemImage: trip.mode.symbol)
                 .font(.headline)
+                .accessibilityLabel("You · \(trip.destination.name), \(trip.mode.spoken)")
             if let window = trip.sentWindow {
                 Text(TripMath.formatWindow(etaEarly: window.etaEarly, etaLate: window.etaLate) ?? "")
                     .font(.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit())

@@ -433,6 +433,15 @@ final class TripController {
 
     // MARK: Start
 
+    /// Whether Apple Maps has a route, asked when Go is tapped and before anything starts or is sent: many places have no
+    /// cycling routes, so New trip stays open to pick another way. nil: it has one. Uses one location fix.
+    func problem(goingTo destination: Destination, by mode: TravelMode) async -> String? {
+        let feed = LocationFeed()
+        guard await feed.requestPermission() else { return TripProblem.noPermission.errorDescription }
+        guard let here = await feed.singleFix(timeout: 20) else { return TripProblem.noFix.errorDescription }
+        return await JourneyTime.answer(from: here.coordinate, to: destination.coordinate, mode: mode).problem(for: mode)
+    }
+
     func start(to destination: Destination, mode: TravelMode, sharingWith groupIds: [String]) async {
         guard phase == .idle, let api = session.tripAPI() else { return }
         phase = .starting
@@ -443,8 +452,8 @@ final class TripController {
             preciseLocationOff = !feed.isPrecise
             feed.start(mode: mode)
             guard let here = await feed.currentFix(timeout: 20) else { throw TripProblem.noFix }
-            guard let seconds = await JourneyTime.seconds(from: here.coordinate, to: destination.coordinate, mode: mode)
-            else { throw TripProblem.noRoute(mode) }
+            let answer = await JourneyTime.answer(from: here.coordinate, to: destination.coordinate, mode: mode)
+            guard let seconds = answer.seconds else { throw TripProblem.noRoute(mode, answer) }
             let now = Date().timeIntervalSince1970
             var trip = ActiveTrip(destination: destination, mode: mode, startedAt: now, eta: now + seconds,
                                   etaComputedAt: now, etaComputedFrom: here.coordinate, sentWindow: nil)
@@ -558,7 +567,7 @@ final class TripController {
     /// Takes the train trip's latest from the trips just loaded.
     func syncTrain() {
         guard case .train(let trip) = phase, !finishing else { return }
-        switch trip.update(from: session.trips, loadedAt: session.tripsLoadedAt) {
+        switch trip.update(from: session.trips, unreadable: session.unreadableTrips, loadedAt: session.tripsLoadedAt) {
         case .keep: break
         case .changed(let latest):
             phase = .train(latest)
@@ -844,7 +853,7 @@ final class TripController {
 }
 
 enum TripProblem: LocalizedError {
-    case noPermission, noFix, noRoute(TravelMode)
+    case noPermission, noFix, noRoute(TravelMode, RouteAnswer)
 
     var errorDescription: String? {
         switch self {
@@ -852,10 +861,7 @@ enum TripProblem: LocalizedError {
             "\(Config.appName) needs your location during a trip. Allow it in Settings → \(Config.appName) → Location."
         case .noFix:
             "Couldn't find where you are. Try again in a moment, ideally outdoors."
-        case .noRoute(let mode):
-            mode == .transit
-                ? "Apple Maps has no public transport times for this journey. Try Drive or Walk."
-                : "Apple Maps couldn't work out this journey. Check the destination and your connection."
+        case .noRoute(let mode, let answer): answer.problem(for: mode)
         }
     }
 }

@@ -36,6 +36,9 @@ struct SavedFinish: Codable, Equatable, Sendable {
             }
         }
         if let mine, mine.leftAt > trip { return .over }
+        // It may be there but unreadable. Sending names the trip, so the Worker can't end another.
+        if answer.unreadable.contains(where: { $0.couldBeMine(leftAt: trip) }) { return .send }
+        if answer.unreadable.contains(where: { $0.mine == true && ($0.leftAt ?? 0) > trip }) { return .over }
         return answer.now < trip + 120 ? .wait : .over
     }
 

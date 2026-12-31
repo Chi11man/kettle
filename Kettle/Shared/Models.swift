@@ -21,10 +21,6 @@ struct Member: Codable, Hashable, Sendable, Identifiable {
     var displayName: String
 }
 
-enum TravelMode: String, Codable, CaseIterable, Sendable {
-    case drive, walk, transit, train
-}
-
 enum TripState: String, Codable, Sendable {
     case enRoute, arrived, cancelled
 }

@@ -147,8 +147,13 @@ struct KettleAPI: Sendable {
             body.groupIds = groupIds
         case .update(let leftAt): body.leftAt = leftAt
         }
-        let answer: Answer = try await send("POST", "/v2/groups/trip", body: body, bearer: try sessionToken())
-        return answer.trip
+        do {
+            let answer: Answer = try await send("POST", "/v2/groups/trip", body: body, bearer: try sessionToken())
+            return answer.trip
+        } catch APIError.refused(status: 400, message: let message, reason: _) where message.hasPrefix("mode must be one of") {
+            // The Worker is from before this mode (src/validate.ts). It has stored nothing.
+            throw APIError.refused(status: 400, message: "\(mode.label) isn't available yet: the server needs an update first. Choose another way to travel.", reason: nil)
+        }
     }
 
     /// "Yes, still going": keeps the trip that left then open until `until`. Refused (`tripEnded`) once it's over.

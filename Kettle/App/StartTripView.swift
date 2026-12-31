@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How (Drive, Walk, Transit, Train), then where to: a saved place or an address, or for a train, which one.
+/// How (Drive, Walk, Cycle, Transit, Train), then where to: a saved place or an address, or for a train, which one.
 struct StartTripView: View {
     @Environment(TripController.self) private var trips
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +16,9 @@ struct StartTripView: View {
     @State private var saving: SavedPlace?
     @State private var modeChoice = ModeChoice()
     private var mode: TravelMode { modeChoice.mode }
+    /// Go was tapped for a ride, and Apple Maps is being asked for a route.
+    @State private var checking: Task<Void, Never>?
+    @State private var routeProblem: String?
 
     // Train
     @State private var from: Station?
@@ -132,19 +135,34 @@ struct StartTripView: View {
                         if isSearched { destination.name = SharedName.toSend(sharedName) } // only that text is sent
                         let going = destination
                         let chosenMode = mode
-                        rememberSharing()
-                        dismiss()
-                        Task { await trips.start(to: going, mode: chosenMode, sharingWith: [group]) }
+                        guard chosenMode == .cycle else { return start(going, by: chosenMode, sharingWith: group) }
+                        routeProblem = nil
+                        checking = Task {
+                            let problem = await trips.problem(goingTo: going, by: chosenMode)
+                            guard !Task.isCancelled else { return } // closed meanwhile
+                            checking = nil
+                            if let problem { routeProblem = problem } else { start(going, by: chosenMode, sharingWith: group) }
+                        }
                     } label: {
-                        Text("Go").frame(maxWidth: .infinity).font(.headline)
+                        if checking != nil {
+                            HStack { ProgressView(); Text("Looking for a cycling route…") }.frame(maxWidth: .infinity)
+                        } else {
+                            Text("Go").frame(maxWidth: .infinity).font(.headline)
+                        }
                     }
                     .disabled(groupId == nil || (mode == .train ? trainChoice == nil : destination == nil))
+                    if let routeProblem {
+                        Text(routeProblem).font(.footnote).foregroundStyle(Color.kettleAmber)
+                    }
                 } footer: {
                     Text(mode == .train
                         ? "The people you share with see where you're going, when you'll arrive and how the train is running."
                         : "Your location is used on this phone only, while the trip is under way. The people you share with see where you're going and when you'll arrive.")
                 }
             }
+            .disabled(checking != nil)
+            .onChange(of: mode) { routeProblem = nil }
+            .onChange(of: destination) { routeProblem = nil }
             .navigationTitle("New trip")
             .sheet(item: $saving) { place in
                 PlaceEditView(place: place, isNew: true) { // then the trip is to the saved place, by its own name
@@ -162,6 +180,13 @@ struct StartTripView: View {
                 if finalLegPlace == nil { finalLegPlace = placesOnMap.first } // Home, once it's set up
             }
         }
+        .onDisappear { checking?.cancel() } // Cancel, or swiped away: no trip starts afterwards
+    }
+
+    private func start(_ destination: Destination, by mode: TravelMode, sharingWith group: String) {
+        rememberSharing()
+        dismiss()
+        Task { await trips.start(to: destination, mode: mode, sharingWith: [group]) }
     }
 
     /// Only a choice made by hand: a place whose group was never changed goes on following the main group.

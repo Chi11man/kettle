@@ -30,7 +30,7 @@ enum LiveActivityCleanup {
         new.travellerId != testTravellerId && new.travellerId == old.travellerId && new.leftAt == old.leftAt
     }
 
-    static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip], now: Date = Date()) -> Decision {
+    static func decide(_ activity: KettleTripAttributes, trips: [SharedTrip], unreadable: [UnreadableTrip] = [], now: Date = Date()) -> Decision {
         if activity.travellerId == testTravellerId {
             guard now.timeIntervalSince1970 >= activity.leftAt + testLifetime else { return .keep }
             return .end(LiveTripState(destinationName: "Test", etaEarly: nil, etaLate: nil, state: .cancelled,
@@ -41,7 +41,10 @@ enum LiveActivityCleanup {
                                       statusText: "Trip ended", updatedAt: activity.leftAt)
         // The same person's same trip: a newer trip (another leftAt) means this one is over.
         guard let trip = trips.first(where: { $0.travellerId == activity.travellerId && $0.leftAt == activity.leftAt })
-        else { return .end(cancelled, dismissAfter: nil) }
+        else {
+            let isUnreadable = unreadable.contains { $0.couldBe(travellerId: activity.travellerId, leftAt: activity.leftAt) }
+            return isUnreadable ? .keep : .end(cancelled, dismissAfter: nil)
+        }
         let state = LiveTripState(destinationName: trip.destinationName, etaEarly: trip.etaEarly, etaLate: trip.etaLate,
                                   state: .enRoute, statusText: trip.statusText, updatedAt: trip.updatedAt)
         switch trip.status {

@@ -76,12 +76,12 @@ final class LiveActivities {
     }
 
     /// With fresh trips from the Worker: ends any activity whose trip has finished (a missed end push).
-    func endFinished(given trips: [SharedTrip]) async {
+    func endFinished(given trips: [SharedTrip], unreadable: [UnreadableTrip] = []) async {
         #if canImport(ActivityKit)
         // Late trips are .stale (past the push's stale date) but still showing.
         for activity in Activity<KettleTripAttributes>.activities
         where activity.activityState == .active || activity.activityState == .stale {
-            guard case .end(let state, let after) = LiveActivityCleanup.decide(activity.attributes, trips: trips) else { continue }
+            guard case .end(let state, let after) = LiveActivityCleanup.decide(activity.attributes, trips: trips, unreadable: unreadable) else { continue }
             let policy: ActivityUIDismissalPolicy = after.map { .after(Date().addingTimeInterval($0)) } ?? .immediate
             await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
         }

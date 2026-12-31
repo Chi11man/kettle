@@ -22,6 +22,8 @@ enum Config {
 
     static let drive = WindowRule(earlyLead: 2 * 60, minLateMargin: 3 * 60, lateShare: 0.10)
     static let walk = WindowRule(earlyLead: 1 * 60, minLateMargin: 2 * 60, lateShare: 0)
+    /// Riders differ more in speed than cars do, and it adds up with distance.
+    static let cycle = WindowRule(earlyLead: 2 * 60, minLateMargin: 3 * 60, lateShare: 0.15)
     static let transit = WindowRule(earlyLead: 2 * 60, minLateMargin: 5 * 60, lateShare: 0.15)
     /// For trains the share is of the last leg (station → destination), not the whole journey.
     static let train = WindowRule(earlyLead: 1 * 60, minLateMargin: 3 * 60, lateShare: 0.20)

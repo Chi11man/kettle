@@ -189,9 +189,63 @@ struct SharedTrip: Decodable, Hashable, Sendable, Identifiable {
     var id: String { travellerId }
 }
 
+/// A trip in the Worker's list that this build can't read, probably from a newer app: whatever of it can be. It's still
+/// under way as far as anyone here knows, so it's never taken for one that's over.
+struct UnreadableTrip: Decodable, Hashable, Sendable {
+    var travellerId: String?
+    var leftAt: Double?
+    var mine: Bool?
+
+    private enum Keys: String, CodingKey { case travellerId, leftAt, mine }
+
+    init(travellerId: String? = nil, leftAt: Double? = nil, mine: Bool? = nil) {
+        self.travellerId = travellerId
+        self.leftAt = leftAt
+        self.mine = mine
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: Keys.self)
+        travellerId = try? c?.decode(String.self, forKey: .travellerId)
+        leftAt = try? c?.decode(Double.self, forKey: .leftAt)
+        mine = try? c?.decode(Bool.self, forKey: .mine)
+    }
+
+    /// Whether it may be this person's own trip that left then.
+    func couldBeMine(leftAt trip: Double) -> Bool { mine != false && (leftAt ?? trip) == trip }
+
+    /// Whether it may be this traveller's trip that left then.
+    func couldBe(travellerId id: String, leftAt trip: Double) -> Bool { (travellerId ?? id) == id && (leftAt ?? trip) == trip }
+}
+
+/// One that can't be read doesn't take the others with it.
 struct TripsAnswer: Decodable, Sendable {
     let now: Double
     let trips: [SharedTrip]
+    var unreadable: [UnreadableTrip] = []
+
+    private enum Keys: String, CodingKey { case now, trips }
+
+    private enum Entry: Decodable {
+        case trip(SharedTrip), unreadable(UnreadableTrip)
+        init(from decoder: any Decoder) throws {
+            if let trip = try? SharedTrip(from: decoder) { self = .trip(trip) } else { self = .unreadable(try UnreadableTrip(from: decoder)) }
+        }
+    }
+
+    init(now: Double, trips: [SharedTrip], unreadable: [UnreadableTrip] = []) {
+        self.now = now
+        self.trips = trips
+        self.unreadable = unreadable
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        now = try c.decode(Double.self, forKey: .now)
+        let entries = try c.decode([Entry].self, forKey: .trips)
+        trips = entries.compactMap { if case .trip(let trip) = $0 { trip } else { nil } }
+        unreadable = entries.compactMap { if case .unreadable(let trip) = $0 { trip } else { nil } }
+    }
 }
 
 /// The active trip, in one file on this phone.

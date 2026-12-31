@@ -42,6 +42,38 @@
       "etaLate": 1797790980
     },
     {
+      "name": "cycle, short: 3 min floor",
+      "mode": "cycle",
+      "eta": 1797790830,
+      "remaining": 1020,
+      "etaEarly": 1797790680,
+      "etaLate": 1797791040
+    },
+    {
+      "name": "cycle, where 15% takes over from the floor",
+      "mode": "cycle",
+      "eta": 1797790800,
+      "remaining": 1200,
+      "etaEarly": 1797790680,
+      "etaLate": 1797790980
+    },
+    {
+      "name": "cycle, long: 15% margin",
+      "mode": "cycle",
+      "eta": 1797793200,
+      "remaining": 3600,
+      "etaEarly": 1797793080,
+      "etaLate": 1797793740
+    },
+    {
+      "name": "cycle, negative remaining clamps to 0",
+      "mode": "cycle",
+      "eta": 1797790200,
+      "remaining": -60,
+      "etaEarly": 1797790080,
+      "etaLate": 1797790380
+    },
+    {
       "name": "transit, short: 5 min floor",
       "mode": "transit",
       "eta": 1797790800,
@@ -218,6 +250,13 @@
       "leftAt": 1797789600,
       "firstEta": null,
       "cap": 1797804000
+    },
+    {
+      "name": "3 h ride: twice that plus an hour",
+      "mode": "cycle",
+      "leftAt": 1797789600,
+      "firstEta": 1797800400,
+      "cap": 1797814800
     }
   ]
 }

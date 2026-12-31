@@ -34,7 +34,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 
 - [ ] **Relaunch mid-trip:** during a trip, swipe Two Sugars away and reopen it. **Your trip** is still there, and updates and arrival still work.
 - [ ] **Both travelling:** both phones start trips. Each sees its own under **Your trip** and the other's under **On the way**.
-- [ ] **Transit:** a bus or Tube trip. If Apple Maps has no transit times there, it says so and suggests Drive or Walk.
+- [ ] **Transit:** a bus or Tube trip. If Apple Maps has no transit times there, it says so and suggests another way.
 - [ ] **Precise Location off** (Settings → Two Sugars → Location → Precise Location): starting a trip shows a note that arrival isn't detected; **I've arrived** still works. Turn it back on afterwards.
 - [ ] **Location denied:** Go explains how to allow it in Settings.
 - [ ] **No signal at arrival** (if it happens): the trip stays, and ends by itself once there's a connection.
@@ -122,7 +122,37 @@ Copy each link in the Maps app (**Share** → **Copy**), then **Go somewhere** �
 
 ## What to send back
 
-For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: how often the ETA is recalculated and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
+For each trip: the windows the watcher saw over time (a screenshot or two), how far from the destination arrival fired, and any time the window jumped oddly. The thresholds are one-line changes: how often the ETA is recalculated and finer location within 1 km in `Kettle/Core/Trips.swift`; the arrival radius per mode (walk 40 m, cycle 50 m, drive 80 m, transit 60 m), 25 m accuracy, 2 fixes or 30 s, and under 60 s left by Apple Maps in `Kettle/Core/Arrival.swift`.
+
+## Cycling
+
+**Release order. Don't deploy the Worker early:** a phone on an older build can't read a cycling trip, so one ride would hide everyone's trips there, and its Live Activity wouldn't show.
+
+1. Push the app, and wait for the Codemagic build to pass.
+2. Update **both** phones from TestFlight. On each, **Go somewhere** shows **Cycle**: that's how to tell it has the build.
+3. Do the checks under *Before the Worker*.
+4. Only then deploy the Worker (`npm run deploy`, then `scripts/live-v2-test.sh <url>`).
+5. Do the checks under *After the Worker*.
+
+If the Worker ever has to go back to an older version, cycling just stops being accepted; a ride under way stays as it was until it ends.
+
+**Before the Worker**
+
+- [ ] A normal **Walk** or **Drive** starts, updates and ends as before, on both phones.
+- [ ] Choose **Cycle** and tap **Go**: it says "Cycle isn't available yet: the server needs an update first." There's no trip on either phone, no blue location pill, and a **Walk** then starts normally.
+
+**After the Worker** (start it before setting off, and put the phone away)
+
+- [ ] **Cycle** → **Go**: "Looking for a cycling route…", then the trip starts. The time is close to what Apple Maps says for cycling.
+- [ ] The watcher's Live Activity (hold the Dynamic Island) and the trip in both apps show a **bicycle**. With VoiceOver, the trip's card ends with "Cycling".
+- [ ] On the way the window moves and narrows. At traffic lights nothing odd happens.
+- [ ] Arrive and stop at the door: **Arrived** within about 30 s. Note whether it came as you rode past or before you had stopped.
+- [ ] **No route:** choose somewhere across the sea, then **Cycle** → **Go**. It says there's no cycling route, New trip stays open, and another mode can be picked. Nothing reaches the watcher.
+- [ ] In airplane mode, **Cycle** → **Go** says to check the connection, and no trip starts.
+- [ ] **Cancel** New trip while it says "Looking for a cycling route…": no trip starts afterwards.
+- [ ] A saved place with **Usually go by: Cycle** preselects it, but not once you've picked a mode yourself.
+- [ ] **Navigate** opens cycling directions in Google Maps and in Apple Maps. With Waze chosen, it offers Apple Maps.
+- [ ] **On a phone with iOS 18**, if there is one: the same ride. Before iOS 18.4, check Apple Maps opens on cycling directions. Until this is done, iOS 18 is untested.
 
 ## Navigation
 
@@ -132,8 +162,8 @@ Under **Navigation**, **Navigate with** lists only the apps on this phone, plus 
 - [ ] **Open**: Google Maps shows driving directions to the right place.
 - [ ] Without going back to Two Sugars, check the watcher: the window keeps updating as you move.
 - [ ] **Not now** (or swipe the sheet away): the trip carries on. **Navigate** on the trip opens the same directions.
-- [ ] **Walk** and **Transit** open the right kind of directions.
-- [ ] Repeat with **Apple Maps**, and **Waze** if you have it (for a walk, the sheet says Apple Maps).
+- [ ] **Walk**, **Cycle** and **Transit** open the right kind of directions.
+- [ ] Repeat with **Apple Maps**, and **Waze** if you have it (for a walk or a ride, the sheet says Apple Maps).
 - [ ] **Don't open navigation**: no sheet. **Navigate** is still on the trip.
 - [ ] A phone without Google Maps: it isn't listed, and the sheet says Apple Maps.
 - [ ] No connection: the trip doesn't start, you're told why, and there's no sheet.

@@ -162,9 +162,10 @@ struct TrainTrip: Codable, Equatable, Sendable {
     }
 
     /// This trip against the Worker's latest list. `loadedAt`: when that list arrived; nil if none has.
-    func update(from trips: [SharedTrip], loadedAt: Double?) -> Update {
+    func update(from trips: [SharedTrip], unreadable: [UnreadableTrip] = [], loadedAt: Double?) -> Update {
         guard let loadedAt else { return .keep }
         guard let shared = trips.first(where: { $0.mine == true && $0.leftAt == leftAt }) else {
+            if unreadable.contains(where: { $0.couldBeMine(leftAt: leftAt) }) { return .keep }
             // Not listed. Just after starting, the Worker's storage may not have caught up yet.
             return loadedAt > leftAt + 120 ? .finished("Trip to \(destinationName) finished") : .keep
         }

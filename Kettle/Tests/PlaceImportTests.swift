@@ -39,10 +39,10 @@ struct PlaceImportTests {
         #expect(outcome.places.places.count == 1)
     }
 
-    @Test func unknownModesFallBackToDrive() async {
+    @Test func unknownModesAreNeverTakenForAnother() async {
         let odd = V1Place(id: "p3", name: "Odd", address: "1 High St", mode: "hovercraft", station: nil, lastLeg: "jetpack")
         let place = await PlaceImport.run([odd], into: PlaceList(), geocode: geocode).places.places[0]
-        #expect(place.mode == .drive)
+        #expect(place.mode == .other("hovercraft"))
         #expect(place.lastLeg == nil)
     }
 

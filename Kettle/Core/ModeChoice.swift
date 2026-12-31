@@ -12,6 +12,6 @@ struct ModeChoice: Equatable, Sendable {
     }
 
     mutating func suggest(_ usual: TravelMode) {
-        if !isChosen { mode = usual }
+        if !isChosen, usual.isKnown { mode = usual }
     }
 }

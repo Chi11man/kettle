@@ -1,4 +1,4 @@
-import type { Db, KV, Mode, TrainRef } from "../types";
+import type { Db, KV, TrainRef, V2Mode } from "../types";
 import type { Station } from "./trainParse";
 import { errorWord } from "../http";
 import { MAX_TRIP } from "../tripMath";
@@ -70,7 +70,7 @@ export interface V2Trip {
   audience?: number;
   travellerId: string;
   destinationName: string;
-  mode: Mode;
+  mode: V2Mode;
   status: V2TripStatus;
   leftAt: number;
   updatedAt: number;

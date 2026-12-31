@@ -58,7 +58,11 @@ struct MainView: View {
                 }
 
                 Section("On the way") {
-                    if othersTrips.isEmpty {
+                    let hidden = session.unreadableTrips.filter { $0.mine != true }.count
+                    if hidden > 0 {
+                        Text("\(hidden == 1 ? "A trip" : "\(hidden) trips") can't be shown here. Update \(Config.appName) to see \(hidden == 1 ? "it" : "them").")
+                            .foregroundStyle(.secondary)
+                    } else if othersTrips.isEmpty {
                         Text("No one else is travelling.").foregroundStyle(.secondary)
                     }
                     ForEach(othersTrips) { SharedTripCard(trip: $0) }

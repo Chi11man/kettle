@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -27,6 +28,10 @@ enum Navigator {
         #if canImport(UIKit)
         var olderMaps = true
         if #available(iOS 18.4, *) { olderMaps = false }
+        if app == .apple, mode == .cycle, olderMaps {
+            return await MKMapItem(placemark: MKPlacemark(coordinate: destination.clCoordinate))
+                .openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeCycling])
+        }
         guard let url = app.directions(to: destination, mode: mode, olderMaps: olderMaps) else { return false }
         return await withCheckedContinuation { waiter in
             UIApplication.shared.open(url, options: [:]) { waiter.resume(returning: $0) }
@@ -84,7 +89,7 @@ struct NavigationSettingsSection: View {
             Text("Navigation")
         } footer: {
             Text(shown.wrappedValue == .waze
-                ? "Offered once your trip has started. Waze is for driving only, so walks and transit open in Apple Maps."
+                ? "Offered once your trip has started. Waze is for driving only, so walking, cycling and transit open in Apple Maps."
                 : "Offered once your trip has started, except for trains. Your trip has a Navigate button too.")
         }
         .onAppear { installed = Navigator.installed }
