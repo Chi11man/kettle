@@ -47,6 +47,15 @@ The profiles include whatever capabilities the App IDs have *when they're create
 
 **APNs key, for the Worker**: developer.apple.com → Keys → **+**, tick **Apple Push Notifications service (APNs)**, download the `.p8` (once only) and note its Key ID. Set them on the Worker with `npx wrangler secret put APNS_KEY_P8` and `npx wrangler secret put APNS_KEY_ID`. One key works for TestFlight (production) and Xcode (sandbox) builds.
 
+**Sign in with Apple key, for the Worker** (disconnects deleted accounts): developer.apple.com → Certificates, Identifiers & Profiles → Keys → **+**, name it, tick **Sign in with Apple**, **Configure**, choose the app's own App ID (not the widgets') as the primary App ID, then Save, Continue, Register. Download the `.p8` (once only) and note its Key ID. Then, from this folder:
+
+```sh
+npx wrangler secret put APPLE_SIGN_IN_KEY_P8 < ~/Downloads/AuthKey_XXXXXXXXXX.p8
+npx wrangler secret put APPLE_SIGN_IN_KEY_ID   # paste the Key ID when it asks
+```
+
+The first reads the file, so the key is never on screen or in the shell's history. Keep the `.p8` in a password manager and delete the download. Never put it in this folder.
+
 Then push to `main`, or start the `iOS → TestFlight` workflow by hand.
 
 ## Checking locally without Xcode

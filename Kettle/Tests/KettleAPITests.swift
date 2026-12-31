@@ -41,6 +41,26 @@ private let meJSON = """
 
 @Suite("Kettle API client")
 struct KettleAPITests {
+    @Test func deletingAnAccountSendsApplesCodeAndSaysWhatsLeftToDo() async throws {
+        let worker = FakeWorker(body: #"{"ok":true,"appleDisconnected":true}"#)
+        let done = try await worker.api().deleteAccount(appleCode: "one-time-code")
+        #expect(done.appleDisconnected)
+        #expect(!done.message.contains("Settings"))
+        let request = await worker.last
+        #expect(request.url?.path == "/v2/me/delete")
+        #expect(json(request)["authorizationCode"] as? String == "one-time-code")
+
+        // Apple couldn't be reached, or a Worker from before this.
+        for body in [#"{"ok":true,"appleDisconnected":false}"#, #"{"ok":true}"#] {
+            let worker = FakeWorker(body: body)
+            let left = try await worker.api().deleteAccount(appleCode: nil)
+            #expect(!left.appleDisconnected)
+            #expect(left.message.contains("have been deleted"))
+            #expect(left.message.contains("Sign in with Apple"))
+            #expect(json(await worker.last).isEmpty)
+        }
+    }
+
     @Test func signInSendsTheTokenRawNonceAndNameWithoutASessionToken() async throws {
         let worker = FakeWorker(body: #"{"token":"kt2_new","user":{"id":"u_1","displayName":"Alex"},"household":null,"groups":[]}"#)
         let result = try await worker.api(token: nil)
@@ -109,7 +129,7 @@ struct KettleAPITests {
 
         let worker = FakeWorker(body: #"{"ok":true}"#)
         try await worker.api().signOut()
-        try await worker.api().deleteAccount()
+        _ = try await worker.api().deleteAccount(appleCode: nil)
         let paths = await worker.requests.map { $0.url!.path() }
         #expect(paths == ["/v2/auth/signout", "/v2/me/delete"])
     }

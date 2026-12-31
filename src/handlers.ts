@@ -1,4 +1,5 @@
 import { basicTraveller, hasBearer } from "./auth";
+import type { AppleAccount } from "./v2/appleAccount";
 import type { PushSender } from "./v2/apns";
 import type { EtaEngine } from "./eta";
 import type { IdentityVerifier } from "./v2/appleId";
@@ -27,6 +28,8 @@ export interface Deps {
   push?: PushSender;
   /** v2: names of the APNs settings that aren't set, for the "push skipped" log line. */
   pushMissing?: string[];
+  /** v2: disconnects deleted accounts from Sign in with Apple. Absent when its key isn't set. */
+  appleAccount?: AppleAccount;
   /** Runs work after the response (ctx.waitUntil). Absent in tests, where the work is awaited instead. */
   background?: (task: Promise<unknown>) => void;
 }

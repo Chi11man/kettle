@@ -62,9 +62,13 @@ struct KettleAPI: Sendable {
         let _: OK = try await send("POST", "/v2/auth/signout", bearer: try sessionToken())
     }
 
-    /// Leaves every group and deletes the account, its sessions and its trip.
-    func deleteAccount() async throws {
-        let _: OK = try await send("POST", "/v2/me/delete", bearer: try sessionToken())
+    /// Leaves every group and deletes the account, its sessions and its trip. `appleCode`: the one-time code from Apple's
+    /// confirmation, for the Worker to disconnect Sign in with Apple with. Nobody keeps it.
+    func deleteAccount(appleCode: String?) async throws -> AccountDeleted {
+        struct Body: Encodable { let authorizationCode: String? }
+        struct Answer: Decodable { let appleDisconnected: Bool? } // missing from an older Worker
+        let answer: Answer = try await send("POST", "/v2/me/delete", body: Body(authorizationCode: appleCode), bearer: try sessionToken())
+        return AccountDeleted(appleDisconnected: answer.appleDisconnected ?? false)
     }
 
     // MARK: Groups. A group's id counts only if this person is in it.

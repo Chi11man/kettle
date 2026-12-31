@@ -17,6 +17,8 @@ final class Session {
     private(set) var phase: Phase = .loading
     /// Shown as an alert. Set when an action fails.
     var errorMessage: String?
+    /// Shown as an alert, once, after an account has been deleted.
+    var accountDeleted: AccountDeleted?
     /// A request is in flight: buttons disable themselves.
     private(set) var isBusy = false
     /// An invite code from a link. Never joined automatically: the person sees it and taps Join.
@@ -182,10 +184,11 @@ final class Session {
     }
 
     /// Deletes the account on the Worker (leaving every group), then signs out. False: it's still there.
-    func deleteAccount() async -> Bool {
+    func deleteAccount(appleCode: String?) async -> Bool {
         await perform {
-            try await self.client().deleteAccount()
+            let deleted = try await self.client().deleteAccount(appleCode: appleCode)
             self.forgetSession()
+            self.accountDeleted = deleted
         }
     }
 

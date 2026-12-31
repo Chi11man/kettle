@@ -3,6 +3,7 @@ import { errorResponse, errorWord, HttpError, json, parseJson, readJson } from "
 import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { tripCap, windowMiddle } from "../tripMath";
+import { isAuthorizationCode } from "./appleAccount";
 import { AppleAuthError, AppleKeysError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
@@ -138,9 +139,15 @@ export const updateMe: V2Handler = async (request, env, _deps, store) => {
   return json(await me(store, user, mine));
 };
 
-// POST /v2/me/delete → { ok }: leaves every group, deletes the trip, push tokens, sessions and account.
+// POST /v2/me/delete { authorizationCode? } → { ok, appleDisconnected }: leaves every group, deletes the trip, push tokens,
+// sessions and account, then disconnects Sign in with Apple with the one-time code from Apple's confirmation. Our own data
+// goes first and whatever Apple says: `appleDisconnected: false` means the person has to remove the app from their Apple
+// Account settings themselves. Builds from before this send no body.
 export const deleteMe: V2Handler = async (request, env, deps, store) => {
   const { user } = await requireUser(request, store);
+  const text = await request.text();
+  const { authorizationCode: code } = text ? obj(parseJson(text), "body") : {};
+  if (code !== undefined && !isAuthorizationCode(code)) bad("authorizationCode isn't valid");
   await groupsFor(env, user);
   const groups = groupsOf(env);
   const shared = await groups.shared(user.id);
@@ -152,7 +159,10 @@ export const deleteMe: V2Handler = async (request, env, deps, store) => {
   await store.deletePushDevices(user.id);
   await store.deleteUser(user);
   await groups.forget(user.id);
-  return json({ ok: true });
+  if (!code || !deps.appleAccount) return json({ ok: true, appleDisconnected: false });
+  const disconnecting = deps.appleAccount.disconnect(code, async (sub) => (await store.appleKey(sub)) === user.appleKey).catch(() => false);
+  deps.background?.(disconnecting); // carries on if the phone hangs up
+  return json({ ok: true, appleDisconnected: await disconnecting });
 };
 
 // ---- groups

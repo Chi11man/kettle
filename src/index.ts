@@ -9,6 +9,7 @@ import { noPlaces } from "./places";
 import { rttSource } from "./rtt";
 import type { Env } from "./types";
 import { apnsFromEnv, apnsMissing } from "./v2/apns";
+import { appleAccountFromEnv } from "./v2/appleAccount";
 import { AppleIdVerifier, appleKeysFromNetwork } from "./v2/appleId";
 import { replayEnabled } from "./v2/replay";
 import { GroupStore } from "./v2/groups";
@@ -79,6 +80,7 @@ function depsFor(env: Env): Deps {
   const audiences = (env.APPLE_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (audiences.length) deps.identity = new AppleIdVerifier(audiences, appleKeysFromNetwork(), deps.now);
   deps.push = apnsFromEnv(env);
+  deps.appleAccount = appleAccountFromEnv(env);
   deps.pushMissing = apnsMissing(env);
   return deps;
 }

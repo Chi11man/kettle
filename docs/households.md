@@ -31,7 +31,7 @@ All JSON. Times are Unix seconds. Every route except sign-in needs `Authorizatio
 | `POST /v2/auth/signout` | | `{ ok }` |
 | `GET /v2/me` | | `{ user: { id, displayName }, groups: [{ id, name, isMain, isCreator, members: [{ id, displayName }] }], household }` (`household` is for old app builds: see below) |
 | `POST /v2/me` | `{ displayName }` | as `GET /v2/me` |
-| `POST /v2/me/delete` | | `{ ok }`: leaves every group and deletes the account |
+| `POST /v2/me/delete` | `{ authorizationCode? }` | `{ ok, appleDisconnected }`: leaves every group and deletes the account (Deleting an account, below) |
 | `POST /v2/groups` | `{ name }` | as `GET /v2/me` · 409 if already in 5 |
 | `POST /v2/groups/rename` | `{ groupId, name }` | as `GET /v2/me` · 403 if not in that group (the same for every `groupId`) |
 | `POST /v2/groups/invites` | `{ groupId }` | `{ code, expiresAt }` · 409 if it's full |
@@ -71,6 +71,15 @@ A new account without a name gets `400 { reason: "nameNeeded" }`; the app asks f
 **Who was sent it.** The Worker sends the start pushes before it answers a start, and the answer says, per watcher, `sent` (Apple answered 200 for at least one of their phones) or why not. If Apple takes over 12 seconds, the answer leaves `sentTo` out and the sending carries on. Each watcher's status is also saved, in `v2:sent:<traveller>:<watcher>`, for `GET /v2/trips`; it's shown only to the traveller and deleted when the trip ends. KV can be a minute behind, so a start writes these without reading them first, and a missing status means "not known yet": the app says "Sending…" and looks again for 30 seconds. Someone with no status and no registered phone is reported as `noDevice` at once, without saving it. The app keeps the answer to Go, and a later read never takes back a "sent". `sent` says nothing about whether anyone saw it. Each save is logged as `sent status saved: <watcher id> <result>`.
 
 Sign-in attempts are limited to 10 a minute per IP, and invite-code attempts to 10 a minute per person (the `AUTH_LIMITER` binding).
+
+### Deleting an account
+
+The app has the person confirm on Apple's own screen, and sends the one-time code that gives (`authorizationCode`, good for five minutes). The Worker deletes all our data first, then exchanges the code with Apple for a token and revokes that token at once (`src/v2/appleAccount.ts`). **No Apple code or token is ever stored or logged.**
+
+- Cancelling Apple's screen deletes nothing.
+- Our data goes whatever Apple says. If Apple can't be reached or refuses, the key isn't set, or an older build sent no code, the answer is `appleDisconnected: false`, and the app shows how to remove it by hand: Settings → your name → **Sign in with Apple** → the app → **Delete**.
+- If Apple's screen itself fails, the app offers to delete anyway, with those same steps.
+- If the code turns out to belong to another Apple Account, nothing is revoked.
 
 ### Old app builds
 
@@ -147,6 +156,8 @@ On every trip change (a start or update, `/cancel`, `/arrived`, or leaving a gro
 Every push carries `stale-date` = the middle of the window, where the ring's countdown ends: iOS redraws the activity then, which turns the ring's countdown into "Now" without a push. (It can redraw itself only once, so past the window's end it turns amber, "Running late", at the next push or redraw rather than by itself. The cron sends that push for every kind of trip: one `update` at priority 5 when the window has passed with no arrival, not repeated unless the window changes and that one passes too.) For this the Worker keeps two small things, which expire: `under_way` in D1, the ids of trips under way (id and expiry; a row each, so two people setting off together can't lose one), and the window end already announced (for a train, `lateToldFor` in its live data; for the rest, `v2:late:…`). A trip that ended early carries a `headline` (`Trip cancelled`, `Train cancelled`, `Train changed`, `Trip ended`) shown in place of the window, with `Trip ended` as the status. Recipients come from the groups database only, checked just before sending: never the traveller, never anyone outside the trip's groups. Apple's "token gone" answers (410, `BadDeviceToken`, `DeviceTokenNotForTopic`) delete that token. An `end` that can't reach Apple is tried once more. Every push is logged with the phone's random id, its status, Apple's reason and `apns-id`, and nothing of the token. Failures never fail the traveller's request. The Worker's "started" mark and the phone's token are separate KV keys, so neither write can erase the other. The content state's shape is pinned by `fixtures/live-activity.json`, which the Swift tests decode.
 
 Secrets: `APNS_KEY_P8` (the whole `.p8`) and `APNS_KEY_ID`, from an APNs key (developer.apple.com → Keys, with Apple Push Notifications service). The team id is the existing `APPLE_TEAM_ID`; the topic is the first `appleClientIds` bundle id. Without them, trips work and no pushes are sent.
+
+`APPLE_SIGN_IN_KEY_P8` and `APPLE_SIGN_IN_KEY_ID`, from a **separate** key with Sign in with Apple (`docs/ios-build.md` → One-time setup), are used only when an account is deleted. Without them, accounts are still deleted, and people are told to remove the app from their Apple Account themselves.
 
 ## Configuration
 
@@ -231,7 +242,7 @@ If the overlap in step 4 has to last longer, a small bridge could be added then:
 
 ## Known limits
 
-- **Before an App Store release**: an app with Sign in with Apple must revoke the user's Apple tokens when they delete their account (Apple's `/auth/revoke`). That needs a Sign in with Apple key on the Worker and the authorization code from the app. Not needed for TestFlight.
+- **Apple gets one chance.** An account's data is gone before Apple is asked, so if Apple can't be reached there's nothing to try again with: the person has to remove the app from their Apple Account settings.
 
 - Workers KV is eventually consistent, so another phone can take up to about a minute to see a trip in its list. Who may see it isn't affected: that's in D1.
 - Trains: direct services only, no changes.

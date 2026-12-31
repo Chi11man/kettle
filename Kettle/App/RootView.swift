@@ -73,6 +73,11 @@ struct RootView: View {
             trips.wake()
             Task { await session.refresh() } // e.g. someone joined meanwhile
         }
+        .alert("Account deleted", isPresented: deletedShown, presenting: session.accountDeleted) { _ in
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text($0.message)
+        }
         .alert(Config.appName, isPresented: errorShown) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -94,5 +99,9 @@ struct RootView: View {
 
     private var errorShown: Binding<Bool> {
         Binding(get: { session.errorMessage != nil }, set: { if !$0 { session.errorMessage = nil } })
+    }
+
+    private var deletedShown: Binding<Bool> {
+        Binding(get: { session.accountDeleted != nil }, set: { if !$0 { session.accountDeleted = nil } })
     }
 }

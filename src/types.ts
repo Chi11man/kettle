@@ -104,4 +104,7 @@ export interface Env {
   /** v2: APNs auth key (.p8) and its key id, for Live Activity pushes. Team id is APPLE_TEAM_ID. */
   APNS_KEY_P8?: string;
   APNS_KEY_ID?: string;
+  /** v2: Sign in with Apple key (.p8) and its key id, used only to disconnect deleted accounts. Team id is APPLE_TEAM_ID. */
+  APPLE_SIGN_IN_KEY_P8?: string;
+  APPLE_SIGN_IN_KEY_ID?: string;
 }

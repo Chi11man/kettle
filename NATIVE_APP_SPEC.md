@@ -71,7 +71,7 @@ The only thing shown outside the app: **no Home Screen or Lock Screen widgets**.
 - **Coordinates never leave the phone for the Worker.** MapKit's requests go to Apple, as the Maps app's do. A pasted short link is looked up with Google or Apple.
 - **Battery:** about 100 m accuracy on the way, finer within 1 km, best at the door. There's no distance filter, because with one iOS may suspend the app while the phone stands still, and then nothing is recalculated.
 - What the Worker keeps: the list in `CLAUDE.md` → Privacy. Trips expire by themselves, and there's no trip history. Deleting the account deletes the person's memberships, sessions, push tokens and trip with it.
-- **Before a public release (UK GDPR):** a privacy policy, in-app consent, a short data-protection assessment, and a justification of background location for App Store review. Account deletion is built, but must also revoke the person's Apple tokens (`docs/households.md` → Known limits).
+- **Before a public release (UK GDPR):** a privacy policy, in-app consent, a short data-protection assessment, and a justification of background location for App Store review. Account deletion is built, and disconnects Sign in with Apple (`docs/households.md` → Deleting an account).
 
 ## Trains
 
@@ -161,6 +161,6 @@ The rules are in `CLAUDE.md`, and all of them apply here. For the app in particu
 
 1. **Apple:** the App IDs, App Group, capabilities, the App Store Connect record and API key, and an APNs key (`docs/ios-build.md`).
 2. **Codemagic:** connect the repo, and add the signing variables and `KETTLE_SERVER_URL` (same file).
-3. **Cloudflare:** `wrangler login`, the KV namespace and the D1 database, `config.local.json`, and the secrets: `APPLE_TEAM_ID`, `APNS_KEY_P8`, `APNS_KEY_ID`, and the one under Trains (`README.md`, `docs/households.md`).
+3. **Cloudflare:** `wrangler login`, the KV namespace and the D1 database, `config.local.json`, and the secrets: `APPLE_TEAM_ID`, `APNS_KEY_P8`, `APNS_KEY_ID`, `APPLE_SIGN_IN_KEY_P8`, `APPLE_SIGN_IN_KEY_ID`, and the one under Trains (`README.md`, `docs/households.md`).
 4. **Every change:** push, deploy the Worker, check with `scripts/live-v2-test.sh`, and update both phones from TestFlight.
 5. **On each phone:** sign in, create or join a group, allow notifications, set up Home, and allow location ("While Using") on the first trip.

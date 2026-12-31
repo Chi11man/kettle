@@ -44,7 +44,11 @@ Phone A is whoever starts the group, phone B whoever joins.
 - [ ] **Change name**: the new name shows on the other phone after a refresh.
 - [ ] **Sign out**, then sign in again: you're back in Home.
 - [ ] **Airplane mode**, then open Two Sugars: you see what was there, or **Can't reach Two Sugars** with **Try again**. No crash, and you're not signed out.
-- [ ] Finally, on a **spare Apple Account** if you have one, rather than yours: **Delete account**, then confirm. Two Sugars returns to Sign in with Apple, and that person disappears from every group on the other phone.
+- [ ] Finally, on a **spare Apple Account** if you have one, rather than yours, with `APPLE_SIGN_IN_KEY_P8` and `APPLE_SIGN_IN_KEY_ID` set on the Worker:
+  - [ ] **Delete account**, confirm, then **cancel** Apple's screen: nothing is deleted, and there's no error.
+  - [ ] **Delete account** again, and confirm with Apple this time. Two Sugars returns to Sign in with Apple and says the account is deleted and disconnected. That person disappears from every group on the other phone.
+  - [ ] On that phone, Settings → your name → **Sign in with Apple** no longer lists Two Sugars. `wrangler tail` had `Apple disconnect: done`.
+  - [ ] Sign in again: Apple offers to share the name as if for the first time.
 
 **More than one group** (28 Dec 2026; a third person or a spare Apple Account, C, makes this a proper test)
 - [ ] **After the update**, before anything else: each phone still has its old household as its one group, marked **Main**, with the same people and saved places, and no new sign-in.
