@@ -1,14 +1,14 @@
 # Tube mode: research and build plan
 
-Written 31 Dec 2026. **Planned, not started: no code exists.** The agreed decisions are in `NATIVE_APP_SPEC.md` → M6.5; this answers its open questions and says how it would be built.
+Written 31 Dec 2026. **Planned, not started: no code exists.** The agreed decisions are in `NATIVE_APP_SPEC.md` → M6.5; this has the research behind them and says how it would be built.
 
 **Confirmed** means read in the source linked, or measured that day. **Guess** means exactly that. TfL was asked without a key or an account, for whole lines only, never for a journey.
 
 ## In short
 
-- **Build it for the Tube only, after Darwin.** TfL's timings can go in the app, and they're tiny.
+- **Build it for the Tube only, after Darwin and after the beta.** TfL's timings can go in the app, and they're tiny.
 - **The biggest risk is iOS, not the data:** nobody can say from documents whether the app keeps running underground. The Transit test trip (`docs/ios-test-trips.md`) comes before any code.
-- **Two of the agreed decisions don't quite fit together:** "Tube delays" has to get to the watchers somehow, and it can hint at the line. See *Decisions needed*, 1 and 2.
+- **The phone sends two new things: `tube` as the mode, and one on/off "delays" flag.** The Worker turns the flag into the words "Tube delays".
 
 ## 1. Timings
 
@@ -86,7 +86,7 @@ Second-hand (search summaries: Apple's forum pages wouldn't open here):
 | Elizabeth line | yes | **none**: the one station tried came back empty | a second source |
 | Overground (6 lines) | yes | **none**: the same | a second source |
 
-**Recommendation: Tube only.** The mode is called Tube, the watchers see "Tube delays", and one source covers it. The DLR is the obvious next step. The Elizabeth line and Overground are National Rail services, so Train may already do for them once Darwin is in. The cost: a journey that changes onto one of those can't be planned, and the app should say so and suggest Transit.
+**Decided: Tube only**, without the DLR. The mode is called Tube, the watchers see "Tube delays", and one source covers it. The DLR is the obvious next step. The Elizabeth line and Overground are National Rail services, so Train may already do for them once Darwin is in. The cost: a journey that changes onto one of those can't be planned, and the app should say so and suggest Transit.
 
 ## 5. The plan
 
@@ -125,6 +125,12 @@ Second-hand (search summaries: Apple's forum pages wouldn't open here):
 
 Asked for at Go and about every 2 minutes. The numbers are guesses. TfL's word for a line isn't a measured delay.
 
+**Telling the watchers.** While any of the first three rows applies, the phone's trip start or update says `"delays": true`; otherwise it says nothing, which means off. A change in the flag is sent even if the window hasn't moved.
+
+- The Worker keeps the flag in the trip in KV, so it expires with it, and shows "Tube delays" as the trip's status line. Those words are in the Worker's code, never in a request.
+- It takes only true or false, and only for `tube`. For a Tube trip it also refuses the free-text `statusText` that the trip route accepts.
+- An update without the flag clears it. Nothing about it is logged.
+
 **The walk home.** It begins at two good fixes by the last station after the ride could have finished, or anywhere nearer home. From there it *is* a walk: Apple's walking time from the phone's own position, the walk window, finer location within 1 km.
 
 **Arrival.** Walk's rules exactly: within 40 m, 25 m accuracy, settled, and Apple giving under a minute. Location is ignored for arrival until the walk begins, so a train passing under the house doesn't count.
@@ -143,7 +149,7 @@ Asked for at Go and about every 2 minutes. The numbers are guesses. TfL's word f
 | Shared | | `TravelMode.swift`, `TripMath.swift`, `Config.swift` |
 | Screens | `App/TubePickerViews.swift` | `StartTripView.swift`, `TripController.swift`, `TrainPickerViews.swift`, `LocationFeed.swift`, `TripCards.swift`, a credits line |
 | Data | `Kettle/Core/tube.json`, `scripts/make-tube.mjs` | `project.yml`, `fixtures/trip-math.json`, `fixtures/live-activity.json` |
-| Worker | `src/v2/tube.ts` | `types.ts`, `tripMath.ts`, `index.ts`, `v2/handlers.ts` (routes), `scripts/live-v2-test.sh` |
+| Worker | `src/v2/tube.ts` | `types.ts`, `validate.ts`, `tripMath.ts`, `index.ts`, `v2/handlers.ts` (routes, the flag), `v2/store.ts`, `v2/tripView.ts` (the words), `scripts/live-v2-test.sh` |
 
 **Tests**
 
@@ -152,13 +158,14 @@ Asked for at Go and about every 2 minutes. The numbers are guesses. TfL's word f
 - *On the way:* no location, no signal, one stray fix, still at the first station, coming up at the wrong station, a relaunch mid-trip.
 - *Delays:* each severity, two at once, a closure not yet in force, a line not being used, an unknown severity number.
 - *Privacy:* the body of every request in a Tube trip has the allowed keys and no station or line name in it; the same for the trip log; the status route refuses a query; the Worker's logs for a failure hold no names.
+- *The flag:* on, off and on again; on with an unchanged window; refused for other modes and for anything but true or false; `statusText` refused for `tube`; gone when the trip is; watchers get "Tube delays" and nothing else new.
 - *Worker:* `tube` accepted for v2 and refused for v1; signed out is refused; cached once for two people; TfL failing.
 - *Only Codemagic:* ActivityKit code. *Only a phone:* section 3.
 
 **Release order**
 
 1. Every phone must have the build with cycling (`01267d5`) or later: those show an unknown mode as travelling. Older ones break.
-2. Deploy the Worker, with `tube` and the status route. Nothing uses them yet.
+2. Deploy the Worker, with `tube`, the flag and the status route. Nothing uses them yet.
 3. Push the app, wait for the build, update the phones, check a normal trip.
 4. One Tube trip above ground, then one below.
 5. Before the public release: register with TfL, read the terms again, rebuild the timings.
@@ -174,19 +181,21 @@ If the app went first, choosing Tube would be refused with the message Cycle has
 | No station, line or route leaves the phone | Timings, routes and choices are on the phone. The status request is the same for everyone |
 | None is logged | Worker: nothing to log. **The trip log on the phone can be shared**, so it gets "tube plan moved 3 min later", never names |
 | The saved trip | The plan is kept in the trip's own file, for a relaunch, and goes with it. Recent stations stay in this phone's settings |
-| The only new value sent is `tube` | **True only if decision 1 goes that way** |
+| Only what was agreed is sent | `tube` as the mode, and the on/off flag. No free text, line, station or reason |
+| Only what was agreed is stored | The same two, in the trip in KV, expiring with it. Nothing in D1. When it's built, add the flag to the list in `CLAUDE.md` |
 | Coordinates stay on the phone | Yes. Apple gets the phone's position for the walk home, as for any walk |
 | Nothing new stored about anyone | Yes. The cached status is TfL's public data |
 | An old estimate is never shown as current | Better than Transit, not solved: watchers aren't told that a trip has gone quiet until roadmap (b) |
 
 - **Apple would learn the last station** if it were asked for the walk from there before the traveller arrives. So that stretch is estimated on the phone, and Apple is asked only from where the phone really is. The first window is a bit rougher for it.
 - **The destination's name is sent, as always.** Someone who picks a station as where they're going sends its name.
-- **Station positions would be committed.** `CLAUDE.md` bans coordinates and station codes in the repo, to protect the household. These are TfL's public list of every station, so they give nothing away, but the rule needs that exception written into it.
+- **"Tube delays" may hint at the line** when only one has delays: a watcher could look it up. Accepted.
+- **Station positions will be committed,** under a narrow exception in `CLAUDE.md`. They're TfL's published list of every station, so they say nothing about anyone. No person's location or saved place is covered.
 
-## Decisions needed
+## Decided on 31 Dec 2026
 
-1. **How do the watchers get "Tube delays"?** The Worker can't work it out: it doesn't know the line. The trip update already has an optional status line, which the Worker stores and shows, but the app has never sent one. *Recommended:* allow the app to send exactly "Tube delays" there, only on a Tube trip, and have the Worker refuse any other text for `tube`. That's a second new thing sent. The alternative is to send only the wider window, with no words.
-2. **"Tube delays" can hint at the line.** If one line has delays, a watcher can look that up and guess. *Recommended:* accept it, since these are people the traveller chose to tell. The way to avoid it is no words at all, and even the window moving is a faint hint.
-3. **Tube only at first,** without the DLR?
-4. **Station positions in the public repo,** as an exception to the rule?
-5. **Before or after the beta?** *Recommended:* after, unless the Transit trip goes badly wrong in a way this would fix. If the app itself stops underground, Tube mode wouldn't fix it: the window would hold up better, but arrival would still be missed.
+1. **Delays reach the watchers through one on/off flag** on a Tube trip. The Worker adds the words "Tube delays" itself. No free text, line, station or reason is sent, stored or logged, and the flag expires with the trip.
+2. **"Tube delays" may hint at the line** when only one line has delays. Accepted.
+3. **The first version is Tube only,** without the DLR.
+4. **TfL's published station positions may be in the repo and the app.** No person's location or saved place is covered.
+5. **It's built after Darwin and after the beta,** unless the Transit test trip shows a serious problem that Tube mode would fix. If the app itself stops underground, Tube mode wouldn't fix that: the window would hold up better, but arrival would still be missed.

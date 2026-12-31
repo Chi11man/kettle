@@ -136,22 +136,22 @@ Stop after each milestone, and say exactly what to test on a phone.
 **Next, in this order**
 
 - **(a) M6.4 Darwin:** National Rail's own train feed, in place of Realtime Trains, whose licence is for personal use only. It's on the `darwin` branch, waiting for the user's key; then a check with real trains.
-- **M6.5 Tube mode: planned, not started.** After Darwin; whether before or after the beta is still open (below). Research and build plan: `docs/tube-plan.md`.
+- **M6.5 Tube mode: planned, not started.** After Darwin and after the beta, unless the Transit test trip shows a serious problem that Tube mode would fix (`docs/ios-test-trips.md` → A Tube trip, using Transit). Research and build plan: `docs/tube-plan.md`.
   - **Agreed:**
     - The traveller picks where they get on and off. Those stations, the line and the route stay on the phone. They are never sent to the Worker, TfL or the people watching, and never logged.
     - The phone works out the journey time from Tube timings built into the app.
     - The phone gets the status of every Tube line at once, through our Worker, so the request doesn't show which line is being used and TfL never sees the phone.
-    - The Worker gets only what a drive or walk sends: destination name, mode and window. The one addition is `tube` as a value in the existing mode field.
-    - The people watching see "Tube delays", never the line or station.
+    - The Worker gets only what a drive or walk sends: destination name, mode and window. The two additions are `tube` as a value in the existing mode field, and one on/off "delays" flag. No free text, line, station or reason is sent, stored or logged, and the flag expires with the trip.
+    - The people watching see "Tube delays", never the line or station. The Worker adds those words itself when the flag is on. They may hint at the line when only one has delays: accepted.
+    - The first version is the Tube only, without the DLR, Elizabeth line or Overground.
+    - TfL's published station positions may be in the repo and the app (`CLAUDE.md` → Secrets and the public repo).
     - Delays widen the window or push it later. No exact train is followed.
     - The walk home finishes the trip, and arrival is noticed at the door.
     - With no signal, the window can't update until the phone reconnects.
   - **Open questions:**
     - Does iOS keep the app running underground, with little or no location?
-    - Where do the built-in timings come from, does the licence allow it, and how are they kept up to date?
-    - Does the first version cover only the Tube, or the DLR, Elizabeth line and Overground too?
-    - Is it built before or after the beta? A real Tube trip using Transit decides this (`docs/ios-test-trips.md` → A Tube trip, using Transit).
-  - **TfL's terms** need the credit "Powered by TfL Open Data", and one for the Ordnance Survey data in it. TfL's logos can't be used without permission. **Check the terms again before release.**
+    - How long do interchanges take? TfL's data has the train times, and its terms allow them in the app, but no source was found for this, so they start as our own estimates.
+  - **TfL's terms** need three credits: "Powered by TfL Open Data", "Contains OS data © Crown copyright and database rights 2016" and "Geomni UK Map data © and database rights [2019]". TfL's logos can't be used without permission. **Check the terms again before release.**
 - **(b) "No update since …":** the Worker notices when a trip has gone quiet (`updatedAt`, now the last sign of life) and the others are told, so that an old estimate is never shown as current. The phone's half is built.
 - **(c) Train log clean-up:** the train code's logs still hold train statuses (which can name a station) and service ids. Everything else logs random ids, status codes and result words only, with Workers Logs off.
 - **(d) M8 Retire v1, before the beta:** first, the places import must stop using v1 `GET /places`, or be removed, and the code v2 shares with v1 (`Deps`, `pemToDer`, the routes and cron in `src/index.ts`) must move. Then `docs/v1.md` → Retiring it.

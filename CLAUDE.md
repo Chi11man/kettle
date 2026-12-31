@@ -31,7 +31,7 @@ It's on TestFlight for one household (examples use **Alex** and **Sam**), and he
 
 **Secrets and the public repo**
 - **Never ask for, print, log or commit secrets or coordinates.** Secrets are set only with `npx wrangler secret put`, by the user. `.dev.vars` and `*.p8` stay in `.gitignore`.
-- **The repo is public. Never put real names, URLs, addresses, home details, station codes or coordinates in committed files**, tests and docs included: use the placeholders (Alex, Sam, `<your-subdomain>`, Reading examples). The bundle ids, App Group and Apple team id are committed because signing needs them.
+- **The repo is public. Never put real names, URLs, addresses, home details, station codes or coordinates in committed files**, tests and docs included: use the placeholders (Alex, Sam, `<your-subdomain>`, Reading examples). The bundle ids, App Group and Apple team id are committed because signing needs them. **One exception, for Tube mode: TfL's published station positions** may be in the repo and the app. It covers nobody's location or saved place.
 - Everything household-specific lives in the gitignored `config.local.json` (see `config.example.json`). `npm run configure` writes the gitignored `wrangler.toml` from `wrangler.template.toml`. Change the template, never `wrangler.toml`.
 
 **Keeping groups apart**
