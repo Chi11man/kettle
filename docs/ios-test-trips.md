@@ -154,6 +154,16 @@ If the Worker ever has to go back to an older version, cycling just stops being 
 - [ ] **Navigate** opens cycling directions in Google Maps and in Apple Maps. With Waze chosen, it offers Apple Maps.
 - [ ] **On a phone with iOS 18**, if there is one: the same ride. Before iOS 18.4, check Apple Maps opens on cycling directions. Until this is done, iOS 18 is untested.
 
+## A Tube trip, using Transit
+
+Before Tube mode is built (`NATIVE_APP_SPEC.md` → roadmap, M6.5): this decides whether that comes before or after the beta. A trip with a good stretch underground and a walk at the end, the traveller's phone locked in a pocket.
+
+- [ ] **Transit** → **Go** before going into the station. Note the first window.
+- [ ] **Does the window freeze underground?** The watcher notes when it last changed, and when it moves again after the traveller is back above ground. Afterwards, the traveller's **Testing → Trip log** shows whether the app kept running: any gaps, `location:` lines, and `couldn't send` lines. Take a screenshot: the log goes when the app closes.
+- [ ] **How far out is it?** Compare the first window, and the one just before going underground, with the time you got to the door.
+- [ ] **Does it end properly at the door?** **Arrived** within about 30 s of stopping there, not at the station and not on the way past. If not, note what it said and when, then tap **I've arrived**.
+- [ ] Note the lines used, any delays that day, and which stretches had phone signal. Keep that to yourself: no stations or times in this repo.
+
 ## Navigation
 
 Under **Navigation**, **Navigate with** lists only the apps on this phone, plus **Don't open navigation**.
