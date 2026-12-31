@@ -2,7 +2,7 @@ import type { Db, KV, Mode, TrainRef } from "../types";
 import type { Station } from "./trainParse";
 import { MAX_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
-import { TripLedger, type ActiveEntry } from "./ledger";
+import { TripLedger } from "./ledger";
 
 /**
  * v2 storage: accounts, sessions, push tokens and trips. In D1: groups (groups.ts), and which trips are under way and
@@ -13,6 +13,9 @@ import { TripLedger, type ActiveEntry } from "./ledger";
  *   v2:user:<userId>                   → User
  *   v2:session:<sha256(token)>         → Session          (tokens are never stored in the clear)
  *   v2:trip:<userId>                   → V2Trip           (one per person, with the groups it's shared with; expires)
+ *   v2:trip-owner:<tripId>             → TripOwner        (whose trip it is, for the cron; expires with the trip)
+ *   v2:latest-trip:<userId>            → tripId           (so that a new trip can end the one before it even if this KV
+ *                                                          location hasn't seen it; read only then; expires with the trip)
  *   v2:nonce:<sha256(nonce)>           → "1"              (expires; Sign in with Apple replay guard)
  *   v2:push:<userId>                   → PushDevices      (this person's phones and their push-to-start tokens)
  *   v2:activity:<userId>:<deviceId>:<travellerId>        → StartedActivity  (written by the Worker; expires)
@@ -58,6 +61,8 @@ export type V2TripStatus = "enRoute" | "arrived" | "cancelled";
 
 /** A v2 trip. The phone computes the ETA (MapKit) and sends only times: no coordinates ever reach the Worker. */
 export interface V2Trip {
+  /** Random, made at Go. All that D1 knows a trip by. Told to nobody. Absent: started before trips had one. */
+  id?: string;
   /** The groups the traveller chose. Told to nobody but the traveller. */
   groupIds: string[];
   /** The latest `memberships.seq` in those groups when it started: later joiners don't see it. Fixed. Told to nobody. */
@@ -97,6 +102,17 @@ export interface V2Trip {
 export type V2TrainState = Pick<TrainRef, "serviceId" | "runDate" | "toCrs"> &
   Pick<V2Trip, "leftAt" | "status" | "updatedAt" | "etaEarly" | "etaLate" | "statusText" | "arrivedAt" | "cancelledAt" |
     "late" | "platform" | "offTrain" | "lateToldFor" | "endText">;
+
+/** Whose trip an id in D1 is. Only in KV. */
+export interface TripOwner {
+  userId: string;
+  replay?: boolean;
+}
+
+/** One trip under way, for the cron. */
+export interface ActiveEntry extends TripOwner {
+  tripId: string;
+}
 
 /** The Worker started a Live Activity on a phone for this trip (identified by the trip's leftAt). */
 export interface StartedActivity {
@@ -138,6 +154,9 @@ export interface PushDevices {
 
 /** Trains can run hours late, so their trips are kept longer. An hour past their hard end, so the cron can end them. */
 export const TRAIN_TTL = MAX_TRIP + 3600;
+/** A new trip's id: random, so it says nothing about whose it is or when it left. */
+export const newTripId = (): string => newId("t");
+
 /** The trip with this live train data in place of what it had. */
 export function withLive(trip: V2Trip, live: Partial<V2Trip>): V2Trip {
   return { ...trip, statusText: undefined, late: undefined, platform: undefined, ...live };
@@ -316,27 +335,62 @@ export class V2Store {
     return this.put(this.trainKey(userId), state, TRAIN_TTL);
   }
 
-  activeTrips(): Promise<ActiveEntry[]> {
-    return this.ledger.underWay();
+  /** The trips the cron looks at. One whose owner KV hasn't shown here yet is left for the next minute. */
+  async activeTrips(now: number): Promise<ActiveEntry[]> {
+    const entries = await Promise.all((await this.ledger.underWay(now)).map(async (tripId) => {
+      const owner = await this.getJson<TripOwner>(this.ownerKey(tripId));
+      return owner ? [{ tripId, ...owner }] : [];
+    }));
+    return entries.flat();
   }
 
-  /** Puts a trip on the cron's list. Only this adds to it: the cron just skips what's finished. */
-  trackTrip(entry: ActiveEntry): Promise<void> {
-    return this.ledger.track(entry);
+  private ownerKey(tripId: string): string {
+    return `v2:trip-owner:${tripId}`;
   }
 
-  /** The `leftAt` of this person's latest ended trip. 0: none that matters any more. */
-  endedUpTo(userId: string): Promise<number> {
-    return this.ledger.endedUpTo(userId);
+  private latestKey(userId: string): string {
+    return `v2:latest-trip:${userId}`;
   }
 
-  async isOver(trip: Pick<V2Trip, "travellerId" | "leftAt">): Promise<boolean> {
-    return trip.leftAt <= (await this.endedUpTo(trip.travellerId));
+  /**
+   * A new trip: whichever this person started last is over, even if KV hasn't shown its record here yet. Then notes whose
+   * this one is. `ttl`: as long as the trip could last.
+   */
+  async begin(trip: V2Trip, owner: TripOwner, now: number, ttl: number): Promise<void> {
+    const before = await this.kv.get(this.latestKey(owner.userId));
+    if (before && before !== trip.id) await this.ledger.markEnded(before, now + MAX_TRIP);
+    await this.kv.put(this.latestKey(owner.userId), trip.id!, { expirationTtl: ttl });
+    await this.put(this.ownerKey(trip.id!), owner, ttl);
+  }
+
+  /** Puts a trip on the cron's list. Only this adds to it. */
+  async track(trip: V2Trip, until: number): Promise<void> {
+    if (trip.id) await this.ledger.track(trip.id, until);
+  }
+
+  async isOver(trip: Pick<V2Trip, "id">): Promise<boolean> {
+    return !!trip.id && this.ledger.hasEnded(trip.id);
   }
 
   /** First, before anything else about ending a trip: from here on nothing can bring it back. False: it was already over. */
-  markEnded(trip: Pick<V2Trip, "travellerId" | "leftAt">, until: number): Promise<boolean> {
-    return this.ledger.markEnded(trip.travellerId, trip.leftAt, until);
+  async markEnded(trip: Pick<V2Trip, "id">, until: number): Promise<boolean> {
+    return !trip.id || this.ledger.markEnded(trip.id, until);
+  }
+
+  /** Nothing leads from the id in D1 to this person any more. */
+  async forgetOwner(trip: Pick<V2Trip, "id" | "travellerId">): Promise<void> {
+    if (!trip.id) return;
+    await this.kv.delete(this.ownerKey(trip.id));
+    await this.kv.delete(this.latestKey(trip.travellerId));
+  }
+
+  /** Account deletion: ends their latest trip and forgets it, even one whose record KV hasn't shown here yet. */
+  async forgetLatestTrip(userId: string, now: number): Promise<void> {
+    const id = await this.kv.get(this.latestKey(userId));
+    if (!id) return;
+    await this.ledger.markEnded(id, now + MAX_TRIP);
+    await this.kv.delete(this.tripKey(userId));
+    await this.forgetOwner({ id, travellerId: userId });
   }
 
   private lateKey(userId: string): string {
@@ -387,39 +441,65 @@ export class V2Store {
   /** Keeps a trip open until `until`. Rewrites the trip as stored, without the live train data that's laid over it. */
   async extendTrip(trip: V2Trip, until: number, ttl: number): Promise<void> {
     const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
-    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, extendedUntil: until }, ttl);
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, extendedUntil: until }, ttl, stored);
   }
 
   /** The traveller has left a group mid-trip: it's shared with these now. */
   async narrowTrip(trip: V2Trip, groupIds: string[], ttl: number): Promise<void> {
     const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
-    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, groupIds }, ttl);
+    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.saveUnderWay({ ...stored, groupIds }, ttl, stored);
   }
 
   /**
    * Saves a trip that's under way. False: it has ended, perhaps while this was being saved, and stays ended. Ending a trip
-   * marks it before saving its end, so whichever way round the two land, one of these checks sees it.
+   * marks it before saving its end, so whichever way round the two land, one of these checks sees it. If the database
+   * can't say, this throws and `previous` (null: nothing) is put back, so that trying again does and sends it all afresh.
    */
-  async saveUnderWay(trip: V2Trip, ttl: number): Promise<boolean> {
+  async saveUnderWay(trip: V2Trip, ttl: number, previous: V2Trip | null): Promise<boolean> {
     if (await this.isOver(trip)) return false;
     await this.saveTrip(trip, ttl);
-    // It was fine a moment ago, so a check that can't be made now doesn't undo that.
-    if (!(await this.isOver(trip).catch(() => false))) return true;
-    await this.dropUnderWay(trip);
-    return false;
+    let over: boolean;
+    try {
+      over = await this.isOver(trip);
+    } catch (e) {
+      await this.putBack(trip, previous, ttl);
+      throw e;
+    }
+    // In place of what was just saved, a record that's over and shown to nobody: late updates still get a clear answer.
+    if (over) await this.putBack(trip, { ...trip, status: "cancelled", cancelledAt: 0, updatedAt: 0 }, 11 * 60);
+    return !over;
   }
 
-  /** Takes back a trip saved as under way when it no longer is. Its end, if that's what's there now, is left alone. */
-  async dropUnderWay(trip: V2Trip): Promise<void> {
+  /**
+   * Undoes a save. KV may refuse a second write to a key within a second, and that mustn't hide the answer, so a failure is
+   * only logged: a trip that's over is over in D1 anyway, and otherwise the next change of window puts things right.
+   */
+  async putBack(trip: V2Trip, previous: V2Trip | null, ttl: number): Promise<void> {
+    await this.replaceUnderWay(trip, previous, ttl).catch((e) => console.error("Trip not put back:", e instanceof Error ? e.name : "unknown"));
+  }
+
+  /** Changes this trip's record only while it says under way. Its end, if that's what's there now, is left alone. */
+  private async replaceUnderWay(trip: V2Trip, by: V2Trip | null, ttl: number): Promise<void> {
     const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
-    if (stored?.leftAt === trip.leftAt && stored.status === "enRoute") await this.kv.delete(this.tripKey(trip.travellerId));
+    if (stored?.id !== trip.id || stored?.leftAt !== trip.leftAt || stored.status !== "enRoute") return;
+    if (by) await this.saveTrip(by, ttl);
+    else await this.kv.delete(this.tripKey(trip.travellerId));
+  }
+
+  /** Takes a trip away altogether: its traveller is in none of its groups any more, or has no account. */
+  async dropTrip(trip: V2Trip): Promise<void> {
+    const stored = await this.getJson<V2Trip>(this.tripKey(trip.travellerId));
+    if (stored?.leftAt === trip.leftAt) await this.kv.delete(this.tripKey(trip.travellerId));
+    await this.forgetOwner(trip);
   }
 
   saveTrip(trip: V2Trip, ttl: number): Promise<void> {
     return this.put(this.tripKey(trip.travellerId), trip, ttl);
   }
 
-  async deleteTrip(userId: string, watcherIds: string[]): Promise<void> {
+  async deleteTrip(trip: V2Trip, watcherIds: string[]): Promise<void> {
+    const userId = trip.travellerId;
+    await this.forgetOwner(trip);
     await this.kv.delete(this.tripKey(userId));
     await this.kv.delete(this.trainKey(userId));
     await this.kv.delete(this.lateKey(userId));

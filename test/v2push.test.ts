@@ -563,7 +563,7 @@ describe("Running late, for trips without a train", () => {
       puts.push([key, value, options?.expirationTtl]);
       return put(key, value, options);
     };
-    expect(s.db.rows("SELECT * FROM under_way")).toEqual([{ person_id: samId, until: T0 + (25 + 45 + 45) * MIN, replay: 0 }]);
+    expect(s.db.rows("SELECT * FROM under_way")).toEqual([{ trip_id: expect.stringMatching(/^t_/), expires_at: T0 + 2 * 3600 }]); // 1 h 55, rounded up
     await poll(26);
     expect(puts).toEqual([[`v2:late:${samId}`, String(T0 + 25 * MIN), (240 - 26) * MIN]]);
   });

@@ -4,8 +4,8 @@ import type { Env } from "../types";
 import { GroupStore, watchersOf } from "./groups";
 import { logPushSkipped, notifyTrip } from "./push";
 import { replayBody, replayClock, replayEnabled, replayOf } from "./replay";
-import { ACTIVE_GRACE, type ActiveEntry } from "./ledger";
-import { V2Store, withLive, type V2TrainState, type V2Trip } from "./store";
+import { ACTIVE_GRACE } from "./ledger";
+import { V2Store, withLive, type ActiveEntry, type V2TrainState, type V2Trip } from "./store";
 import { parseRide } from "./trainParse";
 import { rideChanged, rideState } from "./trainRide";
 import { capOf, endedIfExpired, isGone, TIMED_OUT } from "./tripView";
@@ -31,14 +31,14 @@ interface Followed {
 export async function pollV2Trips(env: Env, deps: Deps, replaysOnly = false): Promise<void> {
   const now = deps.now();
   const store = new V2Store(env.KETTLE, env.GROUPS);
-  const listed = await store.activeTrips().catch(() => []); // already logged: the next minute tries again
-  const tracked = listed.filter((t) => t.until > now && (!replaysOnly || t.replay));
+  const listed = await store.activeTrips(now).catch(() => []); // already logged: the next minute tries again
+  const tracked = listed.filter((t) => !replaysOnly || t.replay);
 
   const services = new Map<string, Followed[]>();
   const underWay = new Set<Followed>();
   for (const entry of tracked) {
     const trip = await store.trip(entry.userId);
-    if (!trip || trip.status !== "enRoute") continue;
+    if (!trip || trip.id !== entry.tripId || trip.status !== "enRoute") continue;
     if (!trip.train) {
       if (isGone(trip, now)) await announceEnd(env, store, deps, entry, trip, now);
       else if (pastWindow(trip, now)) await announceLate(env, store, deps, entry, trip);
@@ -107,9 +107,11 @@ async function update(env: Env, store: V2Store, deps: Deps, { entry, trip }: Fol
     const late = change.status === "enRoute" && pastWindow({ train: trip.train, etaLate: change.etaLate }, deps.now());
     const live: Live = late ? { ...change, lateToldFor: change.etaLate! } : change;
     const { serviceId, runDate, toCrs } = trip.train!;
+    const ends = live.status !== "enRoute";
+    if (ends && !(await store.markEnded(trip, capOf(trip)))) return; // first; if it can't be, the next minute tries again
     await store.saveTrainState(entry.userId, { ...live, leftAt: trip.leftAt, serviceId, runDate, toCrs });
     // Read again, so a trip the traveller cancelled or restarted in the meantime isn't pushed as under way.
-    const latest = await store.trip(entry.userId);
+    const latest = await (ends ? store.recordedTrip(entry.userId) : store.trip(entry.userId));
     if (!latest || latest.leftAt !== trip.leftAt || (latest.status !== "enRoute" && latest.status !== live.status)) return;
     const after = withLive(trip, live);
     console.log(`train ${serviceId}: ${after.status}, ${after.endText ?? after.statusText ?? "arrived"}`);

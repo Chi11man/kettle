@@ -340,10 +340,11 @@ describe("groups: leaving during a trip", () => {
     const left = [...s.kv.data.entries()].filter(([k, v]) => (k + v).includes(w.ids.Sam)).map(([k]) => [k.split(":")[1], typeof s.kv.ttls.get(k)]);
     expect(new Set(left.map(([kind]) => kind))).toEqual(new Set(["activity"]));
     expect(left.every(([, ttl]) => ttl === "number")).toBe(true);
-    for (const table of ["people", "groups", "memberships", "invites"]) {
+    for (const table of ["people", "groups", "memberships", "invites", "under_way", "ended_trips"]) {
       expect(JSON.stringify(s.db.rows(`SELECT * FROM ${table}`))).not.toContain(w.ids.Sam);
     }
-    expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([{ person_id: w.ids.Sam, left_at: T0, expires_at: T0 + 4 * 3600 }]);
+    expect(s.db.rows("SELECT * FROM under_way")).toEqual([]);
+    expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([{ trip_id: expect.stringMatching(/^t_/), expires_at: T0 + 4 * 3600 }]);
   });
 });
 

@@ -360,6 +360,35 @@ describe("a train trip, from start to arrival", () => {
     expect((await seen()).status).toBe("arrived");
   });
 
+  it("a train the cron ends is marked as over first, or left for the next minute if it can't be", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [f, minute, how] of [[cancelledJson, 9, "cancelled"], [delayedJson, 39, "arrived"]] as [ReplayFixture, number, string][]) {
+      const { s, sam, samId, seen, take, phoneReportsToken } = await pair();
+      service(s, f, 0);
+      await start(s, sam);
+      await phoneReportsToken();
+      take();
+      const { id, leftAt } = s.kv.raw(`v2:trip:${samId}`);
+      service(s, f, minute);
+      const prepare = s.db.prepare.bind(s.db);
+      s.db.prepare = (sql) => { if (sql.includes("INTO ended_trips")) s.db.down = true; return prepare(sql); };
+      await pollV2Trips(s.env, s.deps);
+      expect(take()).toEqual([]);
+      s.db.prepare = prepare;
+      s.db.down = false;
+      expect((await seen()).status).not.toBe(how);
+      await pollV2Trips(s.env, s.deps);
+      expect(take().map((p) => p.event)).toEqual(["end"]);
+      expect((await seen()).status).toBe(how);
+      expect(s.db.rows("SELECT trip_id FROM ended_trips")).toEqual([{ trip_id: id }]);
+      expect(s.db.rows("SELECT * FROM under_way")).toEqual([]);
+      s.kv.data.delete(`v2:train:${samId}`); // a KV location that hasn't seen how it ended
+      const update = { destinationName: "Eastmere", mode: "drive", leftAt, etaEarly: at(60), etaLate: at(65) };
+      expect((await v2(s, sam, "/v2/trip", update)).status).toBe(410);
+      expect(await seen()).toBeUndefined();
+    }
+  });
+
   it("a poll never brings back a trip cancelled while Realtime Trains was answering", async () => {
     const { s, sam, seen, take, phoneReportsToken } = await pair();
     service(s, delayedJson, 0);
@@ -463,17 +492,6 @@ describe("polling stays inside the Realtime Trains limits", () => {
     expect(new Set(s.rail.asked).size).toBe(n);
     s.rail.asked = [];
     s.rail.fail = 429;
-    await pollV2Trips(s.env, s.deps);
-    expect(s.rail.asked).toHaveLength(1);
-  });
-
-  it("puts a train trip that fell off the list back on when anyone looks", async () => {
-    const { s, sam, seen } = await pair();
-    service(s, onTimeJson, 0);
-    await start(s, sam);
-    s.db.run("DELETE FROM under_way");
-    await seen();
-    s.rail.asked = [];
     await pollV2Trips(s.env, s.deps);
     expect(s.rail.asked).toHaveLength(1);
   });

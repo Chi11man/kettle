@@ -9,7 +9,7 @@ import { ACTIVE_GRACE } from "./ledger";
 import { TRAIN_TTL, type User, type V2Store, type V2Trip } from "./store";
 import { parseBoard, parseCalls, parseRide, parseStations } from "./trainParse";
 import { rideState } from "./trainRide";
-import { expiresAt } from "./tripView";
+import { capOf, expiresAt } from "./tripView";
 
 // The app's train screens (stations → departures → calling points) and starting a trip on the chosen train.
 // After that the cron follows it (tripCron.ts). The phone sends station codes and a buffer, never a location.
@@ -100,14 +100,19 @@ export function trainTrip(
 }
 
 /** Puts the trip on the cron's list and saves it. False: it has ended meanwhile. */
-export async function followTrain(store: V2Store, trip: V2Trip): Promise<boolean> {
-  await track(store, trip);
-  return store.saveUnderWay(trip, TRAIN_TTL);
+export async function followTrain(store: V2Store, trip: V2Trip, previous: V2Trip | null, now: number): Promise<boolean> {
+  await track(store, trip, now, trip.id !== previous?.id);
+  return store.saveUnderWay(trip, TRAIN_TTL, previous);
 }
 
-/** Puts a trip under way on the cron's list, until a while after its hard end (a train's window moves without the phone). */
-export function track(store: V2Store, trip: V2Trip): Promise<void> {
+/**
+ * Puts a trip under way on the cron's list, until a while after its hard end (a train's window moves without the phone).
+ * `isNew`: also notes whose it is, for as long as it could last, and ends the one before it.
+ */
+export async function track(store: V2Store, trip: V2Trip, now: number, isNew: boolean): Promise<void> {
   const replay = !!trip.train && !!replayOf(trip.train.serviceId);
-  const until = (trip.train ? trip.leftAt + MAX_TRIP : expiresAt(trip)) + ACTIVE_GRACE;
-  return store.trackTrip({ userId: trip.travellerId, until, ...(replay ? { replay } : {}) });
+  if (isNew && trip.id) {
+    await store.begin(trip, { userId: trip.travellerId, ...(replay ? { replay } : {}) }, now, Math.max(60, capOf(trip) - now + 3600));
+  }
+  await store.track(trip, (trip.train ? trip.leftAt + MAX_TRIP : expiresAt(trip)) + ACTIVE_GRACE);
 }

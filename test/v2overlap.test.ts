@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { everyMinute } from "../src/index";
 import { pollV2Trips } from "../src/v2/tripCron";
 import { T0 } from "./helpers";
@@ -114,10 +114,10 @@ describe("an update that overlaps the end of its trip", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the mark only until the trip's cap, and nothing in it but when the trip left", async () => {
+  it("keeps the mark only until the trip's cap", async () => {
     const { w, s } = await samSetOff();
     await w.post("Sam", "/v2/trip/cancel", { leftAt: T0 });
-    expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([{ person_id: w.ids.Sam, left_at: T0, expires_at: T0 + 4 * 3600 }]);
+    expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([{ trip_id: expect.stringMatching(/^t_/), expires_at: T0 + 4 * 3600 }]);
     s.clock.t = T0 + 4 * 3600;
     await everyMinute(s.env, s.deps);
     expect(s.db.rows("SELECT * FROM ended_trips")).toEqual([]);
@@ -143,6 +143,49 @@ describe("two phones signed in as the same person", () => {
     fresh();
     expect(record(w, "Sam")).toMatchObject({ destinationName: "Work", status: "enRoute", leftAt: s.clock.t });
     expect((await update(w, "Sam", s.clock.t, 40)).status).toBe(200);
+  });
+});
+
+describe("where KV shows nothing of a trip", () => {
+  /** This KV location hasn't been shown Sam's trip record. */
+  function unseen(w: World) {
+    const get = w.s.kv.get.bind(w.s.kv);
+    w.s.kv.get = async (key) => (key === `v2:trip:${w.ids.Sam}` ? null : get(key));
+    return () => { w.s.kv.get = get; };
+  }
+
+  it("an update never makes one, whether the trip is over or not", async () => {
+    for (const over of [true, false]) {
+      const { w } = await samSetOff();
+      if (over) await w.post("Sam", "/v2/trip/cancel", { leftAt: T0 });
+      const before = record(w, "Sam");
+      const seen = unseen(w);
+      expect((await update(w, "Sam", T0)).status).toBe(503);
+      seen();
+      expect(record(w, "Sam")).toEqual(before);
+      expect((await update(w, "Sam", T0)).status).toBe(over ? 410 : 200);
+    }
+  });
+
+  it("a new trip still ends the one before it, so that one can't come back", async () => {
+    const { w, s, home } = await samSetOff();
+    const old = record(w, "Sam");
+    const seen = unseen(w);
+    await w.go("Sam", [home], { destinationName: "Work" });
+    seen();
+    s.kv.data.set(`v2:trip:${w.ids.Sam}`, JSON.stringify(old)); // another location still has the old one
+    expect((await update(w, "Sam", T0)).status).toBe(410);
+    expect(await w.sees("Alex")).toEqual([]);
+  });
+
+  it("deleting the account ends it all the same", async () => {
+    const { w, s } = await samSetOff();
+    const old = record(w, "Sam");
+    const seen = unseen(w);
+    expect((await w.post("Sam", "/v2/me/delete")).status).toBe(200);
+    seen();
+    expect(record(w, "Sam")).toBeNull();
+    expect(s.db.rows("SELECT trip_id FROM ended_trips")).toEqual([{ trip_id: old.id }]);
   });
 });
 
@@ -233,20 +276,76 @@ describe("a watcher who deletes their account while an update is being sent", ()
   });
 });
 
-describe("the database going away in the middle of an update", () => {
-  for (const [when, status] of [["before", 200], ["after", 200]] as const) {
-    it(`just ${when} the trip is saved: nobody who wasn't already checked is sent anything`, async () => {
+describe("the database going away during a trip", () => {
+  beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("everything is to be tried again, never told the trip is over, and nobody is sent anything", async () => {
+    const { w, s, home } = await samSetOff();
+    await w.showing("Alex", "Sam", T0);
+    w.push.take();
+    const before = record(w, "Sam");
+    s.db.down = true;
+    expect((await update(w, "Sam", T0)).status).toBe(503);
+    expect((await w.post("Sam", "/v2/trip/arrived", { leftAt: T0 })).status).toBe(503);
+    expect((await w.post("Sam", "/v2/trip/cancel", { leftAt: T0 })).status).toBe(503);
+    expect((await w.post("Sam", "/v2/trip/extend", { leftAt: T0, until: T0 + 3 * 3600 })).status).toBe(503);
+    expect((await w.go("Sam", [home])).status).toBe(503);
+    expect((await w.get("Alex", "/v2/trips")).status).toBe(503);
+    s.clock.t = T0 + 26 * MIN; // past its window
+    await pollV2Trips(s.env, s.deps);
+    expect(record(w, "Sam")).toEqual(before);
+    expect(events(w)).toEqual([]);
+    s.db.down = false;
+    expect((await update(w, "Sam", T0, 40)).status).toBe(200);
+    expect(events(w)).toEqual([["1", "update"]]);
+    expect((await w.post("Sam", "/v2/trip/arrived", { leftAt: T0 })).status).toBe(200);
+    expect(events(w)).toEqual([["1", "end"]]);
+  });
+
+  for (const when of ["before", "after"] as const) {
+    it(`just ${when} an update is saved: it's put back as it was, and trying again sends it`, async () => {
       const { w, s } = await samSetOff();
       await w.showing("Alex", "Sam", T0);
       w.push.take();
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      const before = record(w, "Sam");
       onPut(w, when, underWayRecord(w, "Sam"), async () => { s.db.down = true; });
-      expect((await update(w, "Sam", T0)).status).toBe(status);
-      expect(events(w)).toEqual([]); // no push without a check that the trip is still going
-      expect((await w.get("Alex", "/v2/trips")).status).toBe(503); // nor any list
+      expect((await update(w, "Sam", T0)).status).toBe(503);
+      expect(events(w)).toEqual([]);
+      expect(record(w, "Sam")).toEqual(before);
       s.db.down = false;
+      expect((await update(w, "Sam", T0)).status).toBe(200);
+      expect(events(w)).toEqual([["1", "update"]]);
+    });
+
+    it(`just ${when} a start is saved: there's no trip, and trying again starts one`, async () => {
+      const { w, s, home } = await world();
+      onPut(w, when, underWayRecord(w, "Sam"), async () => { s.db.down = true; });
+      expect((await w.go("Sam", [home])).status).toBe(503);
+      expect(record(w, "Sam")).toBeNull();
+      expect(events(w)).toEqual([]);
+      s.db.down = false;
+      expect((await w.go("Sam", [home])).status).toBe(200);
       expect(await w.sees("Alex")).toEqual(["Sam"]);
-      vi.restoreAllMocks();
+      expect(s.db.rows("SELECT trip_id FROM under_way")).toEqual([{ trip_id: record(w, "Sam").id }]);
+    });
+  }
+
+  for (const how of ["cancel", "arrived"]) {
+    it(`just as ${how} is to be marked: it isn't said to have ended, and trying again ends it`, async () => {
+      const { w, s } = await samSetOff();
+      await w.showing("Alex", "Sam", T0);
+      w.push.take();
+      const prepare = s.db.prepare.bind(s.db);
+      s.db.prepare = (sql) => { if (sql.includes("INTO ended_trips")) s.db.down = true; return prepare(sql); };
+      expect((await w.post("Sam", `/v2/trip/${how}`, { leftAt: T0 })).status).toBe(503);
+      expect(record(w, "Sam").status).toBe("enRoute");
+      expect(events(w)).toEqual([]);
+      s.db.prepare = prepare;
+      s.db.down = false;
+      expect((await w.post("Sam", `/v2/trip/${how}`, { leftAt: T0 })).status).toBe(200);
+      expect(events(w)).toEqual([["1", "end"]]);
+      expect((await update(w, "Sam", T0)).status).toBe(410);
     });
   }
 });
@@ -255,7 +354,7 @@ describe("the cron's list", () => {
   it("keeps everyone who sets off at the same moment, and ends each of their trips", async () => {
     const { w, s, home } = await world();
     await Promise.all(["Alex", "Sam", "Kim"].map((who) => w.go(who, [home])));
-    expect(s.db.rows("SELECT person_id FROM under_way").map((r) => r.person_id).sort()).toEqual([w.ids.Alex, w.ids.Sam, w.ids.Kim].sort());
+    expect(s.db.rows("SELECT trip_id FROM under_way").map((r) => r.trip_id).sort()).toEqual(["Alex", "Sam", "Kim"].map((who) => record(w, who).id).sort());
     await w.showing("Alex", "Sam", T0);
     await w.showing("Sam", "Alex", T0);
     await w.register("Alex", { kind: "activity", token: "9".repeat(64), travellerId: w.ids.Kim, leftAt: T0 });

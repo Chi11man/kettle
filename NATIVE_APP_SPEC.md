@@ -21,7 +21,7 @@ arrived / End trip               ──▶   cron, every minute: late, hard end
 - **One app, symmetrical.** Every phone can travel and watch, and several people can travel at once.
 - **The phone works out the arrival time** and sends only times, when they change. That's what lets coordinates stay on the phone.
 - **The Worker** decides who may see a trip, pushes it to them, and ends trips nobody ended.
-- **KV and D1:** group membership is in D1, because KV can be a minute out of date and someone who leaves must be gone at the next check. For the same reason it's in D1 which trips are under way and which are over. Everything else is in KV.
+- **KV and D1:** group membership is in D1, because KV can be a minute out of date and someone who leaves must be gone at the next check. For the same reason it's in D1 which trips are under way and which are over, but only as random ids with an expiry to the hour: D1's recovery copies last for weeks, and must never show who travelled or when. Everything else is in KV.
 - v1 (`docs/v1.md`) runs on the same Worker, separately, until M8.
 
 ## People and groups

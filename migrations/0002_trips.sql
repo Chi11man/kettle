@@ -1,18 +1,19 @@
 -- What has to be right the moment it's written, which KV can't promise: it can be a minute behind, and two people writing
--- the same key lose one of the writes. The trips themselves stay in KV. See src/v2/ledger.ts.
+-- the same key lose one of the writes. See src/v2/ledger.ts.
+--
+-- D1's recovery copies keep what these tables held for weeks. So they hold random trip ids and an expiry rounded up to the
+-- hour, and nothing else: no person, group or departure time. What leads from an id to a person is in KV, and expires with
+-- the trip. Never add a column that would link them. (WITHOUT ROWID: SQLite would otherwise number the rows in the order
+-- the trips started.)
 
--- Whose trips the cron looks at: ids and an expiry, nothing about the trip. A row each, so that setting off at the same
--- moment as someone else can't take either of them off.
+-- The trips the cron looks at. A row each, so that two people setting off at the same moment can't lose one.
 CREATE TABLE under_way (
-  person_id TEXT PRIMARY KEY,
-  until INTEGER NOT NULL,
-  replay INTEGER NOT NULL DEFAULT 0 CHECK (replay IN (0, 1))
-);
+  trip_id TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL CHECK (expires_at % 3600 = 0)
+) WITHOUT ROWID;
 
--- When this person's latest ended trip left, which is what identifies it: that trip, and any before it, is over, whatever
--- KV or a late request says. Deleted once no update to it could still arrive.
+-- Trips that are over, whatever KV or a late request says. Deleted once no update to them could still arrive.
 CREATE TABLE ended_trips (
-  person_id TEXT PRIMARY KEY,
-  left_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
-);
+  trip_id TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL CHECK (expires_at % 3600 = 0)
+) WITHOUT ROWID;

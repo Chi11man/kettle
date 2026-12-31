@@ -241,10 +241,7 @@ export class GroupStore extends Database {
 
   /** Last, once the account is gone from KV: without this row, an account still there would look as if it hadn't been moved. */
   async forget(personId: string): Promise<void> {
-    await this.write((db) => [
-      db.prepare("DELETE FROM under_way WHERE person_id = ?").bind(personId),
-      db.prepare("DELETE FROM people WHERE id = ?").bind(personId),
-    ]);
+    await this.write((db) => [db.prepare("DELETE FROM people WHERE id = ?").bind(personId)]);
   }
 }
 

@@ -121,13 +121,14 @@ describe("v2 trips", () => {
     expect((await v2(s, alex, "/v2/trips")).body.trips[0]).toMatchObject({ leftAt: T0, updatedAt: T0, window: "18:40–18:55" });
   });
 
-  it("accepts an update for a trip KV hasn't shown yet, but only a brand-new one", async () => {
+  it("asks for an update to be tried again if KV hasn't shown the trip yet, but only a brand-new one, and never makes a trip of it", async () => {
     const { s, sam } = await pair();
     const update = (leftAt: unknown) => v2(s, sam, "/v2/trip", trip({ etaEarly: s.clock.t + 20 * MIN, etaLate: s.clock.t + 25 * MIN, leftAt }));
     expect((await update(T0 - 6 * MIN)).status).toBe(410);
     expect((await update("yesterday")).status).toBe(400);
     expect((await update(T0 + 60)).status).toBe(410); // from the future
-    expect((await update(T0 - 2 * MIN)).body.trip.leftAt).toBe(T0 - 2 * MIN);
+    expect((await update(T0 - 2 * MIN)).status).toBe(503);
+    expect((await v2(s, sam, "/v2/trips")).body.trips).toEqual([]);
   });
 
   it.each([
