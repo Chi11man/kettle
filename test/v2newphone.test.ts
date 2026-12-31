@@ -41,6 +41,15 @@ describe("a phone that registers during a trip", () => {
     expect(events(w)).toEqual([]);
   });
 
+  it("is sent it once, even with a changed token, before KV shows that it was sent", async () => {
+    const { w, s } = await underWay();
+    const get = s.kv.get.bind(s.kv);
+    s.kv.get = async (key) => (key.startsWith("v2:activity") ? null : get(key));
+    await newPhone(w, "Alex");
+    await newPhone(w, "Alex", "f");
+    expect(events(w)).toEqual([["e", "start"]]);
+  });
+
   it("the phone that had it already gets nothing by registering again, even where KV doesn't show that it was sent", async () => {
     const { w, s } = await underWay();
     const get = s.kv.get.bind(s.kv);
