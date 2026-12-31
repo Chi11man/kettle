@@ -255,7 +255,7 @@ describe("v2 Live Activity pushes", () => {
 });
 
 describe("Live Activity push logs and the test push", () => {
-  it("logs the decision and each send with the token's last 4 characters, the status and apns-id, never the token", async () => {
+  it("logs each send with the phone, the status and apns-id, and no part of the token", async () => {
     const { s, push, alex, sam } = await pair();
     await startToken(s, alex, "0123456789abcdef".repeat(4));
     push.answers.set("0123456789abcdef".repeat(4), { status: 200, apnsId: "A1B2-C3" });
@@ -263,12 +263,10 @@ describe("Live Activity push logs and the test push", () => {
     await v2(s, sam, "/v2/trip", drive(40, 55));
     const lines = log.mock.calls.map((c) => c.join(" "));
     log.mockRestore();
-    expect(lines).toContainEqual(expect.stringContaining("push decision: trip enRoute"));
-    expect(lines).toContainEqual(expect.stringContaining("1 watcher(s), 1 device(s), 1 start token(s)"));
+    expect(lines).toContainEqual(expect.stringContaining(": enRoute, sending"));
     const sent = lines.find((l) => l.startsWith("APNs start"))!;
-    expect(sent).toContain("token …cdef");
     expect(sent).toContain(": 200 apns-id=A1B2-C3");
-    expect(lines.join("\n")).not.toContain("0123456789abcdef0123");
+    expect(lines.join("\n")).not.toContain("cdef");
   });
 
   it("says why nothing was sent when APNs isn't configured, naming only the missing settings", async () => {
@@ -480,10 +478,10 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     expect(events(push)).toEqual([[hex("b"), "end"], [hex("b"), "end"]]);
   });
 
-  it("logs updates and ends like starts, never the whole token", async () => {
+  it("logs updates and ends like starts, and no part of the token", async () => {
     const { s, push, alex, sam, samId } = await pair();
     const token = "0123456789abcdef".repeat(4);
-    push.answers.set(token, { status: 200, apnsId: "ID-9" });
+    push.answers.set(token, { status: 200, apnsId: "1D-9" });
     await startToken(s, alex);
     await v2(s, sam, "/v2/trip", drive(20, 25));
     await activityToken(s, alex, samId, T0, token);
@@ -492,9 +490,9 @@ describe("Live Activity updates reach the phone mid-trip", () => {
     await v2(s, sam, "/v2/trip/cancel", {});
     const lines = log.mock.calls.map((c) => c.join(" "));
     log.mockRestore();
-    expect(lines).toContain("APNs update → device alex-pho token …cdef (production, priority 5): 200 apns-id=ID-9");
-    expect(lines).toContain("APNs end → device alex-pho token …cdef (production, priority 10): 200 apns-id=ID-9");
-    expect(lines.join("\n")).not.toContain("0123456789abcdef0123");
+    expect(lines).toContain("APNs update → device alex-pho: 200 apns-id=1D-9");
+    expect(lines).toContain("APNs end → device alex-pho: 200 apns-id=1D-9");
+    expect(lines.join("\n")).not.toContain("cdef");
   });
 });
 

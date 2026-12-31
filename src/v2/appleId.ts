@@ -41,6 +41,13 @@ export class AppleAuthError extends Error {
   }
 }
 
+/** Apple's keys couldn't be had. */
+export class AppleKeysError extends Error {
+  constructor(public status: number) {
+    super("Apple keys unavailable");
+  }
+}
+
 export interface IdentityVerifier {
   verify(identityToken: string, nonce: string): Promise<AppleIdentity>;
 }
@@ -127,10 +134,10 @@ export function appleKeysFromNetwork(fetchFn: typeof fetch = fetch, now: () => n
     const res = await fetchFn(APPLE_KEYS_URL, { headers: { accept: "application/json" } });
     if (!res.ok) {
       if (keys.length) return keys;
-      throw new Error(`Apple keys: HTTP ${res.status}`);
+      throw new AppleKeysError(res.status);
     }
     const body = (await res.json()) as { keys?: AppleJwk[] };
-    if (!Array.isArray(body.keys)) throw new Error("Apple keys: bad response");
+    if (!Array.isArray(body.keys)) throw new AppleKeysError(502);
     keys = body.keys;
     fetchedAt = now();
     return keys;

@@ -1,4 +1,4 @@
-import { HttpError } from "../http";
+import { errorWord, HttpError } from "../http";
 import type { Db, DbStatement } from "../types";
 
 const TIMEOUT_MS = 5000;
@@ -43,6 +43,13 @@ export class Database {
 }
 
 function unavailable(e: unknown): HttpError {
-  console.error("Groups database:", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+  console.error("Groups database:", problem(e));
   return groupsUnavailable();
+}
+
+/** What went wrong, in words of ours: D1's own message can repeat the query. */
+function problem(e: unknown): string {
+  const text = e instanceof Error ? e.message : "";
+  const known = ["no GROUPS binding", "timed out", "no such table", "no such column", "constraint", "Network connection lost", "overloaded"];
+  return known.find((k) => text.toLowerCase().includes(k.toLowerCase())) ?? errorWord(e);
 }

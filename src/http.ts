@@ -6,6 +6,12 @@ export class HttpError extends Error {
   }
 }
 
+/** An error as it may be logged: what kind, never its message, which could repeat what someone sent. */
+export function errorWord(e: unknown): string {
+  if (e instanceof HttpError) return `HTTP ${e.status}`;
+  return e instanceof Error && /^[A-Za-z0-9]{1,40}$/.test(e.name) ? e.name : "unknown";
+}
+
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,

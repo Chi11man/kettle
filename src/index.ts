@@ -4,7 +4,7 @@ import { goRoutes } from "./go/routes";
 import {
   arrivedTrip, cancelTrip, deletePlace, listPlaces, owntracks, savePlace, startTrip, status, trains, type Deps,
 } from "./handlers";
-import { errorResponse, HttpError } from "./http";
+import { errorResponse, errorWord, HttpError } from "./http";
 import { noPlaces } from "./places";
 import { rttSource } from "./rtt";
 import type { Env } from "./types";
@@ -60,7 +60,7 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
   } catch (e) {
     if (e instanceof HttpError) return errorResponse(e.status, e.message);
     // Never log request bodies: they can contain coordinates.
-    console.error("Unhandled error", e instanceof Error ? e.name : "unknown");
+    console.error("Unhandled error:", errorWord(e));
     return errorResponse(500, "Internal error");
   }
 }
@@ -92,16 +92,19 @@ async function tidy(env: Env, now: number): Promise<void> {
   await new GroupStore(env.GROUPS).deleteExpiredInvites(now);
 }
 
+/** Caught here, or Cloudflare would log the error whole. */
+const pollFailed = (e: unknown): void => console.error("Trip poll failed:", errorWord(e));
+
 export async function everyMinute(env: Env, deps: Deps, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
   // One after the other: a train followed by both versions is then asked about once (the client's cache).
   await pollTrains(env, deps).catch((e) => console.error("v1 train poll failed:", e instanceof Error ? e.name : "unknown"));
-  await pollV2Trips(env, deps);
-  await tidy(env, deps.now()).catch((e) => console.error("Tidying up failed:", e instanceof Error ? e.name : "unknown"));
+  await pollV2Trips(env, deps).catch(pollFailed);
+  await tidy(env, deps.now()).catch((e) => console.error("Tidying up failed:", errorWord(e)));
   if (!replayEnabled(env)) return;
   // A replay runs 6 times faster than the clock, so it's looked at every 20 seconds.
   for (let i = 0; i < 2; i++) {
     await wait(20_000);
-    await pollV2Trips(env, deps, true);
+    await pollV2Trips(env, deps, true).catch(pollFailed);
   }
 }
 

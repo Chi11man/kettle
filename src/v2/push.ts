@@ -1,4 +1,4 @@
-import { HttpError, json, readJson } from "../http";
+import { errorWord, HttpError, json, readJson } from "../http";
 import { formatWindow, windowMiddle } from "../tripMath";
 import { bad, obj } from "../validate";
 import { tokenIsDead, type PushRequest, type PushResult, type PushSender } from "./apns";
@@ -170,16 +170,21 @@ export function updatePriority(trip: V2Trip, previous: V2Trip | null): 5 | 10 {
   return moved(previous.etaEarly, trip.etaEarly) || moved(previous.etaLate, trip.etaLate) ? 10 : 5;
 }
 
-/** A token as it may appear in logs: its last 4 characters only. */
-export const tokenTail = (token: string) => `…${token.slice(-4)}`;
-const deviceTag = (device: PushDevice) => `device ${device.id.slice(0, 8)}`;
+/** For the test push's answer to the phone itself, to tell its phones apart. Never logged. */
+const tokenTail = (token: string) => `…${token.slice(-4)}`;
+/** Logs hold only random ids, status codes and result words: never a name, place, time or any part of a token. */
+const deviceTag = (device: { id: string }) => `device ${device.id.slice(0, 8)}`;
+/** A trip from before trips had ids has none to log. */
+const tripTag = (trip: V2Trip) => `trip ${trip.id ?? "without an id"}`;
+/** Apple's reasons are single words, such as "Unregistered". Anything else isn't repeated. */
+const reasonWord = (reason: string | undefined) => (reason === undefined ? "" : /^[A-Za-z]{1,40}$/.test(reason) ? ` ${reason}` : " unknown");
 
-/** Sends one push and logs the outcome: kind, token tail, APNs status, apns-id and Apple's reason. */
+/** Sends one push and logs the outcome: kind, phone, APNs status, Apple's reason and its id for the push. */
 async function sendLogged(sender: PushSender, request: PushRequest, what: string, device: PushDevice): Promise<PushResult> {
   const result = await sender.send(request);
   const line =
-    `APNs ${what} → ${deviceTag(device)} token ${tokenTail(request.token)} (${request.env}, priority ${request.priority}): ` +
-    `${result.status}${result.reason ? ` ${result.reason}` : ""} apns-id=${result.apnsId ?? "none"}`;
+    `APNs ${what} → ${deviceTag(device)}: ${result.status}${reasonWord(result.reason)} ` +
+    `apns-id=${/^[0-9A-Fa-f-]{1,40}$/.test(result.apnsId ?? "") ? result.apnsId : "none"}`;
   if (result.status === 200) console.log(line);
   else console.warn(line);
   return result;
@@ -225,20 +230,17 @@ export async function notifyTrip(
 ): Promise<SentTo[] | undefined> {
   if (!sender) return undefined;
   if (!worthSending(trip, previous)) {
-    console.log(`push decision: trip ${trip.status} (leftAt ${trip.leftAt}): window and state unchanged; nothing sent`);
+    console.log(`push: ${tripTag(trip)}: ${trip.status}, unchanged; nothing sent`);
     return canStart && trip.status === "enRoute" ? sentToList(await store.sentStatuses(trip, others)) : undefined;
   }
   const phones = (
     await Promise.all(others.map(async (userId) => (await store.pushDevices(userId)).devices.map((device) => ({ userId, device }))))
   ).flat();
-  console.log(
-    `push decision: trip ${trip.status} (leftAt ${trip.leftAt}): ${others.length} watcher(s), ${phones.length} device(s), ` +
-      `${phones.filter((p) => p.device.startToken).length} start token(s)`,
-  );
+  console.log(`push: ${tripTag(trip)}: ${trip.status}, ${phones.length ? "sending" : "no phones to send to"}`);
   const outcomes = new Map<string, SendOutcome[]>(others.map((id) => [id, []]));
   for (const { userId, device } of phones) {
     if (trip.status === "enRoute" && (await store.isOver(trip))) { // ended while this was being sent: that end says the rest
-      console.log(`push: trip (leftAt ${trip.leftAt}) has ended meanwhile; nothing more sent`);
+      console.log(`push: ${tripTag(trip)}: ended meanwhile; nothing more sent`);
       await store.deleteSentStatuses(traveller.id, others);
       return undefined;
     }
@@ -296,7 +298,7 @@ export async function recordSent(store: V2Store, trip: V2Trip, now: number, resu
       await store.saveSentStatus(trip, id, outcome, ttl);
       console.log(`sent status saved: ${id} ${outcome}`);
     } catch (e) {
-      console.error(`sent status not saved: ${id} ${outcome}:`, e instanceof Error ? e.name : "unknown");
+      console.error(`sent status not saved: ${id} ${outcome}:`, errorWord(e));
     }
   }
   return sentToList(known);
@@ -475,7 +477,7 @@ export const TEST_TRAVELLER_ID = "test";
 export async function sendTestStart(user: User, store: V2Store, sender: PushSender, now: number): Promise<Response> {
   const record = await store.pushDevices(user.id);
   const devices = record.devices.filter((d) => d.startToken);
-  console.log(`push decision: test for one person: ${record.devices.length} device(s), ${devices.length} start token(s)`);
+  console.log(`push: test, ${devices.length ? "sending" : "no start token"}`);
   const trip: V2Trip = {
     groupIds: [],
     travellerId: TEST_TRAVELLER_ID,
@@ -537,7 +539,7 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
   if (body.kind === "start" && body.token === null) {
     delete findOrAddDevice(record, deviceId, body.env, now).startToken;
     await store.savePushDevices(user.id, record);
-    console.log(`push register: Live Activities off, device ${deviceId.slice(0, 8)}`);
+    console.log(`push register: Live Activities off, ${deviceTag({ id: deviceId })}`);
     return json({ ok: true });
   }
   const token = parseToken(body.token);
@@ -550,7 +552,7 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
     await store.savePushDevices(user.id, record);
     if (sender && isNew) {
       await showUnderWay(store, sender, groups, user, device, now)
-        .catch((e) => console.error("Trips under way not sent to a new phone:", e instanceof Error ? e.name : "unknown"));
+        .catch((e) => console.error("Trips under way not sent to a new phone:", errorWord(e)));
     }
   } else if (body.kind === "activity") {
     if (typeof body.travellerId !== "string") bad("travellerId is required");
@@ -578,13 +580,12 @@ export async function registerPush(user: User, store: V2Store, groups: GroupStor
     if (!known || known.leftAt <= leftAt) await store.saveActivityToken(user.id, deviceId, travellerId, { leftAt, token });
     if (sender && known?.token !== token) {
       await catchUp(store, sender, user, device, travellerId, { leftAt, token }, shared, now)
-        .catch((e) => console.error("Catch-up push failed:", e instanceof Error ? e.name : "unknown"));
+        .catch((e) => console.error("Catch-up push failed:", errorWord(e)));
     }
   } else {
     bad('kind must be "start" or "activity"');
   }
-  // Never the whole token: its last 4 characters, to match the "APNs …" lines.
-  console.log(`push register: ${body.kind} token ${tokenTail(token)}, ${body.env}, device ${deviceId.slice(0, 8)}`);
+  console.log(`push register: ${body.kind}, ${deviceTag({ id: deviceId })}`);
   return json({ ok: true });
 }
 

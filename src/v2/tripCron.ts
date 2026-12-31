@@ -1,4 +1,5 @@
 import type { Deps } from "../handlers";
+import { errorWord } from "../http";
 import { RttError } from "../rtt";
 import type { Env } from "../types";
 import { GroupStore, watchersOf } from "./groups";
@@ -133,10 +134,10 @@ async function announceLate(env: Env, store: V2Store, deps: Deps, entry: ActiveE
     await store.saveAnnouncedLate(userId, trip.etaLate!, capOf(trip) - deps.now());
     const latest = await store.trip(userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt || latest.etaLate !== trip.etaLate) return;
-    console.log(`trip (leftAt ${trip.leftAt}): past its window, running late`);
+    console.log(`trip ${entry.tripId}: past its window, running late`);
     await tell(store, deps, watchers, { ...trip, lateToldFor: trip.etaLate! }, trip);
   } catch (e) {
-    console.error("Late update failed:", e instanceof Error ? e.name : "unknown");
+    console.error("Late update failed:", errorWord(e));
   }
 }
 
@@ -151,10 +152,10 @@ async function announceEnd(env: Env, store: V2Store, deps: Deps, entry: ActiveEn
     const latest = await store.trip(userId);
     if (latest?.status !== "enRoute" || latest.leftAt !== trip.leftAt) return; // ended, or a new trip, meanwhile
     if (!(await store.markEnded(trip, now + 2 * ACTIVE_GRACE))) return;
-    console.log(`trip (leftAt ${trip.leftAt}): expired, ended`);
+    console.log(`trip ${entry.tripId}: expired, ended`);
     await tell(store, deps, watchers, { ...endedIfExpired(trip, now), updatedAt: now }, trip);
   } catch (e) {
-    console.error("Expiry update failed:", e instanceof Error ? e.name : "unknown");
+    console.error("Expiry update failed:", errorWord(e));
   }
 }
 

@@ -19,11 +19,11 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
   - *APNs registration failed: …*: the build's push entitlement or the App ID's Push Notifications (see Before you start).
   - *waiting for APNs registration* / *waiting for iOS to give a push-to-start token*: give it a minute, then force-quit and reopen. If it stays there, note which one.
   - *sending to server failed: …*: the Worker refused or couldn't be reached; the message is the Worker's.
-- [ ] `npx wrangler tail` shows **`push register: start token …abcd, production, device xxxxxxxx`** once per phone.
+- [ ] `npx wrangler tail` shows **`push register: start, device xxxxxxxx`** once per phone.
 - [ ] Show the testing tools: tap **Signed in with Apple as…** under Account five times. Then Testing → **Send me a test Live Activity**. The alert says *accepted by Apple* for each of your phones; lock the phone and a **Test** Live Activity appears within seconds (it goes by itself after 10 minutes). A *503 … missing APNS_KEY_P8* means the Worker can't push at all (Before you start).
 - [ ] `wrangler tail` lines to look for, on every trip change:
-  - `push decision: trip enRoute (leftAt …): 1 watcher(s), 1 device(s), 1 start token(s)`
-  - `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…` (a refusal shows Apple's reason, e.g. `400 BadDeviceToken`)
+  - `push: trip t_…: enRoute, sending` (or `no phones to send to`)
+  - `APNs start → device xxxxxxxx: 200 apns-id=…` (a refusal shows Apple's reason, e.g. `400 BadDeviceToken`)
   - `push skipped (…): APNs isn't configured on the Worker; missing …` means no secret, nothing sent.
 
 ## 1. Start: the watcher doesn't open anything (a short walk)
@@ -49,13 +49,13 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 
 In `wrangler tail`, for one trip, in this order:
 
-- [ ] `APNs start → device xxxxxxxx token …abcd (production, priority 10): 200 apns-id=…`
-- [ ] Within a few seconds, with the watcher's phone locked: `push register: activity token …wxyz, production, device xxxxxxxx`. **This is the line that makes updates possible.** If it never comes, the watcher's app wasn't woken or couldn't reach the Worker: opening the app sends it.
+- [ ] `APNs start → device xxxxxxxx: 200 apns-id=…`
+- [ ] Within a few seconds, with the watcher's phone locked: `push register: activity, device xxxxxxxx`. **This is the line that makes updates possible.** If it never comes, the watcher's app wasn't woken or couldn't reach the Worker: opening the app sends it.
 - [ ] If the window moved before that token arrived: `APNs update (catch-up) → … 200` straight after it.
-- [ ] On each window change: `APNs update → device xxxxxxxx token …wxyz (production, priority 5): 200 apns-id=…` (priority 10 for a move of 5 minutes or more, or a new status). An unchanged window says `window and state unchanged; nothing sent`.
-- [ ] On arrival or cancel: `APNs end → device xxxxxxxx token …wxyz (production, priority 10): 200 apns-id=…`
+- [ ] On each window change: `APNs update → device xxxxxxxx: 200 apns-id=…`. An unchanged window says `unchanged; nothing sent`.
+- [ ] On arrival or cancel: `APNs end → device xxxxxxxx: 200 apns-id=…`
 
-A quick check without going far: start a **Walk**, wait for the `push register: activity token` line, then **End trip**. The Live Activity goes at once: that proves the token and the end push. An update needs the window to change, so walk for 5 minutes or so.
+A quick check without going far: start a **Walk**, wait for the `push register: activity` line, then **End trip**. The Live Activity goes at once: that proves the token and the end push. An update needs the window to change, so walk for 5 minutes or so.
 
 ## 3. End on arrival
 

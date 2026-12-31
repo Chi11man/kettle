@@ -1,5 +1,6 @@
 import type { Db, KV, Mode, TrainRef } from "../types";
 import type { Station } from "./trainParse";
+import { errorWord } from "../http";
 import { MAX_TRIP } from "../tripMath";
 import { base64urlEncode, randomBytes, sha256Hex } from "./crypto";
 import { TripLedger } from "./ledger";
@@ -475,7 +476,7 @@ export class V2Store {
    * only logged: a trip that's over is over in D1 anyway, and otherwise the next change of window puts things right.
    */
   async putBack(trip: V2Trip, previous: V2Trip | null, ttl: number): Promise<void> {
-    await this.replaceUnderWay(trip, previous, ttl).catch((e) => console.error("Trip not put back:", e instanceof Error ? e.name : "unknown"));
+    await this.replaceUnderWay(trip, previous, ttl).catch((e) => console.error("Trip not put back:", errorWord(e)));
   }
 
   /** Changes this trip's record only while it says under way. Its end, if that's what's there now, is left alone. */

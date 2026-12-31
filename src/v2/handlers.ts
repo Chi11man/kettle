@@ -1,9 +1,9 @@
 import type { Deps } from "../handlers";
-import { errorResponse, HttpError, json, parseJson, readJson } from "../http";
+import { errorResponse, errorWord, HttpError, json, parseJson, readJson } from "../http";
 import type { Env } from "../types";
 import { bad, MAX_TRAVEL_SECONDS, obj, parseMode, parseName } from "../validate";
 import { tripCap, windowMiddle } from "../tripMath";
-import { AppleAuthError } from "./appleId";
+import { AppleAuthError, AppleKeysError } from "./appleId";
 import { inviteCode, normaliseInviteCode } from "./crypto";
 import { replayBody, replayEnabled, replayOf, REPLAYS, replayTrain } from "./replay";
 import { callingPoints, departureBoard, fetchService, followTrain, parseLastLegSeconds, parseTrainRef, stationList, track, trainTrip } from "./trains";
@@ -87,8 +87,8 @@ export const signInWithApple: V2Handler = async (request, env, deps, store) => {
     identity = await deps.identity.verify(body.identityToken, body.nonce);
   } catch (e) {
     if (e instanceof AppleAuthError) return json({ error: "Sign in with Apple failed", reason: e.reason }, 401);
-    // Never log the token itself; the message says what failed (e.g. "Apple keys: HTTP 503").
-    console.error("Sign in with Apple check failed:", e instanceof Error ? `${e.name}: ${e.message}` : "unknown");
+    // Never the token, or a message that could hold some of it.
+    console.error("Sign in with Apple check failed:", e instanceof AppleKeysError ? `Apple keys HTTP ${e.status}` : errorWord(e));
     return errorResponse(503, "Couldn't check the sign-in with Apple right now. Try again in a moment.");
   }
 
@@ -378,7 +378,7 @@ async function inBackground(deps: Deps, task: Promise<unknown>): Promise<void> {
   else await safe;
 }
 
-const pushFailed = (e: unknown): undefined => void console.error("Push failed:", e instanceof Error ? e.name : "unknown");
+const pushFailed = (e: unknown): undefined => void console.error("Push failed:", errorWord(e));
 
 /** Who the caller's trip is shared with, checked now. Asked before a trip is saved: if it can't be, nothing changes. */
 const watchersFor = async (env: Env, trip: V2Trip): Promise<string[]> =>
@@ -651,7 +651,7 @@ async function finishTrip(store: V2Store, env: Env, deps: Deps, user: User, trip
   // Already over: this is a second try, or KV is behind and a newer trip has replaced it, whose record is left alone.
   if (await store.markEnded(trip, capOf(trip))) {
     // It's over either way, so a record that can't be saved only means the list doesn't say how. The others are still told.
-    await store.saveTrip(ended, ARRIVED_VISIBLE + 60).catch((e) => console.error("Trip's end not saved:", e instanceof Error ? e.name : "unknown"));
+    await store.saveTrip(ended, ARRIVED_VISIBLE + 60).catch((e) => console.error("Trip's end not saved:", errorWord(e)));
     await store.forgetOwner(trip).catch(() => {}); // expires by itself if not
   }
   await inBackground(deps, tellWatchers(store, env, deps, user, ended, trip, watchers));

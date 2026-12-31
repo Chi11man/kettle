@@ -65,6 +65,13 @@ simple = { limit = 15, period = 60 }
 #   HOUSEHOLD_TOKEN, RTT_TOKEN, APPLE_MAPS_KEY_P8, APPLE_MAPS_KEY_ID, APPLE_TEAM_ID
 #   APNS_KEY_P8, APNS_KEY_ID (Live Activity pushes for the iOS app; the team id is APPLE_TEAM_ID)
 
+# Workers Logs: off, so Cloudflare keeps none of our logs. It's on by default for new Workers, and its line for each request
+# holds the whole address, which can include an invite code. `npx wrangler tail` still shows logs live, and keeps nothing.
+# To keep our own lines for a while (ids, status codes and result words only), set enabled = true and leave the next line.
+[observability.logs]
+enabled = false
+invocation_logs = false
+
 # Follow live trains every minute.
 [triggers]
 crons = ["* * * * *"]

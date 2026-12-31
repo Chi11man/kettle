@@ -35,7 +35,7 @@ Pick a train leaving within 10 minutes, ideally with a journey of 20–40 minute
 
 Replays run 6 times faster than real time, so the **times shown run ahead of your clock**. The Worker looks every 20 seconds or so. The ring barely fills, because it follows the real clock.
 
-Wait for the watcher's `push register: activity token` line in `wrangler tail` before expecting updates.
+Wait for the watcher's `push register: activity` line in `wrangler tail` before expecting updates.
 
 | Tap | The watcher sees | Takes about |
 |---|---|---|
@@ -46,7 +46,7 @@ Wait for the watcher's `push register: activity token` line in `wrangler tail` b
 | **Cut short before my station** | 3 min late, then **Train changed** · **Trip ended** in place of the window (the alert and the app say **Train now ends at Weston Junction**) | 3 min |
 | **Overdue** | **On time · Platform 3**; then **Running late** in amber, once; then **Arrived …** 7 minutes after the first time shown | 7 min |
 
-- [ ] Overdue: `wrangler tail` shows **one** `APNs update … priority 5` for Running late, not one every poll.
+- [ ] Overdue: `wrangler tail` shows **one** `APNs update …` for Running late, not one every poll.
 - [ ] On time
 - [ ] Delayed
 - [ ] Platform change
