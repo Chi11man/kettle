@@ -4,7 +4,7 @@
 
 Whoever is travelling picks a place and taps **Go**. Everyone in the groups they share it with gets a Live Activity on their Lock Screen and in the Dynamic Island: who, where to, and an arrival window that narrows as the journey goes on. Nobody has to open an app to see it, and nobody touches a phone while driving. National Rail trips follow the live train, delays and cancellations included.
 
-It's an iPhone app (it appears on the Home Screen as **Two Sugars**) and a small Cloudflare Worker. This is a personal project for one household, shared so that you can read it or run your own. It isn't on the App Store.
+It's an iPhone app (it appears on the Home Screen as **Road Home**) and a small Cloudflare Worker. This is a personal project for one household, shared so that you can read it or run your own. It isn't on the App Store.
 
 ## How it works
 

@@ -2,7 +2,7 @@
 
 Trips use real location, Apple Maps and the phone being locked, so this can't be tested in CI. You need two phones in the same household (docs/ios-test-households.md first), a TestFlight build with M3, and the Worker deployed with it (`npm run deploy`; cancelled trips show as Cancelled only after that).
 
-**Traveller** is the phone making the trip; **watcher** is the other one, with Two Sugars open on the main screen.
+**Traveller** is the phone making the trip; **watcher** is the other one, with Road Home open on the main screen.
 
 ## 1. A short walk (10–15 minutes)
 
@@ -28,14 +28,14 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] Traveller: **Go somewhere** → a saved place (its usual mode is preselected) → **Drive** → **Go**. Then put the phone away, locked.
 - [ ] Watcher: the window appears, and as you drive it narrows (e.g. `18:40–18:47` early on, `18:43–18:45` near the end). In traffic it moves later; if you're stuck past the window's end it says **Running late** in amber.
 - [ ] Arrival: park at the destination. Within a minute or two the watcher sees **Arrived**. Note whether it fired before parking (it needs you within 80 m and Apple Maps saying under a minute by car), on parking, or only after.
-- [ ] Afterwards: Settings → Battery. Two Sugars' use should be small for the trip's length.
+- [ ] Afterwards: Settings → Battery. Road Home' use should be small for the trip's length.
 
 ## 3. Edge cases (any time)
 
-- [ ] **Relaunch mid-trip:** during a trip, swipe Two Sugars away and reopen it. **Your trip** is still there, and updates and arrival still work.
+- [ ] **Relaunch mid-trip:** during a trip, swipe Road Home away and reopen it. **Your trip** is still there, and updates and arrival still work.
 - [ ] **Both travelling:** both phones start trips. Each sees its own under **Your trip** and the other's under **On the way**.
 - [ ] **Transit:** a bus or Tube trip. If Apple Maps has no transit times there, it says so and suggests another way.
-- [ ] **Precise Location off** (Settings → Two Sugars → Location → Precise Location): starting a trip shows a note that arrival isn't detected; **I've arrived** still works. Turn it back on afterwards.
+- [ ] **Precise Location off** (Settings → Road Home → Location → Precise Location): starting a trip shows a note that arrival isn't detected; **I've arrived** still works. Turn it back on afterwards.
 - [ ] **Location denied:** Go explains how to allow it in Settings.
 - [ ] **No signal at arrival** (if it happens): the trip stays, and ends by itself once there's a connection.
 - [ ] **Sign out during a trip:** the trip is cancelled first; the watcher sees **Cancelled**.
@@ -52,7 +52,7 @@ The passenger, or the driver *before setting off*, starts the trip. Nobody touch
 - [ ] **Hard end:** start another and leave it. 45 minutes after the window, both phones say **Trip ended**, with no alert, and the blue pill goes.
 - [ ] **Next day:** drive somewhere without starting a trip. Nothing appears on the watcher's phone.
 - [ ] **Mode:** pick Walk, then a place whose usual mode is Drive: it stays Walk. The other way round works too.
-- [ ] **Battery:** after a trip of 30 minutes or more, note Two Sugars' use in Settings → Battery.
+- [ ] **Battery:** after a trip of 30 minutes or more, note Road Home' use in Settings → Battery.
 
 ## Ending a trip with no connection
 
@@ -117,7 +117,7 @@ Copy each link in the Maps app (**Share** → **Copy**), then **Go somewhere** �
 
 - [ ] **Still here:** on a steady walk or drive of 20 minutes or more, if no window is sent for 10 minutes **Trip log** says `still here`. Nothing changes or buzzes on the watcher's phone.
 - [ ] **Parked or in a queue** for 15 minutes with the phone locked: the card and Live Activity never say location has gone. **Trip log** may show `location: checking`, then `location: working`.
-- [ ] **Permission withdrawn:** mid-trip, set Settings → Two Sugars → Location to **Never**, and go back to the app. The card says location is off and what to do, the Live Activity says **Location off: not updating**, fully readable, and **Trip log** has no more `recalculated`, `sent` or `still here`. Set it back to **While Using** and open the app: it carries on.
+- [ ] **Permission withdrawn:** mid-trip, set Settings → Road Home → Location to **Never**, and go back to the app. The card says location is off and what to do, the Live Activity says **Location off: not updating**, fully readable, and **Trip log** has no more `recalculated`, `sent` or `still here`. Set it back to **While Using** and open the app: it carries on.
 - [ ] **No signal at all** (a long tunnel, or deep underground, for over 5 minutes): the same, saying it can't find you, and it carries on by itself afterwards.
 
 ## What to send back
@@ -154,6 +154,18 @@ If the Worker ever has to go back to an older version, cycling just stops being 
 - [ ] **Navigate** opens cycling directions in Google Maps and in Apple Maps. With Waze chosen, it offers Apple Maps.
 - [ ] **On a phone with iOS 18**, if there is one: the same ride. Before iOS 18.4, check Apple Maps opens on cycling directions. Until this is done, iOS 18 is untested.
 
+## The name Road Home
+
+On a build from 1 Jan 2027 or later. The invite page needs the Worker deployed as well, **not before the steps under Cycling allow it**; until then it says Two Sugars, and its button still works.
+
+- [ ] The app opens still signed in, with the same groups and saved places. The main screen's title and the sign-in screen (if you sign out) say **Road Home**.
+- [ ] With **Larger Text** at its biggest setting, the main screen's title, the sign-in screen and the three intro screens can all be read, scrolling if need be.
+- [ ] Location set to **Never**, then **Go**: the message names **Settings → Road Home → Location**, and that page exists. Set it back.
+- [ ] An invite sent from this build says "Join … on Road Home". One sent **before** the update still opens the app with its code filled in, if it's less than 48 hours old and unused.
+- [ ] A "still heading?" notification has the title **Road Home**.
+- [ ] After the Worker is deployed: the invite page says **Open in Road Home**.
+- [ ] Settings → your name → **Sign in with Apple**: note whether Apple lists it as Road Home or Two Sugars. Don't delete it there.
+
 ## A Tube trip, using Transit
 
 Before Tube mode is built (`NATIVE_APP_SPEC.md` → roadmap, M6.5): this decides whether that comes before or after the beta. A trip with a good stretch underground and a walk at the end, the traveller's phone locked in a pocket.
@@ -170,7 +182,7 @@ Under **Navigation**, **Navigate with** lists only the apps on this phone, plus 
 
 - [ ] Google Maps installed, nothing changed: **Drive** → **Go**. The trip starts, then a sheet asks **Open in Google Maps?** The watcher can already see the trip.
 - [ ] **Open**: Google Maps shows driving directions to the right place.
-- [ ] Without going back to Two Sugars, check the watcher: the window keeps updating as you move.
+- [ ] Without going back to Road Home, check the watcher: the window keeps updating as you move.
 - [ ] **Not now** (or swipe the sheet away): the trip carries on. **Navigate** on the trip opens the same directions.
 - [ ] **Walk**, **Cycle** and **Transit** open the right kind of directions.
 - [ ] Repeat with **Apple Maps**, and **Waze** if you have it (for a walk or a ride, the sheet says Apple Maps).

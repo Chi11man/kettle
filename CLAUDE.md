@@ -1,6 +1,6 @@
 # Kettle: tell the people you live with when you'll arrive
 
-An iPhone app (**Two Sugars** on the Home Screen; Kettle is the project's name) and a Cloudflare Worker. Whoever is travelling picks a place and taps **Go**. The people in the group they share it with get a Live Activity with an arrival window (`Sam · Home 18:40–18:55`) that updates and ends by itself. Nobody touches a phone while driving.
+An iPhone app (**Road Home** on the Home Screen; Kettle is the project's name) and a Cloudflare Worker. Whoever is travelling picks a place and taps **Go**. The people in the group they share it with get a Live Activity with an arrival window (`Sam · Home 18:40–18:55`) that updates and ends by itself. Nobody touches a phone while driving.
 
 It's on TestFlight for one household (examples use **Alex** and **Sam**), and heading for a public App Store release. **v1** (a web app and OwnTracks) still runs on the same Worker until M8: `docs/v1.md`.
 

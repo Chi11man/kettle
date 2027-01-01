@@ -65,7 +65,7 @@ Wait for the watcher's `push register: activity` line in `wrangler tail` before 
 - [ ] When the train gets in: **Train in at \<station\>**. The window stops changing.
 - [ ] At your door, within a minute or so: **Arrived …**. The blue pill goes.
 - [ ] If it doesn't notice: note how long the walk was, and tap **I've arrived**.
-- [ ] Battery used by Two Sugars over the journey (Settings → Battery).
+- [ ] Battery used by Road Home over the journey (Settings → Battery).
 
 ## What to send back
 

@@ -1,6 +1,6 @@
 # Testing groups on two phones (needs real phones)
 
-The app shows as **Two Sugars** on the Home Screen ("Kettle" is the project and the web app).
+The app shows as **Road Home** on the Home Screen ("Kettle" is the project and the web app).
 
 Everything here needs real iPhones and TestFlight: Sign in with Apple doesn't work in CI, and invite links need Messages and Safari. Do it with both of you, on two phones, each signed in to their own Apple Account.
 
@@ -15,18 +15,18 @@ Everything here needs real iPhones and TestFlight: Sign in with Apple doesn't wo
 Phone A is whoever starts the group, phone B whoever joins.
 
 **Sign in**
-- [ ] A: opening Two Sugars shows three intro screens the first time, then **Sign in with Apple**. Sign in. Apple's sheet asks for your **name only**, not your email (on a first sign-in). You land on **Hi, \<name\>**.
+- [ ] A: opening Road Home shows three intro screens the first time, then **Sign in with Apple**. Sign in. Apple's sheet asks for your **name only**, not your email (on a first sign-in). You land on **Hi, \<name\>**.
 - [ ] If Apple didn't share a name (you've used Sign in with Apple with this app before), a **Your name** screen appears. Enter a name and tap **Continue**.
-- [ ] Close Two Sugars fully (swipe it away) and reopen it: you're still signed in.
+- [ ] Close Road Home fully (swipe it away) and reopen it: you're still signed in.
 
 **Start a group and invite**
 - [ ] A: under **Create a group**, keep `Home` and tap **Create group**. After the notifications and Home questions (docs/ios-test-onboarding.md), the main screen lists **Home** under Groups, marked **Main**. Open it: you're there, marked **You**.
 - [ ] A: in **Home**, tap **Invite someone**. You get a code like `K7PQ-M2XD` and an expiry time 48 h away. Tap **Share invite** and send it to B in Messages.
 
 **Join with the link**
-- [ ] B: install Two Sugars and sign in, so B is on **Hi, \<name\>**.
-- [ ] B: in Messages, tap the link. Safari shows the invite page with the code. Tap **Open in Two Sugars**, then allow it to open.
-- [ ] B: Two Sugars opens with the code **filled in** under Join with an invite code (which comes first), but **not joined yet**. Tap **Join**. After the same questions, B has Home, with both names.
+- [ ] B: install Road Home and sign in, so B is on **Hi, \<name\>**.
+- [ ] B: in Messages, tap the link. Safari shows the invite page with the code. Tap **Open in Road Home**, then allow it to open.
+- [ ] B: Road Home opens with the code **filled in** under Join with an invite code (which comes first), but **not joined yet**. Tap **Join**. After the same questions, B has Home, with both names.
 - [ ] A: pull down to refresh, or switch away and back. B is listed.
 
 **Codes and refusals**
@@ -43,11 +43,11 @@ Phone A is whoever starts the group, phone B whoever joins.
 **Account**
 - [ ] **Change name**: the new name shows on the other phone after a refresh.
 - [ ] **Sign out**, then sign in again: you're back in Home.
-- [ ] **Airplane mode**, then open Two Sugars: you see what was there, or **Can't reach Two Sugars** with **Try again**. No crash, and you're not signed out.
+- [ ] **Airplane mode**, then open Road Home: you see what was there, or **Can't reach Road Home** with **Try again**. No crash, and you're not signed out.
 - [ ] Finally, on a **spare Apple Account** if you have one, rather than yours, with `APPLE_SIGN_IN_KEY_P8` and `APPLE_SIGN_IN_KEY_ID` set on the Worker:
   - [ ] **Delete account**, confirm, then **cancel** Apple's screen: nothing is deleted, and there's no error.
-  - [ ] **Delete account** again, and confirm with Apple this time. Two Sugars returns to Sign in with Apple and says the account is deleted and disconnected. That person disappears from every group on the other phone.
-  - [ ] On that phone, Settings → your name → **Sign in with Apple** no longer lists Two Sugars. `wrangler tail` had `Apple disconnect: done`.
+  - [ ] **Delete account** again, and confirm with Apple this time. Road Home returns to Sign in with Apple and says the account is deleted and disconnected. That person disappears from every group on the other phone.
+  - [ ] On that phone, Settings → your name → **Sign in with Apple** no longer lists Road Home (it may be listed as Two Sugars: note which). `wrangler tail` had `Apple disconnect: done`.
   - [ ] Sign in again: Apple offers to share the name as if for the first time.
 
 **More than one group** (28 Dec 2026; a third person or a spare Apple Account, C, makes this a proper test)
@@ -88,8 +88,8 @@ Phone A is whoever starts the group, phone B whoever joins.
 
 ## If something fails
 
-- **Two Sugars can't start / doesn't know its server address**: `KETTLE_SERVER_URL` wasn't set for that build.
+- **Road Home can't start / doesn't know its server address**: `KETTLE_SERVER_URL` wasn't set for that build.
 - **Sign in with Apple failed, reason wrongAudience**: `appleClientIds` in `config.local.json` doesn't include `com.callum.kettle`. Run `npm run configure` and redeploy.
 - **Couldn't check the sign-in with Apple right now** (503): the Worker can't reach Apple's keys. Check `npx wrangler tail`.
-- **The link opens Safari but the button does nothing**: Two Sugars isn't installed, or that build predates invite links.
+- **The link opens Safari but the button does nothing**: Road Home isn't installed, or that build predates invite links.
 - **The build fails at signing with an entitlement error**: see *Sign in with Apple* in docs/ios-build.md.

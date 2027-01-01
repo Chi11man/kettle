@@ -7,6 +7,10 @@ import introSwift from "../Kettle/App/IntroView.swift?raw";
 import configSwift from "../Kettle/Shared/Config.swift?raw";
 import icon from "../Kettle/App/Assets.xcassets/AppIcon.appiconset/icon-light.png";
 import bundle from "../Kettle/Widgets/KettleWidgetsBundle.swift?raw";
+import { APP_NAME } from "../src/v2/joinPage";
+
+const appFiles = import.meta.glob<string>("../Kettle/{App,Core,Shared,Widgets}/**/*.swift", { query: "?raw", import: "default", eager: true });
+const workerFiles = import.meta.glob<string>("../src/**/*.{ts,js,html,json}", { query: "?raw", import: "default", eager: true });
 
 // The iOS app can't be built on every machine, so check the settings that signing and TestFlight depend on.
 
@@ -53,10 +57,20 @@ describe("iOS project (Kettle/project.yml)", () => {
     expect(projectYml.match(/- Core\b/g)).toHaveLength(2); // the app and the tests
   });
 
-  // A trial name (NATIVE_APP_SPEC.md, M7). If it's kept, all of them change together.
-  it("shows as Road Home on the Home Screen, app and extension alike, and still as Two Sugars inside the app", () => {
+  // Not final until the trade mark check is done (NATIVE_APP_SPEC.md, M7). If it changes, all of them change together.
+  it("is Road Home on the Home Screen, app and extension alike, inside the app and on the invite page", () => {
     expect(projectYml.match(/CFBundleDisplayName: .*/g)).toEqual(['CFBundleDisplayName: "Road Home"', 'CFBundleDisplayName: "Road Home"']);
-    expect(configSwift).toMatch(/static let appName = "Two Sugars"/);
+    expect(configSwift).toMatch(/static let appName = "Road Home"/);
+    expect(APP_NAME).toBe("Road Home");
+  });
+
+  it("has its old name nowhere in the app or the Worker, but for the steps for Apple's own list", () => {
+    const files = { ...appFiles, ...workerFiles, "../Kettle/project.yml": projectYml };
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["../Kettle/App/MainView.swift", "../Kettle/Widgets/LiveActivityViews.swift", "../src/v2/joinPage.ts"]));
+    const found = Object.entries(files).flatMap(([path, text]) => (text.match(/.*(two|2)[^a-z0-9]*sugar.*/gi) ?? []).map((line) => `${path}: ${line}`));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/^\.\.\/Kettle\/Core\/AccountDeleted\.swift: .*choose \\\(Config\.appName\) \(it may be listed as Two Sugars\), and tap Delete\./);
+    expect(found[0]!.match(/sugar/gi)).toHaveLength(1);
   });
 
   it("has an app icon Apple accepts: 1024 x 1024 with no transparency, light only for now", () => {

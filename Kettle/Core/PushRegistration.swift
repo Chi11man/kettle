@@ -122,7 +122,7 @@ struct PushStatus: Equatable, Sendable {
         case failed(String)
     }
 
-    /// Settings → Two Sugars → Live Activities. nil until checked.
+    /// Settings → Road Home → Live Activities. nil until checked.
     var activitiesEnabled: Bool?
     /// Notification permission: asked while getting started, or from the main screen.
     var notifications: NotificationPermission = .unknown

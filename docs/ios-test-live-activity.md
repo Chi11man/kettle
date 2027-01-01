@@ -9,13 +9,13 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 - [ ] Push Notifications is on for the `com.callum.kettle` App ID, and the Codemagic log's *Report signing capabilities* step says **Push production** for the app's profile (docs/ios-build.md).
 - [ ] An APNs key exists, and the Worker has `APNS_KEY_P8` and `APNS_KEY_ID` (`npx wrangler secret put …`), with `APPLE_TEAM_ID` already set. Then `npm run deploy`.
 - [ ] `scripts/live-v2-test.sh <worker url>`: section 6 passes (push registration needs a session).
-- [ ] On **both** phones, open Two Sugars once after installing the M4 build (that registers the phone). Settings → Two Sugars → **Live Activities** is on (and **More Frequent Updates**).
+- [ ] On **both** phones, open Road Home once after installing the M4 build (that registers the phone). Settings → Road Home → **Live Activities** is on (and **More Frequent Updates**).
 - [ ] In a second terminal, keep `npx wrangler tail` running. Every push is a line: `APNs start → …`, `APNs update → …`, `APNs end → …`, with Apple's status and, for a refusal, the reason.
 
 ## 0. Check registration first
 
-- [ ] On **both** phones: open Two Sugars, allow notifications when asked, then scroll to **Account**. The line under it says **Push token: registered ✓**. If it says *not registered*, the reason in brackets is the first thing missing:
-  - *Live Activities are off in Settings*: Settings → Two Sugars → Live Activities.
+- [ ] On **both** phones: open Road Home, allow notifications when asked, then scroll to **Account**. The line under it says **Push token: registered ✓**. If it says *not registered*, the reason in brackets is the first thing missing:
+  - *Live Activities are off in Settings*: Settings → Road Home → Live Activities.
   - *APNs registration failed: …*: the build's push entitlement or the App ID's Push Notifications (see Before you start).
   - *waiting for APNs registration* / *waiting for iOS to give a push-to-start token*: give it a minute, then force-quit and reopen. If it stays there, note which one.
   - *sending to server failed: …*: the Worker refused or couldn't be reached; the message is the Worker's.
@@ -28,7 +28,7 @@ Push-to-start, Live Activity pushes and the Dynamic Island only work on real pho
 
 ## 1. Start: the watcher doesn't open anything (a short walk)
 
-- [ ] Watcher: lock the phone and put it down. Don't open Two Sugars.
+- [ ] Watcher: lock the phone and put it down. Don't open Road Home.
 - [ ] Traveller: **Go somewhere** → a place 5–10 minutes' walk away → **Walk** → **Go**.
 - [ ] Watcher, within a few seconds: an alert, **"\<name\>'s heading to \<place\>"** (or **"…heading home"**) with the window, and a Live Activity on the Lock Screen:
   - [ ] **Left**: a mint ring with the minutes left until the middle of the window inside it (e.g. `7m`), barely filled.
@@ -82,7 +82,7 @@ A quick check without going far: start a **Walk**, wait for the `push register: 
 ## 7. Edge cases
 
 - [ ] **Watcher's app swiped away** before the traveller sets off: the Live Activity still starts, and still updates (iOS briefly wakes the app to send the activity's token). If it starts but **never updates**, note it: that's the one case the design can't cover without the app (`wrangler tail` says `activity started, no update token`). Opening the app sends the token, and the Worker catches up at once.
-- [ ] **Watcher offline at the end** (airplane mode when the traveller arrives, then back on): the activity may stay. Open Two Sugars: it ends itself within a moment (the app checks the trips).
+- [ ] **Watcher offline at the end** (airplane mode when the traveller arrives, then back on): the activity may stay. Open Road Home: it ends itself within a moment (the app checks the trips).
 - [ ] **Sign out on the watcher** mid-trip: its Live Activity goes at once, and the traveller's next update doesn't bring it back.
 - [ ] **Traveller leaves the group** mid-trip: the watcher's Live Activity goes at once.
 

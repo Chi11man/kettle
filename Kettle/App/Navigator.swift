@@ -23,7 +23,7 @@ enum Navigator {
         UserDefaults.standard.string(forKey: NavigationApp.key).flatMap(NavigationApp.init) ?? .standard
     }
 
-    /// False if iOS wouldn't open it, e.g. because Two Sugars is no longer on screen.
+    /// False if iOS wouldn't open it, e.g. because Road Home is no longer on screen.
     static func open(_ app: NavigationApp, to destination: Coordinate, mode: TravelMode) async -> Bool {
         #if canImport(UIKit)
         var olderMaps = true

@@ -20,7 +20,7 @@ final class TripController {
     private(set) var needsLocationSetting = false
     /// The last trip's end, e.g. "Arrived at Home 18:52": shown until the next trip.
     private(set) var lastFinish: String?
-    /// Precise Location is off for Two Sugars: arrival can't be detected automatically.
+    /// Precise Location is off for Road Home: arrival can't be detected automatically.
     private(set) var preciseLocationOff = false
 
     /// Whether location is still working. nil: this trip doesn't use it.
@@ -471,7 +471,7 @@ final class TripController {
             watch()
             followSending()
             present()
-            // Only now that the others can see the trip: Two Sugars may not be on screen again.
+            // Only now that the others can see the trip: Road Home may not be on screen again.
             navigationOffer = Navigator.chosen.offer(for: mode, installed: Navigator.installed)
             await session.refreshTrips()
         } catch {

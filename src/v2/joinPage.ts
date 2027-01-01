@@ -1,7 +1,7 @@
 import type { Env } from "../types";
 import { normaliseInviteCode } from "./crypto";
 
-// GET /join/<code>: the page an invite link opens. A tap on "Open in Two Sugars" opens the app with the code
+// GET /join/<code>: the page an invite link opens. A tap on "Open in Road Home" opens the app with the code
 // (custom URL scheme = the app's bundle id, the first of APPLE_CLIENT_IDS). The page never looks the code up:
 // it says nothing about any group and can't be used to test which codes exist.
 
@@ -15,7 +15,7 @@ const HEADERS = {
   "x-robots-tag": "noindex",
 };
 /** The app's name, as on the Home Screen (Kettle/Shared/Config.swift). */
-export const APP_NAME = "Two Sugars";
+export const APP_NAME = "Road Home";
 const SCHEME = /^[A-Za-z][A-Za-z0-9.+-]{0,154}$/;
 
 const escapeHtml = (s: string) =>
