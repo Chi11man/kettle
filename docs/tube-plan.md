@@ -164,7 +164,7 @@ Asked for at Go and about every 2 minutes. The numbers are guesses. TfL's word f
 
 **Release order**
 
-1. Every phone must have the build with cycling (`01267d5`) or later: those show an unknown mode as travelling. Older ones break.
+1. Every phone must have the build with cycling (`01267d5`) or later: those show an unknown mode as travelling. Older ones break. Both phones have had it since 1 Jan 2027; check any phone added since.
 2. Deploy the Worker, with `tube`, the flag and the status route. Nothing uses them yet.
 3. Push the app, wait for the build, update the phones, check a normal trip.
 4. One Tube trip above ground, then one below.

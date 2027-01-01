@@ -126,22 +126,12 @@ For each trip: the windows the watcher saw over time (a screenshot or two), how 
 
 ## Cycling
 
-**Release order. Don't deploy the Worker early:** a phone on an older build can't read a cycling trip, so one ride would hide everyone's trips there, and its Live Activity wouldn't show.
+**Released:** both phones have the build, a normal trip worked on it, and the Worker accepts cycling (1 Jan 2027). The checks below can be done now.
 
-1. Push the app, and wait for the Codemagic build to pass.
-2. Update **both** phones from TestFlight. On each, **Go somewhere** shows **Cycle**: that's how to tell it has the build.
-3. Do the checks under *Before the Worker*.
-4. Only then deploy the Worker (`npm run deploy`, then `scripts/live-v2-test.sh <url>`).
-5. Do the checks under *After the Worker*.
+- **Any phone added later** needs a build with **Cycle** under **Go somewhere**. An older one can't read a cycling trip, so one ride would hide everyone's trips there.
+- If the Worker ever has to go back to an older version, cycling just stops being accepted; a ride under way stays as it was until it ends.
 
-If the Worker ever has to go back to an older version, cycling just stops being accepted; a ride under way stays as it was until it ends.
-
-**Before the Worker**
-
-- [ ] A normal **Walk** or **Drive** starts, updates and ends as before, on both phones.
-- [ ] Choose **Cycle** and tap **Go**: it says "Cycle isn't available yet: the server needs an update first." There's no trip on either phone, no blue location pill, and a **Walk** then starts normally.
-
-**After the Worker** (start it before setting off, and put the phone away)
+**The ride** (start it before setting off, and put the phone away)
 
 - [ ] **Cycle** → **Go**: "Looking for a cycling route…", then the trip starts. The time is close to what Apple Maps says for cycling.
 - [ ] The watcher's Live Activity (hold the Dynamic Island) and the trip in both apps show a **bicycle**. With VoiceOver, the trip's card ends with "Cycling".
@@ -156,14 +146,14 @@ If the Worker ever has to go back to an older version, cycling just stops being 
 
 ## The name Road Home
 
-On a build from 1 Jan 2027 or later. The invite page needs the Worker deployed as well, **not before the steps under Cycling allow it**; until then it says Two Sugars, and its button still works.
+On a build from 1 Jan 2027 or later. The Worker is deployed with the name too.
 
 - [ ] The app opens still signed in, with the same groups and saved places. The main screen's title and the sign-in screen (if you sign out) say **Road Home**.
 - [ ] With **Larger Text** at its biggest setting, the main screen's title, the sign-in screen and the three intro screens can all be read, scrolling if need be.
 - [ ] Location set to **Never**, then **Go**: the message names **Settings → Road Home → Location**, and that page exists. Set it back.
 - [ ] An invite sent from this build says "Join … on Road Home". One sent **before** the update still opens the app with its code filled in, if it's less than 48 hours old and unused.
 - [ ] A "still heading?" notification has the title **Road Home**.
-- [ ] After the Worker is deployed: the invite page says **Open in Road Home**.
+- [ ] The invite page says **Open in Road Home**, and the button opens the app.
 - [ ] Settings → your name → **Sign in with Apple**: note whether Apple lists it as Road Home or Two Sugars. Don't delete it there.
 
 ## A Tube trip, using Transit

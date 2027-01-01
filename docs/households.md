@@ -85,7 +85,7 @@ The app has the person confirm on Apple's own screen, and sends the one-time cod
 
 `mode` is `drive`, `walk`, `cycle`, `transit` or `train`. Anything else is refused with 400 and "mode must be one of …", before anything is stored or sent; the app looks for those words, to say that the Worker needs an update. v1's routes have no `cycle`.
 
-**Before adding a mode, every phone needs a build that has it, or one from after cycling was added** (those show an unknown mode as "travelling"). Builds up to `7285dfc` can't read a trip or push with a mode they don't know.
+**Before adding a mode, every phone needs a build that has it, or one from after cycling was added** (those show an unknown mode as "travelling"). Builds up to `7285dfc` can't read a trip or push with a mode they don't know. Both phones have had a later one since 1 Jan 2027, when the Worker began to accept `cycle`.
 
 ### Old app builds
 

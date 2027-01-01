@@ -128,7 +128,7 @@ Stop after each milestone, and say exactly what to test on a phone.
 - The safety cap, and no "Yes, still going" once a trip reaches it (needs a real drive).
 - The pre-beta fixes of 29 Dec 2026: the name the others get, endings, signing out offline, who sees a trip, and going quiet.
 - The pre-beta jobs of 31 Dec 2026: a new phone is sent the trip under way, and deleting an account disconnects Sign in with Apple.
-- Cycling, and modes a build doesn't know. **The app goes first, and the Worker only once both phones have it** (`docs/ios-test-trips.md` → Cycling).
+- Cycling, and modes a build doesn't know. Live on the Worker and both phones since 1 Jan 2027; a real ride is still to be tested (`docs/ios-test-trips.md` → Cycling).
 - No phone test recorded yet: "app not set up on their phone", and "arrived" and "cancel" naming their trip.
 
 **M6.3 Start from a Maps link:** built as a pasted Google Maps or Apple Maps link; needs its phone tests (`docs/ios-test-trips.md` → A pasted Maps link), above all with real short links. A share extension only if the user asks for it.

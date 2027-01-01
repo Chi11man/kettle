@@ -71,7 +71,7 @@ All train rules are here; how trains work is in `NATIVE_APP_SPEC.md` → Trains.
 - **App:** a push to `main` that changes `Kettle/`, `fixtures/` or `codemagic.yaml` makes Codemagic test, sign and upload it to TestFlight.
 - **Worker:** the user runs `npm run deploy`, then `scripts/live-v2-test.sh <url>`. Nothing deploys by itself.
 - When a change needs both, say which goes first: phones may be on an older build for a while.
-- **Cycle: don't deploy the Worker until every phone has the build with it.** Builds up to `7285dfc` can't read `"cycle"`: one ride hides everyone's trips there. Order: `docs/ios-test-trips.md` → Cycling.
+- **Cycle is live** on the Worker and both phones (1 Jan 2027). **Don't go back to a build from before it:** those up to `7285dfc` can't read `"cycle"`, and one ride hides everyone's trips there. Later builds cope with modes they don't know.
 
 ## Where things are
 
